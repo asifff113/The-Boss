@@ -711,7 +711,10 @@
         display: grid;
       }
       #tray svg {
-        width: 17px;
+        width: 19px;
+        height: 19px;
+        border-radius: 5px;
+        display: block;
       }
       #tray.open,
       #tray:hover {
@@ -2942,9 +2945,25 @@
             aria-label="Opensky in the taskbar"
           ></button
           ><button id="tray" data-a="tray" aria-label="Opensky menu">
-            <svg viewBox="14 22 98 78">
-              <path fill="#fff" d="M18 87 65 29q4-5 7 1l37 57-38-24z" />
-              <path fill="#ffffffa6" d="m38 95 33-24 23 17-24-6z" />
+            <svg viewBox="0 0 128 128">
+              <defs>
+                <linearGradient id="tbg" x1="0" y1="0" x2="1" y2="1">
+                  <stop stop-color="#4a5cf0" />
+                  <stop offset="1" stop-color="#1a1f5c" />
+                </linearGradient>
+              </defs>
+              <rect width="128" height="128" rx="30" fill="url(#tbg)" />
+              <path fill="#fff" d="M10 30H58V46H43V98H27V46H10Z" />
+              <path
+                fill="#fff"
+                fill-rule="evenodd"
+                d="M66 30H93A19 19 0 0 1 112 49A19 19 0 0 1 93 68H66ZM80 42H92A7 7 0 0 1 99 49A7 7 0 0 1 92 56H80Z"
+              />
+              <path
+                fill="#fff"
+                fill-rule="evenodd"
+                d="M66 60H99A19 19 0 0 1 118 79A19 19 0 0 1 99 98H66ZM80 72H98A7 7 0 0 1 105 79A7 7 0 0 1 98 86H80Z"
+              />
             </svg></button
           ><i>9:41</i>
         </div>
@@ -2989,7 +3008,7 @@
       const ICON =
         "data:image/svg+xml," +
         encodeURIComponent(
-          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="s" x2=".8" y2="1"><stop stop-color="#66d7ff"/><stop offset=".55" stop-color="#268bff"/><stop offset="1" stop-color="#3844df"/></linearGradient></defs><rect width="128" height="128" rx="32" fill="url(#s)"/><path fill="#fff" d="M18 87 65 29q4-5 7 1l37 57-38-24z"/><path fill="#b8ebff" d="m38 95 33-24 23 17-24-6z"/></svg>',
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4a5cf0"/><stop offset="1" stop-color="#1a1f5c"/></linearGradient></defs><rect width="128" height="128" rx="30" fill="url(#s)"/><path fill="#fff" d="M10 30H58V46H43V98H27V46H10Z"/><path fill="#fff" fill-rule="evenodd" d="M66 30H93A19 19 0 0 1 112 49A19 19 0 0 1 93 68H66ZM80 42H92A7 7 0 0 1 99 49A7 7 0 0 1 92 56H80Z"/><path fill="#fff" fill-rule="evenodd" d="M66 60H99A19 19 0 0 1 118 79A19 19 0 0 1 99 98H66ZM80 72H98A7 7 0 0 1 105 79A7 7 0 0 1 98 86H80Z"/></svg>',
         );
       const img = `<img src="${ICON}" alt="">`;
       // Plans that work through the maker's own program.
