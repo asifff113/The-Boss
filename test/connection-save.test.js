@@ -18,6 +18,15 @@ function session(initial = {}, env = {}, file) {
   const writes = [];
   const installs = [];
   const codex = { works: true, outdated: false };
+  const programs = [];
+  const program = {
+    check() {
+      const check = Promise.withResolvers();
+      programs.push(check);
+      return check.promise;
+    },
+    models: async () => [{ id: "sonnet" }],
+  };
   const ipcMain = new EventEmitter();
   ipcMain.handle = (name, fn) => (handlers[name] = fn);
   const mocks = {
@@ -38,6 +47,8 @@ function session(initial = {}, env = {}, file) {
     },
     "./native": {},
     "./setup-window": {},
+    "./claude": program,
+    "./antigravity": program,
     "./presence": {},
     "./controls/review": { reviewing: () => false },
     "./codex": {
@@ -107,8 +118,53 @@ function session(initial = {}, env = {}, file) {
       model,
       key: "synthetic-" + model,
     });
-  return { checks, writes, invoke, connect, catalogs, codex, installs };
+  return {
+    checks,
+    writes,
+    invoke,
+    connect,
+    catalogs,
+    codex,
+    installs,
+    programs,
+  };
 }
+
+test("a plan is saved only after its own program says it’s signed in", async () => {
+  const { Refused } = require("../app/connections");
+  const { invoke, writes, programs, checks } = session();
+  const use = () =>
+    invoke("connect", { connection: "claude", model: "sonnet" });
+  const refused = use();
+  programs[0].reject(
+    new Refused("Sign in to {service} first, then try again.", {
+      service: "Claude Code",
+    }),
+  );
+  await assert.rejects(refused, /^Error: Sign in to Claude Code first/);
+  assert.equal(writes.length, 0);
+
+  // A newer choice wins, whichever program answers first.
+  const older = use();
+  const newer = invoke("connect", {
+    connection: "antigravity",
+    model: "gemini-4-neon-low",
+  });
+  programs[2].resolve();
+  assert.equal((await newer).provider, "antigravity");
+  programs[1].resolve();
+  assert.equal(await older, null);
+  assert.deepEqual(
+    writes.map((w) => w.provider),
+    ["antigravity"],
+  );
+
+  const offered = invoke("planModels", "claude");
+  programs[3].resolve();
+  assert.deepEqual(await offered, [{ id: "sonnet" }]);
+  await assert.rejects(invoke("planModels", "constructor"), /Unknown/);
+  assert.equal(checks.length, 0, "No key is involved");
+});
 
 test("More models checks just the chosen local model before switching", async () => {
   const root = "http://localhost:1234/v1";
@@ -278,6 +334,7 @@ test("Switch AI can check an inactive OpenRouter environment key without exposin
     reason: (e) => e.message,
     tr: (s, args) => s.replace("{variable}", args?.variable),
     opens: (title, detail, onclick) => ({ title, detail, onclick }),
+    plans: require("../app/ai").plans,
     prefs: {
       ...initial,
       models: modelSettings(initial, env),

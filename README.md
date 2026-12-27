@@ -70,6 +70,8 @@ Open Opensky and follow setup. It tries your microphone, helps you choose an AI,
 | Choose | What it means |
 | --- | --- |
 | **Use ChatGPT** | Sign in with the account you have. Requests count toward your plan. Best for most people. |
+| **Use Claude** | Uses your Claude plan through [Claude Code](https://code.claude.com/docs/en/setup). Install it and run `claude auth login` once. Text and screenshots go to Anthropic. |
+| **Use Gemini** | Uses your Google plan through the [Antigravity CLI](https://antigravity.google/docs/cli). Install it and run `agy login` once. Text and screenshots go to Google. |
 | **Keep it on this Mac** or **this PC** | Private and free after one 1.9 GB download. Nothing you say or show leaves your computer. On Mac and Windows. |
 | **Use an API key** | Paste a key from OpenAI, Google, OpenRouter, Vercel, DeepSeek or TrustedRouter. Opensky recognizes whose it is. You pay that company. |
 | **Connect your own server** | Enter the address of Ollama, MonstarX Studio, LM Studio, vLLM, Azure OpenAI or anything else that speaks the OpenAI API. |

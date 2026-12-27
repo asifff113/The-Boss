@@ -33,6 +33,8 @@ const heights = {
   voice: 0.12,
   ai: 0.24,
   chatgpt: 0.24,
+  claude: 0.24,
+  antigravity: 0.24,
   local: 0.24,
   key: 0.24,
   server: 0.24,
@@ -53,6 +55,8 @@ const path = () => [
 const place = {
   voice: "mic",
   chatgpt: "ai",
+  claude: "ai",
+  antigravity: "ai",
   local: "ai",
   key: "ai",
   server: "ai",
@@ -173,6 +177,91 @@ const scrollPhrase = () =>
     ? "Scroll down"
     : spokenLanguage()?.examples?.[0] || "Scroll down";
 const spoken = () => prefs.voice;
+
+// A plan that works through the maker's own program. Opensky doesn't sign
+// anyone in here. It looks whether that's done and says how if it isn't.
+async function plan(id) {
+  const { name: service, company, signIn, models } = plans[id];
+  if (trouble) {
+    show(
+      copy(
+        tr("{service} isn’t connected yet", { service }),
+        tr("Nothing has changed. You can try again or choose another way."),
+        true,
+      ),
+      h(
+        ".card.in.d2",
+        null,
+        line("no", service, trouble),
+        line(
+          "",
+          tr("Sign in"),
+          tr("Open a terminal, run {command} and sign in there.", {
+            command: signIn,
+          }),
+        ),
+      ),
+      foot(
+        link(tr("How to install it"), () => sky.invoke("getKey", id)),
+        primary(tr("Try again"), () => go(id)),
+      ),
+    );
+    return;
+  }
+  const sign = line("go", tr("Sign in"), tr("Uses the one you have there"));
+  const pick = line(
+    "",
+    tr("Pick a model on your plan"),
+    tr("Needs to see the screen and answer quickly"),
+  );
+  const next = primary(tr("Use {service}", { service }), null, {
+    disabled: true,
+  });
+  show(
+    copy(
+      tr("Connecting {service}", { service }),
+      tr(
+        "Your requests and pictures of your screen go to {company}, through {service} and your own account.",
+        { company, service },
+      ),
+      true,
+    ),
+    h(".card.in.d2", null, sign, pick),
+    foot(next),
+  );
+  const mine = token;
+  try {
+    const offered = await sky.invoke("planModels", id);
+    if (mine !== token) return;
+    const best = models.find((m) => offered.some((o) => o.id === m.id));
+    const model = best?.id ?? offered[0]?.id;
+    if (!model)
+      throw Error(tr("Your plan has no model that can see the screen yet."));
+    sign.state("ok", tr("Signed in"));
+    pick.state("ok", modelName(model));
+    view.querySelector("h1").textContent = tr("{service} is ready", {
+      service,
+    });
+    next.onclick = async () => {
+      if (mine !== token || next.disabled) return;
+      next.disabled = true;
+      next.textContent = tr("Checking…");
+      try {
+        const saved = await sky.invoke("connect", { connection: id, model });
+        if (mine !== token) return;
+        if (!saved) return go(id);
+        prefs = saved;
+        after();
+      } catch (error) {
+        if (mine === token) go(id, reason(error));
+      }
+    };
+    next.disabled = false;
+    next.focus();
+  } catch (error) {
+    if (mine === token) go(id, reason(error));
+  }
+}
 
 const screens = {
   welcome() {
@@ -364,6 +453,15 @@ const screens = {
           "chatgpt",
           tr("Best for most people"),
         ),
+        ...Object.entries(plans).map(([id, { ai, name }]) =>
+          way(
+            "",
+            "chat",
+            tr("Use {service}", { service: ai }),
+            tr("Uses your plan through {service}", { service: name }),
+            id,
+          ),
+        ),
         way(
           "",
           "here",
@@ -497,6 +595,8 @@ const screens = {
       if (current()) go("chatgpt", reason(error));
     }
   },
+  claude: () => plan("claude"),
+  antigravity: () => plan("antigravity"),
   async local() {
     const memory = line("", tr("Enough memory"), " ");
     const storage = line("", tr("Enough storage"), " ");

@@ -768,6 +768,18 @@ test("every problem names a way forward", () => {
       "setup:chatgpt",
     ],
     ["usage limit reached", "chatgpt", "limit", "setup:ai"],
+    [
+      "Sign in to Claude Code first, then try again.",
+      "claude",
+      "program",
+      "setup:claude",
+    ],
+    [
+      "Antigravity isn’t on this computer. Install it, then try again.",
+      "antigravity",
+      "program",
+      "setup:antigravity",
+    ],
     ["Check your OpenAI API key.", "openai", "key", "setup:key"],
     ["fetch failed", "openai", "offline", "retry"],
     // The service answered, or took the request and then didn't. Neither the

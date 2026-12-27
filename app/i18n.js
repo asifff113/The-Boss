@@ -1,4 +1,30 @@
 const korean = {
+  "{service} isn’t on this computer. Install it, then try again.":
+    "이 컴퓨터에 {service}이(가) 없습니다. 설치한 다음 다시 시도하세요.",
+  "Sign in to {service} first, then try again.":
+    "먼저 {service}에 로그인한 다음 다시 시도하세요.",
+  "{service} usage limit reached. Try again later.":
+    "{service} 사용 한도에 도달했습니다. 나중에 다시 시도하세요.",
+  "{service} tried to use a tool of its own, so Opensky stopped it.":
+    "{service}이(가) 자체 도구를 사용하려고 해서 Opensky가 중지했습니다.",
+  "{service} stopped without an answer. Try again.":
+    "{service}이(가) 답변 없이 중지되었습니다. 다시 시도하세요.",
+  "{service} couldn’t answer. Check the model in Settings.":
+    "{service}이(가) 답변하지 못했습니다. 설정에서 모델을 확인하세요.",
+  "{service} needs you to sign in": "{service}에 로그인해야 합니다",
+  "Uses your plan through {service}":
+    "{service}을(를) 통해 요금제를 사용합니다",
+  "{service} isn’t connected yet": "{service}이(가) 아직 연결되지 않았습니다",
+  "Open a terminal, run {command} and sign in there.":
+    "터미널을 열고 {command}을(를) 실행한 다음 로그인하세요.",
+  "How to install it": "설치 방법",
+  "Uses the one you have there": "이미 로그인된 계정을 사용합니다",
+  "Pick a model on your plan": "요금제에서 모델 선택",
+  "Use {service}": "{service} 사용",
+  "Connecting {service}": "{service} 연결 중",
+  "{service} is ready": "{service} 준비 완료",
+  "Your requests and pictures of your screen go to {company}, through {service} and your own account.":
+    "요청과 화면 사진은 {service}과(와) 사용자 계정을 통해 {company}(으)로 전송됩니다.",
   "Paused · Open the app in Wayland mode to type.":
     "일시 정지 · 입력하려면 앱을 Wayland 모드로 여세요.",
   "Opensky checks one picture of your screen on this computer, then discards it.":
@@ -954,6 +980,31 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "{service} isn’t on this computer. Install it, then try again.":
+    "此电脑上没有 {service}。请安装后重试。",
+  "Sign in to {service} first, then try again.":
+    "请先登录 {service}，然后重试。",
+  "{service} usage limit reached. Try again later.":
+    "已达到 {service} 的用量上限。请稍后重试。",
+  "{service} tried to use a tool of its own, so Opensky stopped it.":
+    "{service} 试图使用自己的工具，Opensky 已将其停止。",
+  "{service} stopped without an answer. Try again.":
+    "{service} 未给出回答就停止了。请重试。",
+  "{service} couldn’t answer. Check the model in Settings.":
+    "{service} 无法回答。请在设置中检查模型。",
+  "{service} needs you to sign in": "需要登录 {service}",
+  "Uses your plan through {service}": "通过 {service} 使用你的套餐",
+  "{service} isn’t connected yet": "{service} 尚未连接",
+  "Open a terminal, run {command} and sign in there.":
+    "打开终端，运行 {command} 并在其中登录。",
+  "How to install it": "如何安装",
+  "Uses the one you have there": "使用你在其中已有的登录",
+  "Pick a model on your plan": "选择套餐中的模型",
+  "Use {service}": "使用 {service}",
+  "Connecting {service}": "正在连接 {service}",
+  "{service} is ready": "{service} 已就绪",
+  "Your requests and pictures of your screen go to {company}, through {service} and your own account.":
+    "你的请求和屏幕图片会通过 {service} 和你自己的账户发送给 {company}。",
   "Paused · Open the app in Wayland mode to type.":
     "已暂停 · 请以 Wayland 模式打开应用以便输入。",
   "Opensky checks one picture of your screen on this computer, then discards it.":
@@ -1904,6 +1955,31 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "{service} isn’t on this computer. Install it, then try again.":
+    "此電腦上沒有 {service}。請安裝後再試一次。",
+  "Sign in to {service} first, then try again.":
+    "請先登入 {service}，然後再試一次。",
+  "{service} usage limit reached. Try again later.":
+    "已達到 {service} 的用量上限。請稍後再試。",
+  "{service} tried to use a tool of its own, so Opensky stopped it.":
+    "{service} 試圖使用自己的工具，Opensky 已將其停止。",
+  "{service} stopped without an answer. Try again.":
+    "{service} 未給出回答就停止了。請再試一次。",
+  "{service} couldn’t answer. Check the model in Settings.":
+    "{service} 無法回答。請在設定中檢查模型。",
+  "{service} needs you to sign in": "需要登入 {service}",
+  "Uses your plan through {service}": "透過 {service} 使用你的方案",
+  "{service} isn’t connected yet": "{service} 尚未連接",
+  "Open a terminal, run {command} and sign in there.":
+    "開啟終端機，執行 {command} 並在其中登入。",
+  "How to install it": "如何安裝",
+  "Uses the one you have there": "使用你在其中已有的登入",
+  "Pick a model on your plan": "選擇方案中的模型",
+  "Use {service}": "使用 {service}",
+  "Connecting {service}": "正在連接 {service}",
+  "{service} is ready": "{service} 已就緒",
+  "Your requests and pictures of your screen go to {company}, through {service} and your own account.":
+    "你的要求和螢幕圖片會透過 {service} 和你自己的帳號傳送給 {company}。",
   "Paused · Open the app in Wayland mode to type.":
     "已暫停 · 請以 Wayland 模式開啟應用程式以便輸入。",
   "Opensky checks one picture of your screen on this computer, then discards it.":

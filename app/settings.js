@@ -101,7 +101,7 @@ function aiLine() {
 }
 function aiStatus() {
   const id = prefs.provider;
-  if (id === "chatgpt") return tr("Signed in");
+  if (id === "chatgpt" || plans[id]) return tr("Signed in");
   if (["here", "ollama", "studio", "minicpm"].includes(id))
     return tr("On {computer}", { computer: here() });
   const saved = prefs.credentials[id];
@@ -241,7 +241,9 @@ const pages = {
     const chat = prefs.provider === "chatgpt";
     const list = chat
       ? chatModels.map((m) => ({ ...m, connection: "chatgpt" }))
-      : (service?.models || []).filter((m) => !m.live || m.id === prefs.model);
+      : (plans[prefs.provider]?.models || service?.models || [])
+          .filter((m) => !m.live || m.id === prefs.model)
+          .map((m) => ({ connection: prefs.provider, ...m }));
     const current = prefs.provider + " " + prefs.model;
     const key = (m) => m.connection + " " + m.id;
     if (prefs.model && !list.some((m) => key(m) === current))
@@ -279,7 +281,7 @@ const pages = {
         ),
       (chat ||
         browsable.includes(prefs.provider) ||
-        ["custom", "ollama"].includes(prefs.provider)) &&
+        ["custom", "ollama", "antigravity"].includes(prefs.provider)) &&
         section("models", tr("More models"), ""),
       chat &&
         row(
@@ -380,6 +382,13 @@ const pages = {
       );
     return [
       opens("ChatGPT", tr("Uses the plan you already have"), setup("chatgpt")),
+      ...Object.entries(plans).map(([id, { ai, name }]) =>
+        opens(
+          ai,
+          tr("Uses your plan through {service}", { service: name }),
+          setup(id),
+        ),
+      ),
       opens(
         tr("On {computer}", { computer: here() }),
         tr("Private and free. One 1.9 GB download."),

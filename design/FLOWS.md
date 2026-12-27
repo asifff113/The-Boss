@@ -46,11 +46,11 @@ Nothing is asked for, installed or sent on this screen.
 
 ### 3. Choose your AI
 
-Four ways in. All of them end with a model already chosen. People can press back and pick another at any time without losing the first one. That includes a way in opened from **Switch AI** in Settings, where back shows all four, and back again returns to Settings.
+Six ways in. All of them end with a model already chosen. People can press back and pick another at any time without losing the first one. That includes a way in opened from **Switch AI** in Settings, where back shows all of them, and back again returns to Settings.
 
 | Person | Opensky | Screen |
 | --- | --- | --- |
-| Arrives | One large choice and three smaller ones | `ai`, `win-ai` |
+| Arrives | One large choice and five smaller ones | `ai`, `win-ai` |
 
 **ChatGPT**
 
@@ -60,6 +60,14 @@ Four ways in. All of them end with a model already chosen. People can press back
 | Approves in the browser | Comes back to the front, picks the best model on their plan and waits | `chatgpt-done` |
 | Presses **Use ChatGPT** | Connects the chosen model and continues setup or returns to Settings | `chatgpt-done` |
 | Closes the browser tab or presses Cancel | Says nothing changed. **Try again** or **Choose another way** | `off-signin` |
+
+**Claude or Gemini**
+
+| Person | Opensky | Screen |
+| --- | --- | --- |
+| Chooses it | Names who gets the pictures, then asks Claude Code or Antigravity whether it’s signed in and which models the plan has | `claude` |
+| Presses **Use Claude Code** or **Use Antigravity** | Checks the sign-in once more, connects and continues setup or returns to Settings | `claude` |
+| Doesn’t have the program, or isn’t signed in | Says which, names the command and links to the guide. **Try again** | `antigravity-missing` |
 
 **On this computer**
 

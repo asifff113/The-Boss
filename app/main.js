@@ -77,6 +77,8 @@ const {
 } = require("./local-services");
 const { WhisperServer } = require("./whisper");
 const { Subscription, Server } = require("./codex");
+const claude = require("./claude");
+const antigravity = require("./antigravity");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
 const { OpenAI, Google } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
@@ -1079,6 +1081,21 @@ handle("connector", async () => {
     );
   });
 });
+// Programs that people installed and signed in to themselves. Opensky only asks
+// them whether that's done and which models the account has.
+const planPrograms = { claude, antigravity };
+const planProgram = (id) =>
+  Object.hasOwn(planPrograms, id) ? planPrograms[id] : null;
+handle("planModels", async (id) => {
+  const program = planProgram(id);
+  if (!program) throw Error("Unknown connection.");
+  try {
+    await program.check();
+    return await program.models();
+  } catch (error) {
+    throw error.text ? Error(tr(error.text, error.values)) : error;
+  }
+});
 handle("onDevice", async (action) => {
   if (action === "download") onDevice.download();
   else if (action === "cancel") await onDevice.cancel();
@@ -1139,13 +1156,16 @@ handle("connect", async (choice) => {
     address === undefined &&
     localServer(next.customBaseUrl) &&
     model !== config.models?.custom;
+  const program = planProgram(connection);
   if (
+    program ||
     checkModel ||
     checkLocal ||
     (slots[connection] && connection !== "custom" && (key || !same))
   ) {
     try {
-      if (checkModel) {
+      if (program) await program.check();
+      else if (checkModel) {
         const available = await account(false);
         if (!available.some((m) => m.id === model))
           throw Error(
@@ -1234,6 +1254,7 @@ handle("models", async () => {
     deepseek: async () =>
       deepseekModels(readKey("deepseek", config, safeStorage, providerEnv)),
     chatgpt: () => account(false),
+    antigravity: () => antigravity.models(),
     ollama: async () =>
       (await discover("ollama", fetch, false)).models.map((id) => ({ id })),
     custom: async () =>
@@ -3202,6 +3223,8 @@ function connect() {
     throw Error("Check your " + serviceName(mode) + " API key.");
   const Client = {
     chatgpt: Subscription,
+    claude: claude.ClaudeCode,
+    antigravity: antigravity.Antigravity,
     openai: OpenAI,
     google: Google,
     api: Live,
@@ -3490,6 +3513,8 @@ const links = {
     "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys",
   deepseek: "https://platform.deepseek.com/api_keys",
   trustedrouter: "https://trustedrouter.com/console/api-keys",
+  claude: "https://code.claude.com/docs/en/setup",
+  antigravity: "https://antigravity.google/docs/cli",
   voiceGuide:
     "https://github.com/saadkamal/opensky/blob/main/docs/local.md#add-voice-with-whisper",
 };

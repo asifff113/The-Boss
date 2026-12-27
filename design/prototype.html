@@ -918,9 +918,9 @@
         top: 172px;
         height: 322px;
         display: grid;
-        grid-template-columns: 1.12fr 1fr;
-        grid-template-rows: 1fr 1fr;
-        gap: 12px;
+        grid-template-columns: 1fr 1.6fr;
+        grid-template-rows: repeat(5, 1fr);
+        gap: 8px;
       }
       .way {
         text-align: left;
@@ -960,7 +960,7 @@
         color: var(--color-ice);
       }
       .way.big {
-        grid-row: 1/3;
+        grid-row: 1/6;
         padding: 26px;
         background: linear-gradient(165deg, #3d9bff, #1e63e6 55%, #2b3fcb);
         box-shadow:
@@ -983,8 +983,8 @@
       }
       .way .rec {
         position: absolute;
-        right: 20px;
-        top: 24px;
+        left: 26px;
+        top: 74px;
         font-size: var(--size-caption);
         font-weight: 620;
         background: #ffffff2b;
@@ -2026,18 +2026,12 @@
         border-radius: var(--radius-control);
       }
 
-      /* four ways, keys, servers */
-      .ways {
-        grid-template-rows: repeat(3, 1fr);
-      }
-      .way.big {
-        grid-row: 1/4;
-      }
+      /* ways, keys, servers */
       .way:not(.big) {
         flex-direction: row;
         align-items: center;
-        gap: 16px;
-        padding: 0 18px;
+        gap: 14px;
+        padding: 0 14px;
       }
       .way:not(.big) svg.i {
         margin: 0;
@@ -2998,6 +2992,16 @@
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="s" x2=".8" y2="1"><stop stop-color="#66d7ff"/><stop offset=".55" stop-color="#268bff"/><stop offset="1" stop-color="#3844df"/></linearGradient></defs><rect width="128" height="128" rx="32" fill="url(#s)"/><path fill="#fff" d="M18 87 65 29q4-5 7 1l37 57-38-24z"/><path fill="#b8ebff" d="m38 95 33-24 23 17-24-6z"/></svg>',
         );
       const img = `<img src="${ICON}" alt="">`;
+      // Plans that work through the maker's own program.
+      const PLANS = {
+        claude: [
+          "Claude Code",
+          "Anthropic",
+          "Claude Sonnet",
+          "claude auth login",
+        ],
+        antigravity: ["Antigravity", "Google", "Gemini Neon", "agy login"],
+      };
       const I = {
         go: '<svg class="i" viewBox="0 0 24 24"><path d="m9.500 6 6 6-6 6"/></svg>',
         mic: '<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
@@ -3412,7 +3416,7 @@
         },
         ai() {
           view(
-            `${copy("Choose your AI", "It reads your screen and works out the steps. You can switch any time.", "top")}<div class="ways in d2"><button class="way big" data-a="chatgpt"><span class="rec">Best for most people</span>${I.chat}<strong>Use ChatGPT</strong><p>Sign in with the account you have. Requests count toward your plan.</p></button><button class="way glass" data-a="local">${I.lock}<span><strong>Keep it on ${here()}</strong><p>Private and free. One 1.9 GB download.</p></span></button><button class="way glass" data-a="key">${I.key}<span><strong>Use an API key</strong><p>OpenAI, Google, OpenRouter, Vercel and more.</p></span></button><button class="way glass" data-a="server">${I.net}<span><strong>Connect your own server</strong><p>On your network or online, if it’s OpenAI compatible.</p></span></button></div>${foot("")}`,
+            `${copy("Choose your AI", "It reads your screen and works out the steps. You can switch any time.", "top")}<div class="ways in d2"><button class="way big" data-a="chatgpt"><span class="rec">Best for most people</span>${I.chat}<strong>Use ChatGPT</strong><p>Sign in with the account you have. Requests count toward your plan.</p></button><button class="way glass" data-a="claude">${I.chat}<span><strong>Use Claude</strong><p>Uses your plan through Claude Code</p></span></button><button class="way glass" data-a="antigravity">${I.chat}<span><strong>Use Gemini</strong><p>Uses your plan through Antigravity</p></span></button><button class="way glass" data-a="local">${I.lock}<span><strong>Keep it on ${here()}</strong><p>Private and free. One 1.9 GB download.</p></span></button><button class="way glass" data-a="key">${I.key}<span><strong>Use an API key</strong><p>OpenAI, Google, OpenRouter, Vercel and more.</p></span></button><button class="way glass" data-a="server">${I.net}<span><strong>Connect your own server</strong><p>On your network or online, if it’s OpenAI compatible.</p></span></button></div>${foot("")}`,
           );
         },
         chatgpt() {
@@ -3432,6 +3436,27 @@
             await sleep(600);
             browser();
           });
+        },
+        plan(id) {
+          const [service, company, model] = PLANS[id];
+          view(
+            `${copy(`Connecting ${service}`, `Your requests and pictures of your screen go to ${company}, through ${service} and your own account.`, "top")}<div class="card glass in d2"><div class="ln"><span class="st go" id="a"></span><div>Sign in<small>Uses the one you have there</small></div><span class="r" id="ar"></span></div><div class="ln"><span class="st" id="b"></span><div>Pick a model on your plan<small>Needs to see the screen and answer quickly</small></div><span class="r" id="br"></span></div></div>${foot(`<button class="proto" data-a="noProgram" data-id="${id}">Mock: not signed in</button><button class="btn pri" id="nx" data-a="usePlan" data-id="${id}" disabled>Use ${service}</button>`)}`,
+          );
+          go(async () => {
+            await sleep(900);
+            $("#a").className = "st ok";
+            $("#ar").textContent = "Signed in";
+            $("#b").className = "st ok";
+            $("#br").textContent = model;
+            $("#view h1").textContent = `${service} is ready`;
+            $("#nx").disabled = false;
+          });
+        },
+        noProgram(id) {
+          const [service, , , command] = PLANS[id];
+          view(
+            `${copy(`${service} isn’t connected yet`, "Nothing has changed. You can try again or choose another way.", "top")}<div class="card glass in d2"><div class="ln"><span class="st no"></span><div>${service}<small>Sign in to ${service} first, then try again.</small></div></div><div class="ln"><span class="st"></span><div>Sign in<small>Open a terminal, run ${command} and sign in there.</small></div></div></div>${foot(`<button class="link">How to install it</button><button class="btn pri" data-a="${id}">Try again</button>`)}`,
+          );
         },
         async signed() {
           $("#over").innerHTML = "";
@@ -4307,7 +4332,7 @@
         switch() {
           return page(
             "Switch AI",
-            `${link("ChatGPT", "Uses the plan you already have", "", 'data-go="chatgpt"')}${link("On " + here(), "Private and free. One 1.9 GB download.", "", 'data-go="local"')}${S.ai !== "OpenRouter" ? link("OpenRouter", "Key from OPENROUTER_API_KEY", "", 'data-a="useRouter"') : ""}${link("API key", "OpenAI, Google, OpenRouter, Vercel and more", "", 'data-go="key"')}${link("Your own server", "On your network or online", "", 'data-go="server"')}<p class="tip">Your current AI stays connected until the new one works.</p>`,
+            `${link("ChatGPT", "Uses the plan you already have", "", 'data-go="chatgpt"')}${link("Claude", "Uses your plan through Claude Code", "", 'data-go="claude"')}${link("Gemini", "Uses your plan through Antigravity", "", 'data-go="antigravity"')}${link("On " + here(), "Private and free. One 1.9 GB download.", "", 'data-go="local"')}${S.ai !== "OpenRouter" ? link("OpenRouter", "Key from OPENROUTER_API_KEY", "", 'data-a="useRouter"') : ""}${link("API key", "OpenAI, Google, OpenRouter, Vercel and more", "", 'data-go="key"')}${link("Your own server", "On your network or online", "", 'data-go="server"')}<p class="tip">Your current AI stays connected until the new one works.</p>`,
             "ai",
           );
         },
@@ -5032,6 +5057,24 @@
           S.sv = 1;
           V.chatgpt();
         },
+        claude() {
+          S.sv = 1;
+          V.plan("claude");
+        },
+        antigravity() {
+          S.sv = 1;
+          V.plan("antigravity");
+        },
+        noProgram() {
+          tok++;
+          V.noProgram($("[data-a=noProgram]").dataset.id);
+        },
+        usePlan() {
+          const [service, , model] = PLANS[$("#nx").dataset.id];
+          S.ai = service;
+          S.model = model;
+          A.next();
+        },
         signed: () => go(V.signed),
         local() {
           S.sv = 1;
@@ -5444,8 +5487,8 @@
           [
             [
               "ai",
-              "Four ways",
-              "One recommendation, three alternatives.",
+              "Six ways",
+              "One recommendation, five alternatives.",
               () => at("ai"),
             ],
             [
@@ -5468,6 +5511,26 @@
                 await until(".browser");
                 press("[data-a=signed]");
                 await until(() => !$("#nx").disabled);
+              },
+            ],
+            [
+              "claude",
+              "Claude: ready",
+              "Uses the sign-in that Claude Code already has.",
+              async () => {
+                at("ai");
+                A.claude();
+                await until(() => !$("#nx").disabled);
+              },
+            ],
+            [
+              "antigravity-missing",
+              "Gemini: not signed in",
+              "Opensky says what to do and never asks for the sign-in.",
+              () => {
+                at("ai");
+                A.antigravity();
+                A.noProgram();
               },
             ],
             [
@@ -5910,7 +5973,7 @@
             [
               "settings-switch",
               "Switch AI",
-              "The same four ways as setup.",
+              "The same six ways as setup.",
               () => sett("switch"),
             ],
             [

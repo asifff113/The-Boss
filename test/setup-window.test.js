@@ -223,6 +223,33 @@ test("a rejected ChatGPT choice stays in setup and does not advance", async () =
   ]);
 });
 
+test("a plan waits for Use and offers only models that the account has", async () => {
+  const { plans } = require("../app/ai");
+  const calls = [];
+  let offered = [{ id: "gemini-4-carbon-low" }, { id: "gemini-4-neon-low" }];
+  const prefs = { platform: "win32", onboarded: true, provider: "here" };
+  const page = renderSetup(prefs, async (name, choice) => {
+    if (name === "planModels") return offered;
+    if (name === "connect") return (calls.push(choice), { ...prefs });
+    return new Promise(() => {});
+  });
+  Object.assign(page, require("../app/ai"));
+  page.emit("go", "antigravity");
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 0, "Looking must not switch the AI");
+  assert.equal(page.button.disabled, false);
+  await page.button.onclick();
+  assert.equal(calls[0].connection, "antigravity");
+  assert.equal(calls[0].model, plans.antigravity.models[0].id);
+  assert.deepEqual(page.sent.at(-1), ["close"]);
+
+  offered = [];
+  page.emit("go", "antigravity");
+  await new Promise(setImmediate);
+  assert.equal(page.button.textContent, "Try again");
+  assert.equal(calls.length, 1);
+});
+
 test("every setup page leads back to Settings, or to the first page before there are any", () => {
   const open = (start, onboarded, platform = "win32") => {
     const page = renderSetup(
@@ -297,7 +324,14 @@ test("every setup page leads back to Settings, or to the first page before there
     );
   }
   // Someone who came from Settings never lands in the steps of first setup.
-  for (const start of ["chatgpt", "local", "key", "server"]) {
+  for (const start of [
+    "chatgpt",
+    "claude",
+    "antigravity",
+    "local",
+    "key",
+    "server",
+  ]) {
     const page = open(start, true);
     page.visit(page.back);
     assert.deepEqual(page.sent.at(-1), ["step", "ai"]);

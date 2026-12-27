@@ -1,6 +1,6 @@
 // What went wrong, in words that help, and the way back. The bar shows the
 // result as a sheet with two buttons. “act” names what the main process does.
-const { serviceName } = require("./ai");
+const { plans, serviceName } = require("./ai");
 
 const dismiss = (label) => ({ label, act: "dismiss" });
 const retry = { label: "Try again", act: "retry" };
@@ -53,6 +53,11 @@ function kind(message, connection) {
     if (/usage limit|rate limit|quota|limit reached/i.test(message))
       return "limit";
   }
+  if (
+    Object.hasOwn(plans, connection) &&
+    /^Sign in to |isn’t on this computer/.test(message)
+  )
+    return "program";
   // Its advice names the network too, but the server did answer.
   if (/server certificate/.test(message)) return "other";
   if (/API key|provider key|\bsk-/i.test(message)) {
@@ -141,6 +146,12 @@ function trouble(message, { connection, platform, tr, original = message }) {
       left: dismiss("Not now"),
       right: { label: "Sign in", act: "setup:chatgpt" },
     },
+    program: {
+      title: "{service} needs you to sign in",
+      text: message,
+      left: dismiss("Not now"),
+      right: { label: "Sign in", act: "setup:" + connection },
+    },
     outdated: {
       title: "ChatGPT needs a newer connector",
       text: "The one on {computer} is too old for this model. Opensky adds its own and leaves yours as it is.",
@@ -152,7 +163,7 @@ function trouble(message, { connection, platform, tr, original = message }) {
         ? "Your server reached its limit"
         : "You’ve reached your {service} limit",
       text:
-        connection === "chatgpt"
+        connection === "chatgpt" || Object.hasOwn(plans, connection)
           ? "It comes back when your plan resets. Quick commands still work."
           : own
             ? "Check your credit there, or try again soon. Quick commands still work."

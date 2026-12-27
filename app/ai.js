@@ -159,6 +159,52 @@ const chatModels = [
   },
 ];
 
+// Plans that work through the maker's own program, once the person has installed
+// it and signed in there. Claude Code's names always mean its latest models.
+const plans = {
+  claude: {
+    name: "Claude Code",
+    ai: "Claude",
+    company: "Anthropic",
+    signIn: "claude auth login",
+    models: [
+      {
+        id: "sonnet",
+        name: "Claude Sonnet",
+        detail: "Quick, and sees your screen well.",
+      },
+      {
+        id: "haiku",
+        name: "Claude Haiku",
+        detail: "Anthropic’s small, quick model.",
+      },
+      {
+        id: "opus",
+        name: "Claude Opus",
+        detail: "Better at long tasks. Uses more of your plan.",
+      },
+    ],
+  },
+  antigravity: {
+    name: "Antigravity",
+    ai: "Gemini",
+    company: "Google",
+    signIn: "agy login",
+    models: [
+      {
+        id: "gemini-4-neon-low",
+        name: "Gemini Neon",
+        detail: "Google’s quick model.",
+      },
+      {
+        id: "gemini-4-carbon-low",
+        name: "Gemini Carbon",
+        detail: "Better at long tasks. Uses more of your plan.",
+      },
+    ],
+  },
+};
+
 // Happens on this computer. A key that two services share needs an answer.
 function recognize(value) {
   const key = value.trim();
@@ -172,6 +218,8 @@ const serviceFor = (connection) =>
   services.find((s) => s.models.some((m) => m.connection === connection));
 const own = {
   chatgpt: "ChatGPT",
+  claude: plans.claude.name,
+  antigravity: plans.antigravity.name,
   custom: "Your server",
   ollama: "Ollama",
   studio: "MonstarX Studio",
@@ -183,6 +231,7 @@ const serviceName = (connection) =>
 const known = [
   ...services.flatMap((s) => s.models),
   ...chatModels,
+  ...Object.values(plans).flatMap((p) => p.models),
   { id: "qwen3-vl-2b", name: "Qwen3-VL 2B" },
 ];
 const modelName = (id) => known.find((m) => m.id === id)?.name || id || "";
@@ -200,6 +249,7 @@ if (typeof module !== "undefined")
     services,
     browsable,
     chatModels,
+    plans,
     recognize,
     serviceFor,
     serviceName,

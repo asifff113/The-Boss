@@ -93,6 +93,8 @@ const defaults = {
   studio: "",
   minicpm: "MiniCPM-o 4.5",
   chatgpt: "",
+  claude: "sonnet",
+  antigravity: "gemini-4-neon-low",
 };
 
 // Keep existing fallback priority so adding another key does not reroute requests.
