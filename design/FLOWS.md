@@ -46,7 +46,7 @@ Nothing is asked for, installed or sent on this screen.
 
 ### 3. Choose your AI
 
-Four ways in. All of them end with a model already chosen. People can press back and pick another at any time without losing the first one.
+Four ways in. All of them end with a model already chosen. People can press back and pick another at any time without losing the first one. That includes a way in opened from **Switch AI** in Settings, where back shows all four, and back again returns to Settings.
 
 | Person | Opensky | Screen |
 | --- | --- | --- |

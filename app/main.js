@@ -4329,6 +4329,7 @@ else
           bar.hide();
         },
         showBar: show,
+        openSettings: () => choose("settings"),
         guideBar: (card) =>
           ui(
             "practice",

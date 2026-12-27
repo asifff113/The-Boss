@@ -10,13 +10,14 @@ const screen = Object.assign(new EventEmitter(), {
   getPrimaryDisplay: () => display,
   getDisplayMatching: () => display,
 });
+const ipcMain = new EventEmitter();
 const load = Module._load;
 Module._load = function (name, ...rest) {
   return name === "electron"
-    ? { screen, ipcMain: new EventEmitter() }
+    ? { screen, ipcMain }
     : load.call(this, name, ...rest);
 };
-const { Setup, whenDrawn } = require("../app/setup-window");
+const { Setup, steps, whenDrawn } = require("../app/setup-window");
 Module._load = load;
 
 // With a scale like 175%, the window lands on whole pixels and Electron reports
@@ -220,6 +221,113 @@ test("a rejected ChatGPT choice stays in setup and does not advance", async () =
     ["step", "chatgpt"],
     ["step", "chatgpt"],
   ]);
+});
+
+test("every setup page leads back to Settings, or to the first page before there are any", () => {
+  const open = (start, onboarded, platform = "win32") => {
+    const page = renderSetup(
+      {
+        platform,
+        onboarded,
+        configured: true,
+        provider: "here",
+        permissions: {},
+        languages: [],
+        shortcutKeys: [],
+      },
+      () => new Promise(() => {}),
+    );
+    const element = page.h;
+    Object.assign(page, require("../app/ai"), {
+      examples: [],
+      Wave: class {
+        stop() {}
+        start() {}
+        set() {}
+      },
+      setTimeout() {},
+      matchMedia: () => ({ matches: true }),
+      way() {},
+      safe() {},
+      choices() {},
+      round(classes, label, icon, onclick) {
+        if (icon === "back") page.back = onclick;
+      },
+      h(tag, ...args) {
+        return Object.assign(element(tag, ...args), {
+          value: "",
+          replaceChildren() {},
+        });
+      },
+    });
+    page.visit = (move) => {
+      page.back = undefined;
+      move();
+    };
+    page.visit(() => page.emit("go", start));
+    return page;
+  };
+  const cases = ["win32", "darwin", "linux"].flatMap((platform) =>
+    [true, false].flatMap((onboarded) =>
+      steps
+        // Practice is reached from the last page. Windows needs no access.
+        .filter((s) => s !== "practice")
+        .filter((s) => s !== "access" || platform !== "win32")
+        .map((start) => [start, onboarded, platform]),
+    ),
+  );
+  for (const [start, onboarded, platform] of cases) {
+    const page = open(start, onboarded, platform);
+    const seen = [start];
+    while (page.back) {
+      page.visit(page.back);
+      const to = page.sent.filter(([name]) => name !== "guide").at(-1);
+      seen.push(to.at(-1));
+      // Practice happens on the desktop, in a panel with its own Back.
+      if (seen.at(-1) === "practice") {
+        page.visit(() => page.coachButton("back"));
+        seen.push(page.sent.at(-1).at(-1));
+      }
+      assert(seen.length < 12, "Back goes in circles: " + seen.join(" → "));
+    }
+    assert.equal(
+      seen.at(-1),
+      onboarded ? "settings" : "welcome",
+      seen.join(" → "),
+    );
+  }
+  // Someone who came from Settings never lands in the steps of first setup.
+  for (const start of ["chatgpt", "local", "key", "server"]) {
+    const page = open(start, true);
+    page.visit(page.back);
+    assert.deepEqual(page.sent.at(-1), ["step", "ai"]);
+    page.visit(page.back);
+    assert.deepEqual(page.sent.at(-1), ["settings"]);
+  }
+  // Back from a failed sign-in must not start it again.
+  const failed = open("chatgpt", true);
+  failed.visit(() => failed.go("chatgpt", "Sign-in was cancelled."));
+  failed.visit(failed.back);
+  assert.deepEqual(failed.sent.at(-1), ["step", "ai"]);
+});
+
+test("setup closes before it opens Settings, and only for its own page", () => {
+  const order = [];
+  const setup = new Setup({ openSettings: () => order.push("settings") });
+  const frame = {};
+  const page = { mainFrame: frame };
+  setup.window = Object.assign(new EventEmitter(), {
+    webContents: page,
+    isDestroyed: () => false,
+    close() {
+      order.push("close");
+      this.emit("closed");
+    },
+  });
+  ipcMain.emit("setup:settings", { sender: {}, senderFrame: frame });
+  assert.deepEqual(order, []);
+  ipcMain.emit("setup:settings", { sender: page, senderFrame: frame });
+  assert.deepEqual(order, ["close", "settings"]);
 });
 
 test("an older key check cannot clear the new key or advance setup", async () => {

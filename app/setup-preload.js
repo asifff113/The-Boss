@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("sky", {
       [
         "step",
         "close",
+        "settings",
         "minimize",
         "coach",
         "guide",

@@ -344,6 +344,9 @@ app
         ),
         page + " has a button without a name or too small to press",
       );
+      for (let i = 0; i < 3 && (await run("page")) !== "main"; i++)
+        await run('$("settings").querySelector(".head .rnd").click()');
+      assert.equal(await run("page"), "main", page + " has no way back");
       if (process.env.SKY_TEST_IMAGES)
         fs.writeFileSync(
           require("node:path").join(process.env.SKY_TEST_IMAGES, page + ".png"),
@@ -669,11 +672,18 @@ app
       setupWindow().webContents.executeJavaScript(code, true);
     await until(() => setup('step === "key" && single'), "the key screen");
     assert.equal((await prefs()).provider, "openrouter");
-    assert.equal(
-      await setup('view.querySelector(".foot .rnd")'),
-      null,
-      "Opened for one thing, so there's nothing to go back to",
-    );
+    // Back shows the other ways in, then returns to Settings. The steps before
+    // those are first setup.
+    const back = 'view.querySelector(".foot .rnd.back").click()';
+    await setup(back);
+    await until(() => setup('step === "ai"'), "the other ways in");
+    await setup(`setTimeout(() => ${back}); 0`);
+    await until(() => !setupWindow(), "setup to close on the way back");
+    await check('!$("settings").hidden && page === "main"');
+    await open("switch");
+    await run(row("API key") + ".click()");
+    await until(() => setupWindow()?.isVisible(), "setup to open again", 30);
+    await until(() => setup('step === "key" && single'), "the key screen");
     await setup(
       `{const f=view.querySelector(".field");f.value="AIza"+"x".repeat(35);f.oninput();$("next").click()}`,
     );

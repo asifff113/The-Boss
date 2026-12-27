@@ -168,6 +168,7 @@ function loadBar(options = {}) {
     // The two buttons under a message.
     buttons: () => get("sheet").children.at(-1).children,
     ui: (name, data) => emit(name, data),
+    read: (code) => vm.runInContext(code, sandbox),
     key: (event) => sandbox.document.onkeydown(event),
     submit: () => get("command").onsubmit({ preventDefault() {} }),
   };
@@ -1329,4 +1330,20 @@ test("pointing at the bar shows Settings without moving the microphone", async (
   get("prompt").value = "scroll down";
   get("prompt").oninput();
   assert.equal(bar.style.width, "320px");
+});
+
+test("every Settings page has a title and leads back to the main page", () => {
+  const { read } = loadBar({ settings: true });
+  const titles = read("titles");
+  const pages = read("Object.keys(pages)");
+  assert(pages.length > 10);
+  for (const page of pages) {
+    const seen = [page];
+    while (seen.at(-1) !== "main") {
+      const [title, back] = titles[seen.at(-1)] || [];
+      assert(title && back, seen.join(" → ") + " has no way back");
+      seen.push(back);
+      assert(seen.length < 5, "Back goes in circles: " + seen.join(" → "));
+    }
+  }
 });

@@ -79,6 +79,13 @@ class Setup {
       });
     on("step", (step) => this.moved(step));
     on("close", () => this.window?.close());
+    on("settings", (_, event) => {
+      if (event.sender !== this.window?.webContents) return;
+      // Settings closes when another window takes the keyboard, so this one
+      // has to be gone first.
+      this.window.once("closed", () => this.openSettings());
+      this.window.close();
+    });
     on("minimize", () => this.window?.minimize());
     on("coach", (action, event) => {
       if (this.step !== "practice" || event.sender !== this.coach?.webContents)

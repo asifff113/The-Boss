@@ -96,12 +96,14 @@ function copy(title, text, top) {
 const link = (text, onclick) => h("button.link", { onclick }, text);
 const primary = (text, onclick, props) =>
   btn("pri", text, onclick, { id: "next", ...props });
+// Every page leads back. Only the very first one, before there are Settings to
+// return to, has nothing behind it.
+const leadsBack = () => step !== "welcome" || prefs.onboarded;
 const foot = (...right) =>
   h(
     ".foot.in.d3",
     null,
-    !(step === "welcome" || (single && step === start)) &&
-      round("back", tr("Back"), "back", goBack),
+    leadsBack() && round("back", tr("Back"), "back", goBack),
     h("span.gap"),
     ...right,
   );
@@ -127,7 +129,6 @@ const line = (state, title, detail, right) => {
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let start;
 function go(next, problem = "") {
   token++;
   trouble = problem;
@@ -147,7 +148,9 @@ function after() {
   go(list[at(step) + 1]);
 }
 function goBack() {
-  if (place[step]) return go(trouble && step !== "voice" ? step : place[step]);
+  if (place[step]) return go(place[step]);
+  // Opened from Settings. The steps before this one belong to first setup.
+  if (single || step === "welcome") return sky.send("settings");
   go(path()[at(step) - 1]);
 }
 // The keys as they are printed, and as people say them.
@@ -1440,7 +1443,6 @@ sky.on((name, data) => {
   if (name === "prefs") prefs = data;
   else if (name === "go") {
     single = !!prefs?.onboarded && !["welcome", "mic"].includes(data);
-    start = data === "ai" ? "ai" : data;
     go(data);
   } else if (name === "heard") heard(data);
   else if (name === "pressed") pressed();
@@ -1490,7 +1492,6 @@ Promise.all([sky.invoke("settings"), sky.invoke("setup", "begin")]).then(
       prefs.onboarded &&
       !!wanted.step &&
       !["welcome", "mic"].includes(wanted.step);
-    start = wanted.step;
     const first = wanted.step || "welcome";
     go(screens[first] ? first : "welcome");
   },
