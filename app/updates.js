@@ -124,6 +124,7 @@ class Updates {
     offered = () => {},
     renamed = () => {},
     installs = installsItself,
+    signed = false,
     engine = () => require("electron-updater").autoUpdater,
   }) {
     Object.assign(this, {
@@ -141,6 +142,7 @@ class Updates {
       offered,
       renamed,
       installs,
+      signed,
     });
     this.offer = null;
     this.current = app.getVersion();
@@ -204,7 +206,9 @@ class Updates {
     return !!action && accepted === true;
   }
   canInstall(update) {
-    return this.app.isPackaged && update.automatic && this.installs();
+    return (
+      this.signed && this.app.isPackaged && update.automatic && this.installs()
+    );
   }
   // A daily check is quiet: it downloads the update and leaves an offer.
   // Someone who asks while that runs joins it instead of starting another.

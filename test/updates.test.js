@@ -105,6 +105,7 @@ function fixture(answers, overrides = {}) {
     engine: () => engine,
     busy: () => false,
     installs: () => true,
+    signed: true,
     beforeRestart: () => events.push("stop"),
     ...overrides,
   });
@@ -514,4 +515,9 @@ test("an updater error while the restart prompt is open invalidates its confirma
   assert.ok(events.includes("View releases"));
   assert.ok(!events.includes("stop"));
   assert.ok(!events.includes("install"));
+});
+
+test("an unsigned build never installs an update by itself", () => {
+  const { client } = fixture([], { signed: false });
+  assert.equal(client.canInstall({ automatic: true }), false);
 });

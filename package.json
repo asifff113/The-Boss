@@ -4,7 +4,7 @@
   "version": "0.9.18",
   "private": true,
   "description": "Control your desktop by voice or text",
-  "author": "Saad Kamal and TB contributors",
+  "author": "asifff113",
   "main": "app/main.js",
   "scripts": {
     "start": "node scripts/start.js",
@@ -52,10 +52,7 @@
     "npmRebuild": false,
     "publish": {
       "provider": "generic",
-      "url": "https://github.com/asifff113/The-Boss/releases/latest/download/",
-      "publisherName": [
-        "Monstar Lab Pte Ltd"
-      ]
+      "url": "https://github.com/asifff113/The-Boss/releases/latest/download/"
     },
     "mac": {
       "extraResources": [
