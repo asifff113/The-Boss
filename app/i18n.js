@@ -1,4 +1,13 @@
 const korean = {
+  "Install {service}": "{service} 설치",
+  "Sign in to {service}": "{service}에 로그인",
+  "Finish in the window that opened. This page goes on by itself.":
+    "열린 창에서 완료하세요. 이 페이지는 자동으로 넘어갑니다.",
+  "Drop it": "그만두기",
+  Dropped: "그만두었습니다",
+  "“{task}” isn’t finished yet.": "“{task}” 작업이 아직 끝나지 않았습니다.",
+  "“{task}” isn’t finished yet. Say “carry on” to go back to it.":
+    "“{task}” 작업이 아직 끝나지 않았습니다. 돌아가려면 “carry on”이라고 말하세요.",
   "{service} isn’t on this computer. Install it, then try again.":
     "이 컴퓨터에 {service}이(가) 없습니다. 설치한 다음 다시 시도하세요.",
   "Sign in to {service} first, then try again.":
@@ -976,6 +985,15 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "Install {service}": "安装 {service}",
+  "Sign in to {service}": "登录 {service}",
+  "Finish in the window that opened. This page goes on by itself.":
+    "请在打开的窗口中完成操作。此页面会自动继续。",
+  "Drop it": "放弃",
+  Dropped: "已放弃",
+  "“{task}” isn’t finished yet.": "“{task}”还没有完成。",
+  "“{task}” isn’t finished yet. Say “carry on” to go back to it.":
+    "“{task}”还没有完成。说“carry on”即可继续。",
   "{service} isn’t on this computer. Install it, then try again.":
     "此电脑上没有 {service}。请安装后重试。",
   "Sign in to {service} first, then try again.":
@@ -1946,6 +1964,15 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "Install {service}": "安裝 {service}",
+  "Sign in to {service}": "登入 {service}",
+  "Finish in the window that opened. This page goes on by itself.":
+    "請在開啟的視窗中完成操作。此頁面會自動繼續。",
+  "Drop it": "放棄",
+  Dropped: "已放棄",
+  "“{task}” isn’t finished yet.": "「{task}」尚未完成。",
+  "“{task}” isn’t finished yet. Say “carry on” to go back to it.":
+    "「{task}」尚未完成。說「carry on」即可繼續。",
   "{service} isn’t on this computer. Install it, then try again.":
     "此電腦上沒有 {service}。請安裝後再試一次。",
   "Sign in to {service} first, then try again.":

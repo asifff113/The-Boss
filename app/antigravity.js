@@ -8,6 +8,7 @@ const { rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const cli = require("./official-cli");
+const { wingetFolders } = require("./plan-terminal");
 
 const service = "Antigravity";
 const mostOutput = 4 * 1024 * 1024;
@@ -35,6 +36,7 @@ function program() {
       ? [join(process.env.LOCALAPPDATA, "agy", "bin")]
       : []),
     ...cli.homeFolders(".local/bin", ".gemini/bin"),
+    ...wingetFolders("antigravity"),
   ]);
   if (!found) throw cli.missing(service);
   return found;
@@ -332,6 +334,7 @@ module.exports = {
   check,
   models,
   parse,
+  program,
   request,
   settings,
 };

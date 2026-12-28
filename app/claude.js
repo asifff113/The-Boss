@@ -1,11 +1,17 @@
 // Claude, through the Claude Code that the person installed and signed in to.
 // Each reply is one run of the program, without tools, settings or history.
+// Starting it takes longer than some answers, so the next run starts early and
+// waits. It holds the rules until then, and never a request or a picture.
 const { spawn } = require("node:child_process");
-const { mkdtemp, rm, writeFile } = require("node:fs/promises");
+const { mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { plans } = require("./ai");
 const cli = require("./official-cli");
+const { wingetFolders } = require("./plan-terminal");
+const { quickInstructions } = require("./realtime");
+const { desktopTool } = require("./zoom");
 
 const service = "Claude Code";
 const mostOutput = 4 * 1024 * 1024;
@@ -13,6 +19,7 @@ const mostOutput = 4 * 1024 * 1024;
 function program() {
   const found = cli.find("claude", [
     ...cli.homeFolders(".local/bin", ".claude/local"),
+    ...wingetFolders("claude"),
     ...(process.platform === "win32"
       ? [
           join(
@@ -162,44 +169,135 @@ function reader(structured) {
   };
 }
 
-async function reply({ model, messages, tool, signal, start }) {
-  const folder = await mkdtemp(join(tmpdir(), "tb-claude-"));
-  try {
-    const rulesFile = join(folder, "rules.txt");
-    await writeFile(rulesFile, cli.rules(messages, tool), { mode: 0o600 });
-    const content = cli.turns(messages).map(({ text, image }) =>
-      image
-        ? {
-            type: "image",
-            source: {
-              type: "base64",
-              media_type: image.type,
-              data: image.data,
-            },
-          }
-        : { type: "text", text },
-    );
-    const events = reader(!!tool);
-    const { code } = await run(
-      flags({ model, rulesFile, format: tool && cli.schema(tool) }),
-      {
-        cwd: folder,
-        input:
+// One run that has started and waits for its only message.
+class Run {
+  constructor({ model, rules, format, start = spawn }) {
+    this.key = JSON.stringify([model, rules, format]);
+    const file = program();
+    this.folder = mkdtempSync(join(tmpdir(), "tb-claude-"));
+    this.events = reader(!!format);
+    this.finished = Promise.withResolvers();
+    this.finished.promise.catch(() => {});
+    let output = "",
+      size = 0;
+    const lines = (text) => {
+      for (const line of text) if (line.trim()) this.events.line(line);
+    };
+    try {
+      const rulesFile = join(this.folder, "rules.txt");
+      writeFileSync(rulesFile, rules, { mode: 0o600 });
+      this.child = start(file, flags({ model, rulesFile, format }), {
+        cwd: this.folder,
+        env: cli.environment(),
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+    } catch (error) {
+      rmSync(this.folder, { recursive: true, force: true });
+      throw error;
+    }
+    // Quitting doesn't wait for a program that was only standing by.
+    this.quit = () => {
+      this.child.kill();
+      try {
+        rmSync(this.folder, { recursive: true, force: true, maxRetries: 5 });
+      } catch {}
+    };
+    process.once("exit", this.quit);
+    this.child.stdout.setEncoding("utf8");
+    this.child.stdout.on("data", (text) => {
+      if (this.problem) return;
+      size += text.length;
+      if (size > mostOutput) return this.end(cli.failed(service));
+      const parts = (output + text).split("\n");
+      output = parts.pop();
+      try {
+        lines(parts);
+      } catch (error) {
+        this.end(error);
+      }
+    });
+    this.child.stdin.on("error", () => {});
+    this.child.once("error", () => this.close(cli.failed(service)));
+    this.child.once("close", (code) => {
+      if (this.problem) return this.close(this.problem);
+      try {
+        // The last line may not end with a line break.
+        lines([output]);
+        this.close(null, this.events.message(code));
+      } catch (error) {
+        this.close(error);
+      }
+    });
+  }
+  end(error = cli.noAnswer(service)) {
+    this.problem ??= error;
+    this.child.kill();
+  }
+  close(error, message) {
+    if (this.closed) return;
+    this.closed = true;
+    process.off("exit", this.quit);
+    rm(this.folder, { recursive: true, force: true, maxRetries: 5 })
+      .catch(() => {})
+      .then(() =>
+        error
+          ? this.finished.reject(this.problem ?? error)
+          : this.finished.resolve(message),
+      );
+  }
+  get usable() {
+    return !this.closed && !this.problem && !this.asked;
+  }
+  async ask(content, signal) {
+    this.asked = true;
+    const abort = () => this.end(signal.reason);
+    if (signal.aborted) abort();
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      if (!signal.aborted)
+        this.child.stdin.end(
           JSON.stringify({
             type: "user",
             message: { role: "user", content },
           }) + "\n",
-        signal,
-        line: events.line,
-        start,
-      },
-    );
-    return events.message(code);
-  } finally {
-    await rm(folder, { recursive: true, force: true, maxRetries: 5 }).catch(
-      () => {},
-    );
+        );
+      return await this.finished.promise;
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
   }
+}
+
+const shape = ({ model, messages, tool, start }) => ({
+  model,
+  rules: cli.rules(messages, tool),
+  format: tool && cli.schema(tool),
+  start,
+});
+// `standby` is a run that started early. It counts only if it got the very same
+// model, rules and format.
+async function reply({ model, messages, tool, signal, start, standby }) {
+  signal.throwIfAborted();
+  const options = shape({ model, messages, tool, start });
+  const { rules, format } = options;
+  const fits =
+    standby?.usable && standby.key === JSON.stringify([model, rules, format]);
+  if (!fits) standby?.end();
+  const run = fits ? standby : new Run(options);
+  const content = cli.turns(messages).map(({ text, image }) =>
+    image
+      ? {
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: image.type,
+            data: image.data,
+          },
+        }
+      : { type: "text", text },
+  );
+  return run.ask(content, signal);
 }
 
 // Every plan has these.
@@ -211,8 +309,51 @@ class ClaudeCode extends cli.OfficialClient {
   check(signal) {
     return check(signal, this.start);
   }
-  reply(request) {
-    return reply({ ...request, start: this.start });
+  // Start the run for the next reply. Without the program or a free process,
+  // the reply itself tells what's wrong.
+  standBy() {
+    if (this.closed || this.standby?.usable) return;
+    const messages = [
+      {
+        role: "system",
+        content: quickInstructions + "\n" + this.preferences,
+      },
+    ];
+    try {
+      this.standby = new Run(
+        shape({
+          model: this.model,
+          messages,
+          tool: desktopTool(this),
+          start: this.start,
+        }),
+      );
+    } catch {
+      this.standby = null;
+    }
+  }
+  async reply(request) {
+    const { standby } = this;
+    this.standby = null;
+    const answer = reply({ ...request, start: this.start, standby });
+    // Most requests need another look, and the next one starts sooner too.
+    if (request.tool) this.standBy();
+    return answer;
+  }
+  close() {
+    super.close();
+    this.standby?.end();
+    this.standby = null;
   }
 }
-module.exports = { ClaudeCode, check, flags, models, reader, reply, run };
+module.exports = {
+  ClaudeCode,
+  Run,
+  check,
+  flags,
+  models,
+  program,
+  reader,
+  reply,
+  run,
+};

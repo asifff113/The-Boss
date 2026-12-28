@@ -76,6 +76,8 @@ const {
 const { WhisperServer } = require("./whisper");
 const { Subscription, Server } = require("./codex");
 const claude = require("./claude");
+const { Agenda, corrects, taskCommand } = require("./agenda");
+const { openTerminal } = require("./plan-terminal");
 const antigravity = require("./antigravity");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
 const { OpenAI, Google } = require("./openai");
@@ -340,11 +342,80 @@ const trace = (text, values) => {
 // a retry must never turn it into a plain click or a request to the AI.
 let request,
   acted = false;
+// What the AI is working on, also while that's paused. Another request can come
+// in between, and TB offers to carry on afterwards.
+let underway = null;
+const agenda = new Agenda();
+// Set while a spoken command about the work itself ends its own short request.
+let managing = false;
 function rememberRequest(text) {
+  if (underway && acted && underway !== text && !corrects(text))
+    agenda.pause(underway);
+  underway = null;
   request = {
     text,
     number: numberCommand(text, numbers.active, config.language),
   };
+}
+const carryOn = (text) =>
+  "Carry on with this request. Part of it may already be done, so look at the screen first: " +
+  text;
+const managesTasks = ({ kind }) =>
+  !!underway || (kind !== "after" && !!agenda.last);
+// “Carry on”, “after that, …” and “never mind”.
+function manageTask({ kind, text }) {
+  if (kind === "drop") {
+    if (underway) underway = null;
+    else agenda.resume();
+    request = undefined;
+    if (live) live.interrupt();
+    else cancel();
+    return finish(tr("Dropped"));
+  }
+  if (kind === "after") agenda.queue(text);
+  const task = underway ?? agenda.resume();
+  if (!task) return;
+  underway = null;
+  rememberRequest(task);
+  return run(carryOn(task));
+}
+// Once a request is finished, what was meant to follow it starts. Work that was
+// paused for it only gets a button, or a line below the answer.
+function moveOn(message, kind) {
+  if (!["done", "reply"].includes(kind)) return false;
+  // A question to the person comes first.
+  if (kind === "reply" && /[?？]\s*$/.test(message)) return false;
+  const next = agenda.following();
+  if (next) {
+    const token = epoch;
+    setImmediate(() => {
+      if (token !== epoch || busy || reviewing()) return;
+      rememberRequest(next);
+      run(next, request.number);
+    });
+    return false;
+  }
+  const task = agenda.last;
+  if (!task) return false;
+  const short = task.length > 60 ? task.slice(0, 59) + "…" : task;
+  // A notice has no sign that TB is still listening.
+  if (kind === "done" && !voice)
+    end("notice", {
+      title: message || tr("Done"),
+      text: tr("“{task}” isn’t finished yet.", { task: short }),
+      left: { label: tr("Drop it"), act: "drop" },
+      right: { label: tr("Carry on"), act: "resume" },
+    });
+  else
+    end(
+      "reply",
+      message +
+        "\n\n" +
+        tr("“{task}” isn’t finished yet. Say “carry on” to go back to it.", {
+          task: short,
+        }),
+    );
+  return true;
 }
 const paused = (message) => ({
   title: tr("Paused"),
@@ -1094,6 +1165,33 @@ handle("planModels", async (id) => {
     throw error.text ? Error(tr(error.text, error.values)) : error;
   }
 });
+// What's still missing before a plan can be used. Asking doesn't sign anyone in.
+handle("planState", async (id) => {
+  const program = planProgram(id);
+  if (!program) throw Error("Unknown connection.");
+  const state = { installed: false, signedIn: false, helps: windows };
+  try {
+    program.program();
+    state.installed = true;
+    await program.check();
+    state.signedIn = true;
+  } catch {
+    // The page says which of the two is missing.
+  }
+  return state;
+});
+// Opens a window where the person installs it, or signs in to it, themselves.
+handle("planTerminal", async (id) => {
+  const program = planProgram(id);
+  if (!program || !windows) throw Error("Unknown connection.");
+  let file;
+  try {
+    file = program.program();
+  } catch {
+    // It has to be installed first.
+  }
+  await openTerminal(id, file);
+});
 handle("onDevice", async (action) => {
   if (action === "download") onDevice.download();
   else if (action === "cancel") await onDevice.cancel();
@@ -1525,6 +1623,8 @@ async function show({ listen = true } = {}) {
   ui("focus");
   if (waylandOnly && previous?.error) problem(previous.error.message);
   tellNews();
+  // Whoever opens the bar is about to ask for something.
+  if (config.onboarded && !windowOnly.active) warmUp();
   if (opened && !busy && !voice && !windowOnly.active) ui("opened");
 }
 // The app that gets the keyboard back on a Mac.
@@ -1951,6 +2051,12 @@ function cancel({ keepWarm = true } = {}) {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  // Stop is for everything. A pause keeps what can still be carried on.
+  if (!message) {
+    underway = null;
+    agenda.clear();
+  }
+  managing = false;
   const blocked = message && guard.blocked && guard.reason;
   windowOnly.clear();
   candidate = undefined;
@@ -2030,7 +2136,13 @@ function finish(message, kind = "done") {
   placed = undefined;
   busy = waiting = false;
   if (holding === "interrupted") holding = "clicked";
-  end(kind, message);
+  if (managing) {
+    managing = false;
+    end(kind, message);
+  } else {
+    if (kind !== "paused" && kind !== "missed") underway = null;
+    if (lesson || !moveOn(message, kind)) end(kind, message);
+  }
   ui("busy", false);
   if (!voice) {
     if (!numbers.active) globalShortcut.unregister("Escape");
@@ -3345,9 +3457,20 @@ function connect() {
         request = undefined;
         return tr("Type browser commands in the bar.");
       }
+      const task = taskCommand(text);
+      if (task && managesTasks(task)) {
+        const token = epoch;
+        managing = true;
+        // This request ends first.
+        setImmediate(() => token === epoch && manageTask(task));
+        return tr("OK");
+      }
       rememberRequest(text);
       acted = false;
-      if (!isWorkflow(text)) return undefined;
+      if (!isWorkflow(text)) {
+        underway = text;
+        return undefined;
+      }
       return inPlace(() => runWorkflow(text, true));
     },
     controlRefs: namesShared(),
@@ -3659,15 +3782,14 @@ async function startListening(requested, automatic) {
   watchEscape();
   return { capture: !compositor, rate: client.rate || 24000 };
 }
-// Prepare the local CLI during typing. No microphone, frames or prompt are sent.
-ipcMain.on("warm", () => {
-  if (lesson || waylandOnly) return;
-  // Stop ended the reader that tells where keys go. Starting it reads nothing.
-  guard.access.warm?.();
-  if (!configured() || provider() !== "chatgpt" || live || busy || voice)
-    return;
+// Start the program behind a plan before it's needed. No microphone, picture or
+// prompt is sent, and it closes again if nobody asks for anything.
+function warmUp() {
+  if (lesson || waylandOnly || busy || voice || !configured()) return;
+  if (provider() !== "chatgpt" && !planProgram(provider())) return;
   try {
     const candidate = connect();
+    candidate.begin?.();
     idleTimer = setTimeout(() => {
       if (live === candidate) {
         candidate.close();
@@ -3677,6 +3799,12 @@ ipcMain.on("warm", () => {
   } catch {
     // Reported when they send the request.
   }
+}
+ipcMain.on("warm", () => {
+  if (lesson || waylandOnly) return;
+  // Stop ended the reader that tells where keys go. Starting it reads nothing.
+  guard.access.warm?.();
+  warmUp();
 });
 function runWorkflow(input, voice, failed) {
   shortcuts.reset();
@@ -3992,6 +4120,8 @@ ipcMain.on("command", (event, input, editor) => {
     }
     return runBrowser(command);
   }
+  const work = taskCommand(input);
+  if (work && managesTasks(work)) return void manageTask(work);
   rememberRequest(input);
   return run(input, request.number);
 });
@@ -4000,6 +4130,8 @@ let confirmUpdate;
 let updateSequence = 0;
 ipcMain.on("next", (event, act, updateRequest) => {
   if (event.sender !== bar?.webContents || typeof act !== "string") return;
+  // “Stop” below a pause ends that work.
+  if (act === "dismiss" && updateRequest === undefined) underway = null;
   if (act === "update" || act === "dismiss") {
     if (updateRequest !== updateSequence) return;
     const answer = confirmUpdate;
@@ -4032,6 +4164,11 @@ ipcMain.on("next", (event, act, updateRequest) => {
   }
   if (act.startsWith("setup:")) return openSetup(act.slice(6));
   if (act === "listen") return ui("listen");
+  if (act === "resume" || act === "drop") {
+    if (!lesson && !busy && managesTasks({ kind: act }))
+      manageTask({ kind: act });
+    return;
+  }
   if (act !== "retry" && act !== "carry") return;
   // A stale retry for a local lesson must not reopen the microphone.
   if (lesson || request === null) return;
@@ -4059,13 +4196,7 @@ ipcMain.on("next", (event, act, updateRequest) => {
     number !== undefined ||
     shortcuts.match(text, config.language) ||
     isWorkflow(text);
-  return run(
-    act === "retry" || local
-      ? text
-      : "Carry on with this request. Part of it may already be done, so look at the screen first: " +
-          text,
-    number,
-  );
+  return run(act === "retry" || local ? text : carryOn(text), number);
 });
 async function run(input, command) {
   if (desktopCommand(input))
@@ -4177,10 +4308,12 @@ async function run(input, command) {
       }
       const client = connect();
       waiting = true;
-      const request = client.ask(input);
+      // “Look again” only checks the last one.
+      underway = request?.readOnly ? null : (request?.text ?? null);
+      const asking = client.ask(input);
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
-      await request.catch((e) => {
+      await asking.catch((e) => {
         if (requestEpoch === epoch) client.fail(e.message);
       });
     }

@@ -122,6 +122,17 @@ function fromPlan(plan) {
   return answer(typeof reply === "string" ? reply : "");
 }
 
+// How long a check may be ahead of the request it's for, in milliseconds.
+const recent = 10000;
+function unlessAborted(work, signal) {
+  const stopped = Promise.withResolvers();
+  const abort = () => stopped.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  return Promise.race([work, stopped.promise]).finally(() =>
+    signal.removeEventListener("abort", abort),
+  );
+}
+
 class OfficialClient extends WhisperGateway {
   static endpoint = "official-cli:";
 
@@ -131,13 +142,51 @@ class OfficialClient extends WhisperGateway {
       url === OfficialClient.endpoint ? this.send(init) : fallback(url, init),
     );
   }
+  // Both the sign-in check and the program take a moment to start. Call this as
+  // soon as a request is likely. It sends nothing.
+  begin() {
+    if (this.closed) return;
+    this.standBy?.();
+    const now = performance.now();
+    if (this.checking && now - this.checking.at < recent) return;
+    this.stopping ??= new AbortController();
+    const done = this.check(this.stopping.signal);
+    const checking = { at: now, done };
+    this.checking = checking;
+    // Someone may sign in right after this. A failure counts only for a request
+    // that was already waiting for it.
+    done.catch(() => {
+      if (this.checking === checking) this.checking = null;
+    });
+  }
+  ask(...args) {
+    this.begin();
+    return super.ask(...args);
+  }
+  // Someone started to speak.
+  interrupt() {
+    super.interrupt();
+    this.begin();
+  }
+  async voiceReady() {
+    this.begin();
+    return super.voiceReady();
+  }
+  close() {
+    super.close();
+    this.stopping?.abort(Error("Cancelled"));
+  }
   async send({ body, signal }) {
     const { model, messages, tools } = JSON.parse(body);
     signal.throwIfAborted();
-    // The account can change between two requests. Look before the first
-    // picture of each one is sent.
-    if (messages.at(-1).role === "user" && !this.checked(messages))
-      await this.check(signal);
+    // The account can change between two requests. Wait for the check before the
+    // first picture of each one is sent. Each check counts for one request.
+    if (messages.at(-1).role === "user" && !this.checked(messages)) {
+      this.begin();
+      const { done } = this.checking;
+      this.checking = null;
+      await unlessAborted(done, signal);
+    }
     const message = await this.reply({
       model,
       messages,

@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld("sky", {
         "account",
         "connector",
         "planModels",
+        "planState",
+        "planTerminal",
         "onDevice",
         "permissions",
         "inspectServer",

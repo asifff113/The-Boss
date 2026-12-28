@@ -72,6 +72,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
   stub("../app/updates", {
     Updates: class {
       installs() {}
+      shouldTell() {}
     },
   });
   // The fixture uses one unscaled monitor unless it provides native geometry.
@@ -185,6 +186,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
         config = fakeBar.options.config;
         guard.observe = async (_, share) => (share ? "names" : "");
         fakeBar.settings = settings;
+        fakeBar.open = show;
         fakeBar.stepped = () => (acted = true);
       }
       fakeBar.listening = () => (voice = true);
@@ -1636,3 +1638,196 @@ test(
     assert.equal(stored(localMachine, version + "\\None", "Value"), undefined);
   },
 );
+
+// Requests that stay open until the test ends them.
+function assistant() {
+  const asked = [];
+  class Client {
+    constructor(_, callbacks) {
+      Object.assign(this, callbacks);
+      this.speech = { recognize: true };
+    }
+    ask(text) {
+      const request = Promise.withResolvers();
+      asked.push({
+        text,
+        finish: (reply) => (this.done(reply), request.resolve()),
+      });
+      return request.promise;
+    }
+    interrupt() {
+      this.cancel();
+    }
+    close() {}
+    fail() {}
+  }
+  return { Client, asked };
+}
+const soon = () => new Promise((resolve) => setTimeout(resolve, 20));
+const task = "Draw a house";
+const carried = (text) =>
+  /^Carry on with this request\..*Draw a house$/.test(text);
+
+test("paused work is offered again after another request, and starts only when chosen", async (t) => {
+  const { Client, asked } = assistant();
+  const command = loadCommand(t, Client, {}, undefined, { config: {} });
+  t.after(() => command.stop());
+  command({}, task);
+  await soon();
+  command.bar.stepped();
+  command({}, "What time is it in Tokyo");
+  await soon();
+  assert.equal(asked.length, 2);
+  command.bar.stepped();
+  asked[1].finish("Done");
+  const { kind, notice } = command.last();
+  assert.equal(kind, "notice");
+  assert.match(notice.text, /“Draw a house” isn’t finished yet/);
+  assert.deepEqual([notice.left.act, notice.right.act], ["drop", "resume"]);
+  await soon();
+  assert.equal(asked.length, 2, "Nothing starts by itself");
+  command.next("resume");
+  await soon();
+  assert(carried(asked[2].text), asked[2].text);
+  // It's finished now, so nobody is asked about it again.
+  command.bar.stepped();
+  asked[2].finish("Drawn");
+  assert.equal(command.last().kind, "done");
+});
+
+test("a correction or a request without a step yet isn't paused work", async (t) => {
+  for (const [stepped, text] of [
+    [true, "No, make it green"],
+    [false, "What time is it in Tokyo"],
+  ]) {
+    const { Client, asked } = assistant();
+    const command = loadCommand(t, Client, {}, undefined, { config: {} });
+    t.after(() => command.stop());
+    command({}, task);
+    await soon();
+    if (stepped) command.bar.stepped();
+    command({}, text);
+    await soon();
+    command.bar.stepped();
+    asked[1].finish("Done");
+    assert.equal(command.last().kind, "done", text);
+    command.stop();
+  }
+});
+
+test("“after that” carries on first and then runs the next request", async (t) => {
+  const { Client, asked } = assistant();
+  const command = loadCommand(t, Client, {}, undefined, { config: {} });
+  t.after(() => command.stop());
+  command({}, task);
+  await soon();
+  command.bar.stepped();
+  command({}, "After that, tell me a joke");
+  await soon();
+  assert(carried(asked[1].text), asked[1].text);
+  asked[1].finish("Drawn");
+  await soon();
+  assert.equal(asked[2].text, "tell me a joke");
+  asked[2].finish("Done");
+  await soon();
+  assert.equal(asked.length, 3);
+});
+
+test("a question holds back the next request, and Stop forgets everything", async (t) => {
+  const { Client, asked } = assistant();
+  const command = loadCommand(t, Client, {}, undefined, { config: {} });
+  t.after(() => command.stop());
+  command({}, task);
+  await soon();
+  command({}, "then tell me a joke");
+  await soon();
+  asked[1].finish("Which color should the roof have?");
+  await soon();
+  assert.equal(asked.length, 2);
+  command.stop();
+  command({}, "What time is it in Tokyo");
+  await soon();
+  asked[2].finish("It is noon.");
+  await soon();
+  assert.equal(asked.length, 3);
+  assert.equal(command.last().text, "It is noon.");
+});
+
+test("an answer stays readable above the offer to carry on", async (t) => {
+  const { Client, asked } = assistant();
+  const command = loadCommand(t, Client, {}, undefined, { config: {} });
+  t.after(() => command.stop());
+  command({}, task);
+  await soon();
+  command.bar.stepped();
+  command({}, "What time is it in Tokyo");
+  await soon();
+  asked[1].finish("It is noon.");
+  const { kind, text } = command.last();
+  assert.equal(kind, "reply");
+  assert.match(text, /^It is noon\.\n\n“Draw a house” isn’t finished yet/);
+  // Saying it works like the button.
+  command({}, "Carry on");
+  await soon();
+  assert(carried(asked[2].text), asked[2].text);
+});
+
+test("“never mind” drops the work under way and offers what was paused before it", async (t) => {
+  const { Client, asked } = assistant();
+  const command = loadCommand(t, Client, {}, undefined, { config: {} });
+  t.after(() => command.stop());
+  command({}, task);
+  await soon();
+  command.bar.stepped();
+  command({}, "Write a poem in Notepad");
+  await soon();
+  command.bar.stepped();
+  command({}, "Never mind");
+  await soon();
+  assert.equal(asked.length, 2);
+  assert.match(command.last().notice.text, /Draw a house/);
+  command.next("drop");
+  await soon();
+  assert.equal(command.last().text, "Dropped");
+  // With nothing left, the same words are an ordinary request.
+  command({}, "Never mind");
+  await soon();
+  assert.equal(asked.at(-1).text, "Never mind");
+});
+
+test("opening the bar starts the plan's program early and sends nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const clients = [];
+  class Client {
+    constructor() {
+      this.begun = this.asked = this.closed = 0;
+      clients.push(this);
+    }
+    begin() {
+      this.begun++;
+    }
+    async ask() {
+      this.asked++;
+    }
+    close() {
+      this.closed++;
+    }
+  }
+  const command = loadCommand(t, Client, {}, () => ({ x: 0, y: 0 }), {
+    config: {},
+  });
+  t.after(() => command.stop());
+  // Not before setup is finished.
+  await command.bar.open();
+  assert.equal(clients.length, 0);
+  command.bar.options.config.onboarded = true;
+  await command.bar.open();
+  await command.bar.open();
+  assert.equal(clients.length, 1);
+  assert.deepEqual(
+    [clients[0].begun, clients[0].asked, clients[0].closed],
+    [2, 0, 0],
+  );
+  t.mock.timers.tick(90000);
+  assert.equal(clients[0].closed, 1);
+});

@@ -559,7 +559,8 @@ const mutates = (s) =>
   ["type", "press", "scroll", "open"].includes(s.action);
 // The result of a click, scroll or app change cannot be the picture used to
 // choose a subsequent point. So a plan runs up to that click, and the AI looks
-// again before it decides about the rest.
+// again before it decides about the rest, unless the guard can show that the
+// next control is still the one it chose. See follows in controls/guard.js.
 function nextLook(steps) {
   let changes = false;
   const end = steps.findIndex((step) => {
@@ -577,7 +578,7 @@ function validateModel(steps) {
     throw new InvalidEffect("The model sent an invalid response.");
   // A click without a place lands wherever the person's mouse is. If it names
   // a target, that isn't what the AI meant, unless it moved there itself.
-  // Later clicks can't have a place yet. They aren't sent.
+  // Later clicks may not have a place yet. Those aren't sent.
   let moved = false;
   for (const { action, x, text } of steps.slice(0, nextLook(steps))) {
     const named = typeof text === "string" && text.trim();

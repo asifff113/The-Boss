@@ -178,6 +178,57 @@ const scrollPhrase = () =>
     : spokenLanguage()?.examples?.[0] || "Scroll down";
 const spoken = () => prefs.voice;
 
+// On Windows, one button opens a terminal where the person installs the program,
+// or signs in to it. This page looks again until that's done.
+async function offerTerminal(id, service) {
+  const mine = token;
+  const look = () => sky.invoke("planState", id).catch(() => null);
+  let state = await look();
+  if (mine !== token || !state?.helps || state.signedIn) return;
+  const button = $("next");
+  const label = () => {
+    button.textContent = state.installed
+      ? tr("Sign in to {service}", { service })
+      : tr("Install {service}", { service });
+  };
+  label();
+  let watching = false;
+  button.onclick = async () => {
+    if (button.disabled || mine !== token) return;
+    button.disabled = true;
+    try {
+      await sky.invoke("planTerminal", id);
+    } catch (error) {
+      if (mine === token) go(id, reason(error));
+      return;
+    }
+    if (mine !== token) return;
+    $("sub").textContent = tr(
+      "Finish in the window that opened. This page goes on by itself.",
+    );
+    // Someone can close that window, so they can open it again.
+    setTimeout(() => {
+      if (mine === token) button.disabled = false;
+    }, 5000);
+    if (watching) return;
+    watching = true;
+    while (mine === token) {
+      await pause(3000);
+      if (mine !== token) return;
+      const { installed } = state;
+      const now = await look();
+      if (mine !== token) return;
+      if (!now) continue;
+      state = now;
+      if (state.signedIn) return go(id);
+      if (state.installed !== installed) {
+        button.disabled = false;
+        label();
+      }
+    }
+  };
+}
+
 // A plan that works through the maker's own program. TB doesn't sign
 // anyone in here. It looks whether that's done and says how if it isn't.
 async function plan(id) {
@@ -206,6 +257,7 @@ async function plan(id) {
         primary(tr("Try again"), () => go(id)),
       ),
     );
+    offerTerminal(id, service);
     return;
   }
   const sign = line("go", tr("Sign in"), tr("Uses the one you have there"));

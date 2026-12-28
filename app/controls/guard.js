@@ -56,14 +56,20 @@ function needsReview(step) {
   if (step.action === "press") return !safeKey.test(step.text);
   return ["record", "copy_region", "type"].includes(step.action);
 }
+const notYet = (end) =>
+  `Step ${end + 1} and later were not sent. A click needs a picture from after the last change. Inspect the new image and decide about the rest again.`;
 function upToNextLook(steps) {
   const end = nextLook(steps);
   if (end === steps.length) return { steps };
-  return {
-    steps: steps.slice(0, end),
-    note: `Step ${end + 1} and later were not sent. A click needs a picture from after the last change. Inspect the new image and decide about the rest again.`,
-  };
+  return { steps: steps.slice(0, end), note: notYet(end) };
 }
+// These leave everything else in a form where it is. A scroll, another key or an
+// app that opens can put a lookalike in the same place.
+const staysPut = ({ action, text, effect }) =>
+  effect === "none" &&
+  (["click", "type", "wait"].includes(action) ||
+    (action === "press" &&
+      /^(?:(?:shift\+)?tab|(?:primary|ctrl)\+a)$/i.test(String(text).trim())));
 function signature({ action, x, y, dy, text }, item) {
   if (action.includes("click")) {
     if (!item) {
@@ -641,9 +647,29 @@ class Guard {
           capture.goal = null;
         }
       }
-      const { steps: now, note } = upToNextLook(steps);
-      const result = await dispatch(now, check, region);
-      return note ? [result, note].filter(Boolean).join(" ") : result;
+      const first = upToNextLook(steps);
+      if (!first.note) return dispatch(first.steps, check, region);
+      // What the AI saw when it planned all of this.
+      const { frame, map, focus } = capture.observation;
+      const said = [];
+      let ran = 0;
+      for (;;) {
+        const part = upToNextLook(steps.slice(ran)).steps;
+        capture.ran = steps.slice(0, ran);
+        this.unfollowed = false;
+        said.push(await dispatch(part, check, region));
+        ran += part.length;
+        check();
+        // Steps that were skipped are for the AI to decide about again.
+        if (capture.unsent || this.unfollowed) break;
+        if (ran === steps.length) break;
+        if (!(await this.follows(steps, ran, { frame, map, focus }))) {
+          said.push(notYet(ran));
+          break;
+        }
+        check();
+      }
+      return said.filter(Boolean).join(" ");
     };
     // The same click has a different ref on every image. Compare its point
     // locally for providers that suppress repeats, but dispatch the ref.
@@ -656,6 +682,59 @@ class Guard {
     };
     run.unsent = unsent;
     return run;
+  }
+  // Whether a later click of the same call can go ahead without another look by
+  // the AI, such as the next box in a form. Everything has to be as the AI saw it:
+  // the system confirms the very same control in the same window, and its place
+  // looks the same. A click that could cost something always waits for a new
+  // picture. `before` still makes every check that any other click gets.
+  async follows(steps, ran, { frame, map, focus }) {
+    const { signal } = this;
+    const step = steps[ran];
+    if (
+      step.action !== "click" ||
+      step.effect !== "none" ||
+      step.x == null ||
+      !steps.slice(0, ran).every(staysPut) ||
+      this.scope?.active ||
+      this.concurrent ||
+      this.backgroundWindow ||
+      this.strayed ||
+      this.lost ||
+      this.skipped ||
+      this.unplaced ||
+      this.unverified ||
+      this.unverifiedClick
+    )
+      return false;
+    const item = hit((await map) ?? [], step.x, step.y);
+    signal.throwIfAborted();
+    if (!item || cost(step, { item, app: this.front() }) !== null) return false;
+    const from = await focus;
+    const to = await this.focused();
+    signal.throwIfAborted();
+    if (
+      !from?.frame ||
+      !to?.frame ||
+      !sameWindow(from, to) ||
+      !still(from.frame, to.frame)
+    )
+      return false;
+    if ((await this.access.run("matches", item.target)) !== true) return false;
+    signal.throwIfAborted();
+    const now = await this.read();
+    signal.throwIfAborted();
+    // The person can do something between two steps too. Where nobody counts
+    // that, the AI looks again.
+    const last = this.observation?.hands;
+    const hands = this.hands();
+    if (
+      ["clicks", "strokes"].some(
+        (k) => last?.[k] == null || last[k] !== hands[k],
+      )
+    )
+      return false;
+    return !!now && this.patchMatches(frame, now, step);
   }
   // An app can react after the time it was given. Its result still counts then.
   notice(frame) {
@@ -1131,6 +1210,8 @@ class Guard {
   // steps of this call that came before.
   async lookAgain(error, ran = []) {
     const { signal, capture, observation } = this;
+    // Earlier parts of the same call ran as well.
+    if (capture?.ran) ran = [...capture.ran, ...ran];
     const { step, area, lively, pressed } = error?.redrawn ?? {};
     if (
       !step ||
@@ -1174,7 +1255,7 @@ class Guard {
     signal.throwIfAborted();
     this.looks++;
     if (keys(step)) this.held = kindOf(step);
-    this.skipped = this.unfinished = true;
+    this.skipped = this.unfinished = this.unfollowed = true;
     this.unplaced ||=
       pressed || step.action.includes("click") || (keys(step) && !area);
     // Then the AI has to click the box again, also if it was selected already and
