@@ -103,7 +103,7 @@ function refresh() {
       : tr("Learning · {count}/8", { count: lesson.count })
     : hasReply
       ? tr("Ask a follow-up…")
-      : hint || (prefs?.oneWindow ? tr("One window only") : tr("Ask Opensky…"));
+      : hint || (prefs?.oneWindow ? tr("One window only") : tr("Ask TB…"));
   closeReply.hidden = !!lesson || !hasReply || !idle || running;
   closeReply.title = tr("Close");
   closeReply.setAttribute("aria-label", closeReply.title);
@@ -576,7 +576,7 @@ document.onkeydown = (e) => {
 };
 const screenCancelled = Error("Cancelled");
 const refused =
-  "Opensky couldn’t see the screen. Check screen capture in Windows Settings.";
+  "TB couldn’t see the screen. Check screen capture in Windows Settings.";
 function capture() {
   if (opening) return opening;
   if (display) return Promise.resolve();
@@ -591,7 +591,7 @@ function capture() {
         throw Error(
           prefs?.platform === "win32" && cause?.name === "NotReadableError"
             ? refused
-            : "Opensky couldn’t see the screen.",
+            : "TB couldn’t see the screen.",
           { cause },
         );
       });

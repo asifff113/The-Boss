@@ -163,7 +163,7 @@ function reader(structured) {
 }
 
 async function reply({ model, messages, tool, signal, start }) {
-  const folder = await mkdtemp(join(tmpdir(), "opensky-claude-"));
+  const folder = await mkdtemp(join(tmpdir(), "tb-claude-"));
   try {
     const rulesFile = join(folder, "rules.txt");
     await writeFile(rulesFile, cli.rules(messages, tool), { mode: 0o600 });

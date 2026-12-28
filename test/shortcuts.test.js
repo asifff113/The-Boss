@@ -13,17 +13,14 @@ const { endpoint } = require("../app/local-services");
 
 test("allow only named folders and apps, including polite spoken requests", () => {
   for (const [input, name] of [
-    ["Hey Opensky, can you open Chrome?", "chrome"],
-    ["Hey, Open Sky, can you open Chrome?", "chrome"],
-    ["Opensky, please open my Downloads folder.", "downloads"],
+    ["Hey TB, can you open Chrome?", "chrome"],
+    ["Hey, TB, can you open Chrome?", "chrome"],
+    ["TB, please open my Downloads folder.", "downloads"],
     ["Open the desktop", "desktop"],
     ["Open my documents", "documents"],
     ["Could you open pictures, please?", "pictures"],
     ["Please can you open Chrome?", "chrome"],
-    [
-      "Hey Opensky, please could you please open my Downloads folder",
-      "downloads",
-    ],
+    ["Hey TB, please could you please open my Downloads folder", "downloads"],
     ["open videos", "videos"],
     ["Open Safari", "browser"],
     ["open Google Chrome", "chrome"],
@@ -58,7 +55,7 @@ test("allow only named folders and apps, including polite spoken requests", () =
     "open downloads and erase them",
     "double click the second one",
     "open my work folder",
-    "Hey, Open Sky, don't open Chrome",
+    "Hey, TB, don't open Chrome",
     "scroll down, then go back up",
     "go to the next tab and close it",
     "switch to the previous tab if it is open",
@@ -71,12 +68,7 @@ test("allow only named folders and apps, including polite spoken requests", () =
 });
 
 test("the greeting can end like a sentence of its own", () => {
-  for (const greeting of [
-    "Hey Opensky.",
-    "Hey Opensky!",
-    "Hey, Open Sky.",
-    "Opensky!",
-  ]) {
+  for (const greeting of ["Hey TB.", "Hey TB!", "Hey, TB.", "TB!"]) {
     for (const [request, step] of [
       ["Scroll down.", { action: "scroll", dy: 600 }],
       ["Can you open Chrome?", { action: "open", text: "chrome" }],
@@ -236,7 +228,7 @@ test("press commands accept key aliases and stay strict about non-chords", () =>
   for (const [input, text] of [
     ["press control+enter", "ctrl+enter"],
     ["press Option + Arrow Right", "alt+right"],
-    ["Hey Opensky, press cmd+tab.", "primary+tab"],
+    ["Hey TB, press cmd+tab.", "primary+tab"],
     ["press del", "delete"],
   ]) {
     const step = local(input);
@@ -251,7 +243,7 @@ test("“Press Next” means a button, not the Page Down key", () => {
   for (const input of [
     "Press Next.",
     "press next",
-    "Hey Opensky, please press Next",
+    "Hey TB, please press Next",
     "press prior",
   ])
     assert.equal(new LocalCommands().match(input), undefined, input);
@@ -273,7 +265,7 @@ test("spoken modifiers keep an exact shortcut local without widening the model c
     ["press Ctrl page down", "ctrl+pagedown"],
     ["press command .", "primary+."],
     ["Press Ctrl-C.", "ctrl+c"],
-    ["Hey Opensky, press Command-Shift-P", "primary+shift+p"],
+    ["Hey TB, press Command-Shift-P", "primary+shift+p"],
     ["Press Control-Shift T.", "ctrl+shift+t"],
     ["Press Alt-Tab, please.", "alt+tab"],
     ["Press Page-Down.", "pagedown"],
@@ -371,7 +363,7 @@ test("navigation, selection and formatting send chords supported by each platfor
     ["press the right arrow key", "right"],
     ["press primary+.", "primary+."],
     ["Please press primary+.", "primary+."],
-    ["Hey Opensky, could you press ctrl+.", "ctrl+."],
+    ["Hey TB, could you press ctrl+.", "ctrl+."],
     ["press  .", "."],
     ["Please press enter.", "enter"],
   ]) {
@@ -508,7 +500,7 @@ for (const Client of [LocalVision, Vercel])
         "A little more.",
         "Next tab.",
         "Please press primary+.",
-        "Hey Opensky, could you press ctrl+.",
+        "Hey TB, could you press ctrl+.",
         "Press Command .",
         "Press  .",
         "Press Enter.",

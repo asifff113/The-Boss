@@ -11,7 +11,7 @@ const cli = require("../app/official-cli");
 const { desktopTool } = require("../app/zoom");
 
 // The program has to exist somewhere, but it is never started here.
-const folder = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-test-"));
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tb-test-"));
 const name = process.platform === "win32" ? "claude.exe" : "claude";
 fs.writeFileSync(path.join(folder, name), "", { mode: 0o755 });
 process.env.PATH = folder + path.delimiter + process.env.PATH;
@@ -136,7 +136,7 @@ test("Claude Code gets the picture and the rules, and no tools, keys or settings
   ]);
 });
 
-test("steps come back as one desktop call with an ID that Opensky made", async () => {
+test("steps come back as one desktop call with an ID that TB made", async () => {
   const steps = [{ action: "click", x: 1, y: 2, effect: "none" }];
   const lines = [
     init,

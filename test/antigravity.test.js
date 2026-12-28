@@ -8,7 +8,7 @@ const { PassThrough } = require("node:stream");
 const { setTimeout: wait } = require("node:timers/promises");
 const { Antigravity, check, models, parse } = require("../app/antigravity");
 
-const folder = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-test-"));
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tb-test-"));
 fs.writeFileSync(
   path.join(folder, process.platform === "win32" ? "agy.exe" : "agy"),
   "",
@@ -22,7 +22,7 @@ const until = async (ready) => {
   for (let i = 0; i < 400 && !ready(); i++) await wait(5);
   assert(ready());
 };
-// A copy of the protocol, as far as Opensky uses it. “turn” answers a prompt.
+// A copy of the protocol, as far as TB uses it. “turn” answers a prompt.
 function agent({ status = 0, turn, image = true, refuse } = {}) {
   const log = { starts: [], got: [], status: 0 };
   const start = (file, args, options) => {
@@ -174,7 +174,7 @@ test("Antigravity starts apart from the person's own, with every tool denied", a
     assert(args.includes("--sandbox"));
     assert(args.includes("--include-default-customizations=false"));
     assert(!args.some((arg) => /skip-permissions/.test(arg)));
-    assert(path.relative(os.tmpdir(), data).startsWith("opensky-antigravity-"));
+    assert(path.relative(os.tmpdir(), data).startsWith("tb-antigravity-"));
     assert.equal(settings.toolPermission, "strict");
     assert.equal(settings.permissions.allow, undefined);
     for (const kind of [

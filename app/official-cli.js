@@ -1,7 +1,7 @@
 // Use an AI plan through the maker's own program, which the person installed and
-// signed in to. Opensky starts that program unchanged. It never reads, copies or
+// signed in to. TB starts that program unchanged. It never reads, copies or
 // asks for the sign-in. The program may only answer or propose steps, and
-// Opensky checks and runs those like any other model's.
+// TB checks and runs those like any other model's.
 const { randomUUID } = require("node:crypto");
 const { accessSync, constants, statSync } = require("node:fs");
 const { homedir } = require("node:os");
@@ -20,10 +20,9 @@ const signedOut = (service) =>
 const overLimit = (service) =>
   new Refused("{service} usage limit reached. Try again later.", { service });
 const usedTool = (service) =>
-  new Refused(
-    "{service} tried to use a tool of its own, so Opensky stopped it.",
-    { service },
-  );
+  new Refused("{service} tried to use a tool of its own, so TB stopped it.", {
+    service,
+  });
 const noAnswer = (service) =>
   new Refused("{service} stopped without an answer. Try again.", { service });
 const failed = (service) =>
@@ -89,7 +88,7 @@ function rules(messages, tool) {
   const system = messages.find(({ role }) => role === "system")?.content ?? "";
   return tool
     ? system +
-        "\n\nYou have no tools here. Where these rules mention calling desktop, return its steps instead. Opensky runs them and sends you the updated screen. When the request is finished, or to answer a question, return a reply and no steps. Never return both.\n\n" +
+        "\n\nYou have no tools here. Where these rules mention calling desktop, return its steps instead. TB runs them and sends you the updated screen. When the request is finished, or to answer a question, return a reply and no steps. Never return both.\n\n" +
         tool.description
     : system + "\n\nYou have no tools here. Answer in plain text.";
 }
