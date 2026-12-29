@@ -13,7 +13,7 @@ reset zoom
 open downloads
 ```
 
-[TB 0.9.33](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
+[TB 0.9.34](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
 
 ## What runs locally?
 
@@ -189,6 +189,7 @@ On Linux, TB drives your real pointer. You can move the mouse while it thinks or
 | --- | --- |
 | `label Look here` | Show a temporary overlay. The text after `label` is literal. |
 | `screenshot` · `take a screenshot` | Copy an image of the shared screen to the clipboard, replacing the previous contents. |
+| `go to the second Grok tab in Brave` · `go to the last tab in Chrome` · `open tab 3 in Edge` | On Windows, go to a tab that’s open, by words from its title, its place or both. |
 | `start screen recording` · `screen recording with microphone` · `screen recording without microphone` · `stop screen recording` | On Windows, use the Windows recorder. Videos go to Videos, Screen Recordings. |
 | `record 3` | On Mac and Linux, save a silent WebM to Movies or Videos. Choose 1–15 seconds. |
 

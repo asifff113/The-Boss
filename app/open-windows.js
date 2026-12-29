@@ -107,5 +107,7 @@ async function bring(
   return false;
 }
 const title = (window) => system().title(window);
+// Its number, for the helper that reads the tabs of a browser.
+const handle = (window) => String(require("koffi").address(window));
 const active = () => system()?.active();
-module.exports = { active, bring, list, title };
+module.exports = { active, bring, handle, list, title };

@@ -413,6 +413,48 @@ public static class Recorder {
   }
 }
 
+// The tabs of a browser window, in their order. Pages are never looked into.
+public static class Tabs {
+  static readonly TreeWalker walker = TreeWalker.ControlViewWalker;
+
+  static void Collect(AutomationElement parent, List<AutomationElement> found, int depth) {
+    if (depth > 24 || found.Count >= 500) return;
+    for (var child = walker.GetFirstChild(parent); child != null; child = walker.GetNextSibling(child)) {
+      var type = child.Current.ControlType;
+      if (type == ControlType.Document) continue;
+      object pattern;
+      if (type == ControlType.TabItem) {
+        if (child.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern)) found.Add(child);
+      } else Collect(child, found, depth + 1);
+    }
+  }
+  static bool Selected(AutomationElement tab) {
+    return ((SelectionItemPattern)tab.GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected;
+  }
+  // Lists them, or goes to the one at `index` if it still has that name.
+  public static object Do(IntPtr window, int index, string name) {
+    var tabs = new List<AutomationElement>();
+    Collect(AutomationElement.FromHandle(window), tabs, 0);
+    if (index >= 0) {
+      if (index >= tabs.Count || !(tabs[index].Current.Name ?? "").StartsWith(name, StringComparison.Ordinal))
+        return false;
+      ((SelectionItemPattern)tabs[index].GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+      for (int i = 0; i < 20; i++) {
+        if (Selected(tabs[index])) return true;
+        System.Threading.Thread.Sleep(25);
+      }
+      return false;
+    }
+    var list = new List<object>();
+    foreach (var tab in tabs) {
+      string text = tab.Current.Name ?? "";
+      list.Add(new Dictionary<string, object> {
+        { "name", text.Length > 300 ? text.Substring(0, 300) : text }, { "selected", Selected(tab) } });
+    }
+    return list;
+  }
+}
+
 // Reads one request per line from TB and answers on its own output. It has
 // no window, opens no files and no connections, and ends with its input.
 public static class Helper {
@@ -451,7 +493,7 @@ public static class Helper {
 
   // Starting takes a moment, so this one stays and answers until its input
   // closes. It looks again every time, and changes nothing but which icon in the
-  // taskbar has the keyboard and the screen recorder of Windows.
+  // taskbar has the keyboard, the tab of a browser and the screen recorder of Windows.
   static int Follow(TextReader reader, string line) {
     for (; line != null; line = reader.ReadLine()) {
       var request = json.Deserialize<Dictionary<string, object>>(line);
@@ -461,7 +503,12 @@ public static class Helper {
       try {
         var icon = Get(request, "icon") as IDictionary<string, object>;
         var recorder = Get(request, "recorder") as string;
-        if (recorder != null) {
+        var tabs = Get(request, "tabs") as string;
+        if (tabs != null) {
+          bool go = request.ContainsKey("index");
+          reply["tabs"] = Tabs.Do(new IntPtr(long.Parse(tabs)), go ? Number(request, "index") : -1,
+            Get(request, "name") as string ?? "");
+        } else if (recorder != null) {
           reply["recorder"] = Recorder.Do(recorder);
         } else if (icon != null) {
           reply["icon"] = Taskbar.Show(Get(icon, "id") as string ?? "", Get(icon, "name") as string ?? "");

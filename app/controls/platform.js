@@ -163,6 +163,12 @@ class Access {
       (await this.keys?.adapter.icon?.({ ...app, signal: deadline })) ?? null
     );
   }
+  async tabs(request, signal) {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(4800)]);
+    return (
+      (await this.keys?.adapter.tabs?.({ ...request, signal: deadline })) ?? []
+    );
+  }
   async recorder(what, signal) {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(4800)]);
     return (

@@ -65,6 +65,8 @@ The macOS and Windows apps include a Whisper server. It starts when you first us
 
 On Windows x64 you can choose another voice model, Parakeet by NVIDIA, in **Settings → Voice**. [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), pinned in the lockfile, runs it in a separate process that opens no port. TB sends it the clip and the names of your installed apps, so it can spell them. Both stay on your computer, and neither is saved.
 
+On Windows, TB reads the titles of open browser tabs only when a request goes to a tab. For a command that runs without an AI, they stay on your computer. If an AI asks for a tab that isn't there or for the list, it gets up to 60 titles, also from windows that aren't in front, and hears that websites write them.
+
 On Windows x64, TB also starts Silero VAD, a small speech detector, when you start listening. It gets the microphone's sound in a separate process, answers only whether somebody is speaking, opens no port and saves nothing.
 
 A voice model online is the exception, and only if you choose one there and enter your key. TB then sends each finished clip to `api.groq.com` or `api.openai.com`, with your key, a fixed list of well-known app names and nothing about your computer. In a room where others talk, that can include what they say. OpenAI [says](https://developers.openai.com/api/docs/guides/your-data) it doesn't train on these clips or keep them. Groq [says](https://console.groq.com/docs/your-data) it doesn't keep them by default, but can for up to 30 days to fix problems or look into abuse, unless you turn that off in your account. Your answers to TB's own questions never go there.

@@ -1,6 +1,7 @@
 const { quickCommand, withoutTrailingPunctuation } = require("./languages");
 const { keepsScrolling } = require("./scrolling");
 const recording = require("./recording");
+const { whichTab, written: tabText } = require("./which-tab");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
 const { findAppWindow, findStartApp, refresh } = require("./start-apps");
@@ -98,7 +99,7 @@ function appName(text) {
 // Keep the initial instructions and first-call correction in sync.
 const openHint =
   (process.platform === "win32"
-    ? "Use open only for listed app and folder names, or for any other installed app by its name in the Start menu, such as Telegram. To go to an app, always use open, also if it is running already. If it has several windows, say which: “ChatGPT, window 2” counts from the one opened first, “ChatGPT, other window” is the one not in front, and “ChatGPT, window \"budget\"” has that in its title. “ChatGPT, all windows” shows small pictures of all its windows above the taskbar and goes to none of them. “all windows” shows every open window at once. There, press right or left to move and enter to go to one. “next window” goes to the next one. The taskbar can be hidden, so don't look for an icon there. To show it or the Start menu, open “taskbar” or “start menu”. If an app isn't found, say so. To record the screen, open “screen recording”, or “screen recording with microphone” or “screen recording without microphone” if they said so. “stop screen recording” ends and saves it. Never use another way to record. "
+    ? 'Use open only for listed app and folder names, or for any other installed app by its name in the Start menu, such as Telegram. To go to an app, always use open, also if it is running already. If it has several windows, say which: “ChatGPT, window 2” counts from the one opened first, “ChatGPT, other window” is the one not in front, and “ChatGPT, window "budget"” has that in its title. “ChatGPT, all windows” shows small pictures of all its windows above the taskbar and goes to none of them. “all windows” shows every open window at once. There, press right or left to move and enter to go to one. “next window” goes to the next one. To go to a tab that’s open in a browser, never click in the row of tabs, because their icons are easy to mix up. Open “Brave, tab "grok"” with a word or two from its title or website. “Brave, tab 2 "grok"” is the second one from the left with that word, and “Brave, tab 5” the fifth of all. “browser” stands for the browser used last. “Brave, all tabs” only tells you their titles, for when you don\'t know which one they mean. The taskbar can be hidden, so don\'t look for an icon there. To show it or the Start menu, open “taskbar” or “start menu”. If an app isn\'t found, say so. To record the screen, open “screen recording”, or “screen recording with microphone” or “screen recording without microphone” if they said so. “stop screen recording” ends and saves it. Never use another way to record. '
     : "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. ") +
   "Never substitute a different app. For a website, open browser or the one they named, and look. If they said to use an open tab or not to open a new one, go to that tab and never press primary+t. If a tab for it is open, use that. If the tab in front is empty or a search page, press primary+l, type the address or the search and press enter. Only otherwise press primary+t first. Never open a second new tab for the same request.";
 const shortcutHint =
@@ -225,6 +226,18 @@ function local(input, platform = process.platform) {
     const previews =
       icon && findAppWindow(icon + ", all windows", { exact: true, appName });
     if (previews) return { action: "open", text: previews.text };
+    // “The settings tab” alone could be one inside a page or another app.
+    const tab = whichTab(
+      /^(?:open(?: up)?|show(?: me)?|select|click(?: on)?|(?:go|switch|move)(?: back| over)? to|take me to) (.+)$/.exec(
+        text,
+      )?.[1],
+    );
+    if (
+      (tab?.named || (tab?.at && tab.title)) &&
+      !tab.all &&
+      !(tab.title?.split(" ").length > 4)
+    )
+      return { action: "open", text: tabText(tab) };
     if (/^(?:next|previous|last) window$/.test(text))
       return { action: "open", text: appName(text) };
     const wanted =
@@ -603,6 +616,11 @@ function validate(steps) {
         "open, type, press and label need text, up to 5000 characters.",
       );
     if (a === "open") {
+      const tab = process.platform === "win32" && whichTab(s.text);
+      if (tab) {
+        s.text = tabText(tab);
+        continue;
+      }
       const name = appName(s.text);
       const known = appNames.includes(name);
       const window =

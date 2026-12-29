@@ -37,7 +37,7 @@ const words = (text) =>
 const short = (name) =>
   name
     .replace(/^(?:the|my) /, "")
-    .replace(/(?: (?:desktop|app|application))+$/, "");
+    .replace(/(?: (?:desktop|app|application|browser))+$/, "");
 
 // Windows of these are never brought forward by name either.
 const barredFile =

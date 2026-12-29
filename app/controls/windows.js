@@ -429,6 +429,20 @@ function createKeys(
       const reply = await ask({ icon: { id, name } }, signal);
       return ["found", "closed"].includes(reply?.icon) ? reply.icon : null;
     },
+    // The tabs of a browser window, or whether it went to one of them.
+    async tabs({ window, index, name, signal } = {}) {
+      const request = { tabs: String(window) };
+      if (index !== undefined) Object.assign(request, { index, name });
+      const { tabs } = (await ask(request, signal)) ?? {};
+      if (index !== undefined) return tabs === true;
+      if (!Array.isArray(tabs)) return [];
+      return tabs.map((tab, index) => ({
+        window,
+        index,
+        name: String(tab?.name ?? ""),
+        selected: tab?.selected === true,
+      }));
+    },
     // Reads the screen recorder of Windows, or presses one of its buttons.
     async recorder({ what, signal } = {}) {
       const { recorder } = (await ask({ recorder: what }, signal)) ?? {};

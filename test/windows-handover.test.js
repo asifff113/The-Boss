@@ -221,6 +221,7 @@ function desktop(t, { gap = 8, access } = {}) {
       list: () => state.windows ?? [],
       active: () => state.front,
       title: () => "",
+      handle: (window) => window,
       async bring(window) {
         state.brought = window;
         state.switchTo(window);
@@ -260,6 +261,7 @@ function desktop(t, { gap = 8, access } = {}) {
           close: (options) => state.onClose?.(options),
           warm: () => state.onWarm?.(),
           run: async (op, args) => state[op]?.(args) ?? null,
+          tabs: async (request) => state.tabs?.(request) ?? [],
         },
     },
     "./controls/forward-mac": { bringForward: async () => false },
@@ -2864,5 +2866,38 @@ test("an open browser comes forward instead of getting another tab", async (t) =
     await desk.pass(1000);
     assert.equal(desk.brought, "page", text);
     assert.deepEqual(desk.opened, []);
+  }
+});
+
+test("a named tab is selected without the mouse, and no other instead", async (t) => {
+  const names = ["Mail", "Thesis - Grok", "Usage · Grok Dashboard", "DeepSeek"];
+  for (const [text, index, words] of [
+    ["go to the second grok tab in the brave browser", 2],
+    ["go to the last tab in Brave", 3],
+    ["go to the gemini tab in Brave", undefined, /No open tab has “gemini”/],
+    ["go to the third grok tab in Brave", undefined, /Only 2 open tab/],
+    ["go to the grok tab in Chrome", undefined, /Chrome isn’t open/],
+  ]) {
+    const desk = desktop(t);
+    const went = [];
+    desk.windows = [
+      { window: "notes", file: "notepad.exe" },
+      { window: "pages", file: "brave.exe" },
+    ];
+    desk.tabs = ({ window, index }) => {
+      assert.equal(window, "pages");
+      if (index === undefined)
+        return names.map((name, index) => ({ name, index, selected: !index }));
+      went.push(index);
+      // It moved in the meantime, so TB looks once more.
+      return went.length > 1;
+    };
+    await desk.api.run(text);
+    await desk.pass(1500);
+    assert.deepEqual(went, index === undefined ? [] : [index, index], text);
+    assert.equal(desk.brought, index === undefined ? undefined : "pages");
+    assert.deepEqual(desk.opened, []);
+    assert.equal(desk.clicks, 0);
+    if (words) assert.match(JSON.stringify(desk.ended), words);
   }
 });

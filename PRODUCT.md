@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.33**.
+This guide describes **TB 0.9.34**.
 
 **On this page**
 
@@ -526,6 +526,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 | **CMD-11** | “Keep scrolling up”, “continue scroll up” or “scroll down slowly” goes on until you say **stop**, ask for something else, click or press a key, or until the page ends, at most 5 minutes. A sound holds it back until it’s clear what it was. “Keep going”, “faster”, “slower” and “the other way” work for 15 seconds after a scroll. On Windows and on a Mac that lets TB see the screen, TB notices the end by comparing small pictures of the area around the pointer. They’re never saved or sent. |
 | **CMD-12** | The AI can scroll to the end of a page in one step, for up to 30 seconds. TB gives your mouse back after each part of it. It notices the end the same way as when it keeps scrolling. |
 | **CMD-13** | On Windows, opening Chrome, Edge, Word, Excel, VS Code or “browser” goes to the window that’s open, the one used last. It only starts the app if there’s none, so no extra tab or window appears. |
+| **CMD-14** | On Windows, “go to the second Grok tab in Brave” works without an AI in Brave, Chrome, Edge, Firefox, Opera and Vivaldi. TB reads the names of the open tabs from Windows, counts from the left and selects the tab itself, without the mouse. Nothing is clicked if no tab fits. An AI uses the same way instead of clicking on small tab icons. If it asks for a tab that isn’t there, or for a list, it gets the titles of up to 60 open tabs. |
 
 ### Screens
 
