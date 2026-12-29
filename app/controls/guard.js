@@ -122,6 +122,8 @@ const needsFocus =
 // An answer this late may be about a control that wasn't chosen yet when the
 // picture was taken.
 const late = 400;
+// How long a folder or an app that TB opened can take to come up.
+const slowest = 15000;
 const everything = { x: 0, y: 0, w: 1000, h: 1000 };
 // Where a control or window is, in thousandths of the screen like a step.
 const place = (box, bounds) =>
@@ -230,6 +232,8 @@ class Guard {
     anyFrame,
     untouched = () => false,
     pressed = () => false,
+    // Whether the empty desktop has the keyboard, where the system says so.
+    onDesktop = () => false,
     // How late a picture of the screen can be, in milliseconds.
     lag = 0,
   }) {
@@ -260,6 +264,7 @@ class Guard {
       anyFrame,
       untouched,
       pressed,
+      onDesktop,
       lag,
     });
     this.reset();
@@ -284,6 +289,8 @@ class Guard {
     if (!keepAccess) this.access.close(options);
     this.observation = this.retry = this.cached = this.attempt = null;
     this.retryPoint = this.found = null;
+    // When TB last sent something in this request.
+    this.sent = -Infinity;
     this.stalled = [];
     this.blocked = false;
     this.reason = null;
@@ -614,6 +621,7 @@ class Guard {
       focus: this.sights.get(frame) ?? null,
       hands: frame === this.newest ? this.newestHands : null,
       app: this.front()?.id,
+      desktop: this.onDesktop(),
     });
     const capture = (this.capture = { observation: current, used: false });
     if (share !== true) {
@@ -922,6 +930,7 @@ class Guard {
     }
     const recheck = requireReview && observation?.recheckConditions;
     if (!click && !review) {
+      pauses.note("step", { action: step.action, effect: step.effect });
       // Even a scroll can follow a condition that changed during resolution.
       if (recheck) await recheck();
       signal.throwIfAborted();
@@ -1423,6 +1432,7 @@ class Guard {
     const stayed = async () => {
       if (!pressed) {
         if (await this.stayed(step, seen, observation)) return true;
+        if (this.arose(step, observation)) return true;
         // A tap in the same window. The AI has to click the box again first.
         if (!keys(step) || !(await this.onlyTapped(seen))) return false;
         return (tap = true);
@@ -1435,7 +1445,9 @@ class Guard {
     if (tap) await this.delay(150);
     signal.throwIfAborted();
     // The first answer can take a while on X11. That's no time for the screen.
-    if (!(await stayed())) return null;
+    const here = await stayed();
+    pauses.note("stayed", { here, desktop: observation.desktop });
+    if (!here) return null;
     signal.throwIfAborted();
     // A browser tab that slept can take a few seconds to draw its page. A text
     // compares a whole window, and one with a video in it never gets calm.
@@ -1512,6 +1524,16 @@ class Guard {
     if (!keys(step)) return true;
     if (keyArea(seen, now) === false) return false;
     return this.idle({ ...seen, at: hands?.at }, now);
+  }
+  // Whether another window came up without them, such as a folder that TB opened
+  // and that took a while. It can also open over the desktop. Before a click,
+  // that's no reason to end the request: nothing was sent, and the AI decides
+  // from a picture of it. Only where the system counts what they do.
+  arose(step, { hands, desktop }) {
+    if (!step.action.includes("click") || hands?.clicks == null) return false;
+    if (!desktop && performance.now() - this.sent > slowest) return false;
+    const now = this.hands();
+    return hands.clicks === now.clicks && hands.strokes === now.strokes;
   }
   // Whether they only clicked or tapped in the window that was in use, and typed
   // nothing. Where nobody counts, that isn't known.
@@ -1672,6 +1694,7 @@ class Guard {
     } = {},
   ) {
     if (!mutates(step)) return "";
+    this.sent = performance.now();
     this.newest = null;
     this.unfinished = false;
     const done = hand?.at ?? performance.now();

@@ -815,6 +815,7 @@ const guard = new Guard({
   area: sharedArea,
   windowFrame,
   windowAt: () => driver.windowAt?.(guard.signal).catch(() => null),
+  onDesktop: () => !!driver.desktop?.(driver.active()),
   // Without any window in view, keys can't reach one on another screen.
   anyFrame: () => {
     const frame = topFrame();

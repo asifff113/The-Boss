@@ -71,6 +71,8 @@ public sealed class ActiveWindow {
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, int flags);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Pixel point);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern int GetClassName(IntPtr window, StringBuilder name, int length);
   struct Pixel { public int x, y; }
 
   public string window;
@@ -195,10 +197,43 @@ public sealed class ActiveWindow {
     return null;
   }
 
+  // Newer parts of Windows, such as the tabs, the buttons and the start page of
+  // File Explorer, are drawn in a window that only names itself at a point.
+  static bool Island(IntPtr hwnd) {
+    var name = new StringBuilder(64);
+    GetClassName(hwnd, name, name.Capacity);
+    return name.ToString() == "Microsoft.UI.Content.DesktopChildSiteBridge";
+  }
+
+  // Looks for what is there from that window down. What comes later is on top.
+  AutomationElement Inside(AutomationElement island, int x, int y, AutomationElement expected) {
+    if (island == null) return null;
+    if (expected != null) {
+      // The walk that found it came through this window, and its box has the point.
+      var parent = expected;
+      for (int depth = 0; depth < 32 && parent != null; depth++) {
+        if (Automation.Compare(parent, island)) return expected;
+        parent = walker.GetParent(parent);
+      }
+      return null;
+    }
+    AutomationElement found = null;
+    var node = island.GetUpdatedCache(cache);
+    for (int depth = 0; depth < 32 && node != null; depth++) {
+      AutomationElement next = null;
+      for (var child = walker.GetFirstChild(node, cache); child != null; child = walker.GetNextSibling(child, cache))
+        if (!child.Cached.IsOffscreen && child.Cached.BoundingRectangle.Contains(x, y)) next = child;
+      if (next != null && Role(next.Cached.ControlType) != null) found = next;
+      node = next;
+    }
+    return found;
+  }
+
   AutomationElement Hit(int x, int y, AutomationElement expected = null) {
     var hwnd = WindowFromPoint(new Pixel { x = x, y = y });
     if (hwnd == IntPtr.Zero || GetAncestor(hwnd, 2 /* GA_ROOT */) != handle) return null;
     var element = AutomationElement.FromPoint(new Point(x, y));
+    if (Island(hwnd)) return Inside(element, x, y, expected);
     // A button's caption or icon can be the deepest element at its center. In a
     // list it can be a group of them, or a detail such as the date of a file.
     for (int i = 0; i < 4 && element != null; i++) {

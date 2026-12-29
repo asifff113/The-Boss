@@ -148,6 +148,7 @@ function desktop({ focus, approve = () => true, time = {} } = {}) {
     windowAt: async () => desk.window ?? null,
     untouched: async (since) => desk.quiet?.(since) ?? false,
     pressed: async (since) => desk.pressed?.(since) ?? false,
+    onDesktop: () => !!desk.empty,
   });
   // The app does this with each picture for a request.
   const look = async () => {
@@ -1455,6 +1456,38 @@ test("a page too busy to name its window lets the AI look again", async () => {
     assert.match(error.message, changed);
     assert.equal(!!(await desk.guard.lookAgain(error)), looks);
   }
+});
+test("a window that comes up by itself lets the AI look again before a click", async () => {
+  const folder = { window: "folder", frame: places.browser, field: null };
+  const come = async ({ empty, opened, step = click, during = () => {} }) => {
+    const desk = desktop();
+    desk.empty = empty;
+    await desk.look();
+    if (opened) {
+      const open = { action: "double_click", x: 200, y: 200, effect: "none" };
+      await desk.guard.before(open, fine);
+      await desk.guard.after(open, null, { arrived: true });
+      await desk.look();
+    }
+    desk.focus = folder;
+    desk.draw(step === type ? "words" : "button", 60);
+    during(desk);
+    const error = await desk.guard.before(step, fine).catch((e) => e);
+    assert.match(error.message, changed);
+    return desk.guard.lookAgain(error);
+  };
+  // Over the desktop, or after something that TB opened and that took a while.
+  assert.match(await come({ empty: true }), /was not sent.*Inspect/);
+  assert.match(await come({ opened: true }), /was not sent.*Inspect/);
+  // Out of nowhere, by their own hand, and for text it still ends the request.
+  assert.equal(await come({}), null);
+  for (const what of ["clicks", "strokes"])
+    assert.equal(
+      await come({ empty: true, during: (desk) => desk[what]++ }),
+      null,
+      what,
+    );
+  assert.equal(await come({ empty: true, step: type }), null);
 });
 test("text that never gets through isn't tried forever, even if the click works", async () => {
   // The AI clicks the box again each time. That works, but the text doesn't.
