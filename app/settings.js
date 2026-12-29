@@ -277,7 +277,7 @@ function voiceModels() {
     parakeet.shared &&
       tip(
         tr(
-          "TB uses the copy that FreeVoice installed. It takes no extra space.",
+          "Parakeet comes from your copy of FreeVoice. It takes no extra space.",
         ),
       ),
     h(
