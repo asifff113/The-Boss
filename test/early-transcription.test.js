@@ -1100,3 +1100,85 @@ test("a pending local task survives a learned hum until the Stop fixture starts"
   assert.deepEqual(actions, []);
   client.close();
 });
+
+test("a long request shows its words while it’s spoken, also on a slower computer", async () => {
+  const { Speech } = require("../app/speech");
+  // Short gaps between words, and also a pause in the middle of a sentence.
+  for (const pause of [4, 25]) {
+    const shown = [],
+      waiting = [],
+      clips = [];
+    const speech = new Speech(
+      () => {},
+      (audio, pending) => clips.push(pending),
+      undefined,
+      16000,
+    );
+    speech.useLocalTranscription(
+      (audio, signal) => {
+        const { resolve, promise } = Promise.withResolvers();
+        waiting.push({ resolve, signal });
+        return promise;
+      },
+      (text) => shown.push(text),
+    );
+    // Each answer takes about a second here.
+    Object.defineProperty(speech, "took", { get: () => 900, set() {} });
+    const push = (count, level) => {
+      for (let i = 0; i < count; i++) speech.push(Buffer.alloc(640, level));
+    };
+    // Nothing before two seconds, so a short command never waits for a preview.
+    const talk = (words) => {
+      for (let i = 0; i < words; i++) {
+        push(12, 20);
+        push(4, 0);
+      }
+    };
+    talk(5);
+    assert.equal(waiting.length, 0);
+    let words = "";
+    for (let i = 1; i <= 6; i++) {
+      talk(4);
+      push(pause, 0);
+      push(5, 20);
+      const asked = waiting.at(-1);
+      words += "word" + i + " ";
+      asked?.resolve(words);
+      await tick();
+    }
+    assert(shown.length >= 4, shown.join("|"));
+    assert.equal(shown.at(-1), words.trim());
+    assert.deepEqual(clips, []);
+    // Every reading of the server is over before the next one starts.
+    push(60, 0);
+    waiting.at(-1).resolve("the whole request");
+    await tick();
+    assert.equal(clips.length, 1);
+    assert.equal(await clips[0].result, "the whole request");
+  }
+});
+
+test("a preview of a very long request only reads its end", async () => {
+  const { Speech } = require("../app/speech");
+  const shown = [],
+    lengths = [];
+  const speech = new Speech(
+    () => {},
+    () => {},
+    undefined,
+    16000,
+  );
+  speech.useLocalTranscription(
+    async (audio) => {
+      lengths.push(Buffer.from(audio.split(",")[1], "base64").length - 44);
+      return "words";
+    },
+    (text) => shown.push(text),
+  );
+  for (let i = 0; i < 45 * 50; i++) {
+    speech.push(Buffer.alloc(640, i % 24 < 16 ? 20 : 0));
+    if (i % 10 === 0) await tick();
+  }
+  assert.equal(shown.at(-1), "… words");
+  assert(Math.max(...lengths) <= 24 * 32000);
+});

@@ -12,6 +12,7 @@ const visibility = require("../app/visibility");
 const { Subscription } = require("../app/codex");
 const { Gemini } = require("../app/gemini");
 const { windowsApps, openWindowsApp } = require("../app/windows-apps");
+const startApps = require("../app/start-apps");
 
 // Run the real request, review and input code on a simulated Windows desktop.
 // Time only passes while TB waits, so every race here happens every time.
@@ -213,6 +214,21 @@ function desktop(t, { gap = 8, access } = {}) {
             file === "D:\\Profile\\Google\\Chrome\\Application\\chrome.exe",
           installed: () => false,
           run: mocks["node:child_process"].spawn,
+        }),
+    },
+    "./start-apps": {
+      ...startApps,
+      openStartApp: (name) =>
+        startApps.openStartApp(name, {
+          env: {},
+          run: mocks["node:child_process"].spawn,
+          async bring(window) {
+            state.brought = window;
+            state.frame = window;
+            state.front = window;
+            state.app = window + ".exe";
+            return true;
+          },
         }),
     },
     "./visibility": {
@@ -2722,4 +2738,41 @@ test("a pause offers a way to carry on", async (t) => {
   // It's a pause, not a failure.
   assert.equal(notice.title, "Paused");
   assert.equal(notice.right.act, "carry");
+});
+
+test("“go to the Claude app” switches to it, or starts it, without an AI", async (t) => {
+  t.after(() => startApps.keep([]));
+  for (const open of [true, false]) {
+    startApps.keep([{ Name: "Claude", AppID: "Claude_1!Claude" }], () =>
+      open ? [{ window: "claude", file: "claude.exe" }] : [],
+    );
+    const desk = desktop(t);
+    await submit(desk, "go to the Claude desktop app");
+    assert.equal(desk.question, undefined);
+    assert.equal(desk.brought, open ? "claude" : undefined);
+    assert.equal(desk.opened.length, open ? 0 : 1);
+    assert.deepEqual(ends(desk), [open ? "done" : "note"]);
+    assert.deepEqual(desk.sent, []);
+  }
+});
+
+test("an AI sees an app that was open already before it types there", async (t) => {
+  t.after(() => startApps.keep([]));
+  startApps.keep([{ Name: "Claude", AppID: "Claude_1!Claude" }], () => [
+    { window: "claude", file: "claude.exe" },
+  ]);
+  const desk = desktop(t);
+  desk.front = desk.app = "editor";
+  desk.barFocused = false;
+  desk.api.asks = "never";
+  const result = await desk.api.bound([
+    { action: "open", text: "Claude", effect: "none" },
+    { action: "type", text: "hello", effect: "none" },
+  ]);
+  assert.match(
+    result,
+    /Claude was open already.*Remaining actions were skipped/,
+  );
+  assert.equal(desk.brought, "claude");
+  assert.deepEqual([desk.opened, desk.sent], [[], []]);
 });

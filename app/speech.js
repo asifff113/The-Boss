@@ -71,6 +71,12 @@ function noTranscript(client, pending) {
 const thinkingBlocks = 60;
 const onsetBlocks = 4;
 const previewBlocks = 15;
+// Nearly every built-in command is over by now. In anything longer, people see
+// their words while they talk, also on a computer that needs a second for that.
+const liveBlocks = 100;
+const tooSlow = 3000;
+// A preview only reads the end of a very long request.
+const liveWindow = 1200;
 // Early guesses read a clip again after each short gap. Past half a minute,
 // wait for the end instead. A room that never goes quiet can't record forever.
 const guessBlocks = 1500;
@@ -129,14 +135,16 @@ class Speech {
     this.partialRequest = null;
   }
   // Turn what was said so far into text, and note how long that took.
-  async read(signal) {
+  async read(signal, blocks = Infinity) {
     // Whisper can make up words for a clip that is only the room.
     if (!this.sound) return "";
     const started = performance.now();
-    const audio = wave(Buffer.concat(this.parts), this.rate);
-    const text = await this.recognize(audio, signal);
+    const cut = this.parts.length > blocks;
+    const parts = cut ? this.parts.slice(-blocks) : this.parts;
+    const audio = wave(Buffer.concat(parts), this.rate);
+    const text = (await this.recognize(audio, signal))?.trim();
     this.took = performance.now() - started;
-    return text?.trim();
+    return cut && text ? "… " + text : text;
   }
   // Whether there's time to transcribe words while they're still being said.
   get quick() {
@@ -146,16 +154,19 @@ class Speech {
   startPartial() {
     if (!this.onPartial || this.parts.length < 12) return;
     // The work under way waits for this one, so it's worth the time anywhere.
+    const live = this.parts.length > liveBlocks;
     if (
       !this.undecided &&
-      (this.skipPreviews || this.parts.length > 150 || !this.quick)
+      (live
+        ? this.took >= tooSlow || !canPreviewSpeech(tooSlow)
+        : this.skipPreviews || !this.quick)
     )
       return;
     const controller = new AbortController();
-    const request = { controller };
+    const request = { controller, live };
     const { blocks } = this;
     this.partialRequest = request;
-    this.read(controller.signal)
+    this.read(controller.signal, liveWindow)
       .then((text) => {
         if (this.partialRequest !== request) return;
         this.heard(text, blocks);
@@ -165,6 +176,28 @@ class Speech {
       .finally(() => {
         if (this.partialRequest === request) this.partialRequest = null;
       });
+  }
+  // Somebody goes on after a pause. What was being read of it can't be the whole
+  // request any more, but they still want to see it.
+  showLate() {
+    const { pending } = this;
+    if (
+      !this.onPartial ||
+      !pending ||
+      pending.settled ||
+      this.held ||
+      this.partialRequest ||
+      this.parts.length <= liveBlocks
+    )
+      return this.discardTranscript();
+    const request = { controller: pending.controller, live: true };
+    this.partialRequest = request;
+    this.pending = null;
+    pending.result.then(() => {
+      if (this.partialRequest !== request) return;
+      this.partialRequest = null;
+      if (pending.text) this.onPartial(pending.text);
+    });
   }
   async transcript(audio, signal, pending) {
     if (signal.aborted) {
@@ -207,6 +240,8 @@ class Speech {
         pending.settled = true;
         if (this.pending === pending) {
           if (!pending.error) this.heard(pending.text, blocks);
+          if (pending.text && this.parts.length > liveBlocks)
+            this.onPartial?.(pending.text);
           this.decide();
         }
         const clip = this.late.find((late) => late.pending === pending);
@@ -368,9 +403,12 @@ class Speech {
         (this.quiet < this.pauseBlocks ||
           this.loud >= onsetBlocks ||
           this.quiet >= limit - onsetBlocks);
-      if (talking) this.discardTranscript();
+      if (talking) this.showLate();
       else if (loud && this.pending) this.pending.stale = true;
-      if (!loud && !this.undecided) this.discardPartial();
+      // The gaps between words are no reason to stop showing them.
+      const pausing =
+        !this.partialRequest?.live || this.quiet + 1 >= this.pauseBlocks;
+      if (!loud && !this.undecided && pausing) this.discardPartial();
       if (talking && !this.partialRequest) {
         this.partialBlocks++;
         // Find out sooner whether to stop the work under way.
@@ -390,6 +428,7 @@ class Speech {
       if (
         this.recognize &&
         this.quiet === this.pauseBlocks - 7 &&
+        !(this.partialRequest?.live && !this.undecided) &&
         (this.undecided || this.parts.length <= 150) &&
         this.attempts < (this.took > slow ? 1 : this.undecided ? Infinity : 2)
       ) {

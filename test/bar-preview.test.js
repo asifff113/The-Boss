@@ -461,6 +461,24 @@ test("spoken words show in the bar and never land in the typed draft", async () 
   assert.equal(get("prompt").hidden, false);
 });
 
+test("what TB heard stays in view while it works on it", async (t) => {
+  const { get, ui, submit } = loadBar();
+  t.after(() => ui("reset"));
+  await submit();
+  await ui("partial", "go to the");
+  assert.equal(get("spoken").hidden, true);
+  await ui("partial", "go to the Claude app");
+  await ui("status", "Looking…");
+  assert.equal(get("words").textContent, "Looking…");
+  assert.equal(get("spoken").hidden, false);
+  assert.equal(get("spoken").textContent, "“go to the Claude app”");
+  // The next request starts without the old words.
+  await ui("listening");
+  assert.equal(get("spoken").hidden, true);
+  await ui("status", "Looking…");
+  assert.equal(get("spoken").hidden, true);
+});
+
 test("a typed draft survives a voice session and submits as typed", async () => {
   const { get, sent, ui, submit } = loadBar();
   await submit();

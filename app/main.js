@@ -54,6 +54,7 @@ const {
 const { LocalCommands, folders, programs, validate } = require("./commands");
 const { saveFile } = require("./save-file");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
+const startApps = require("./start-apps");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -2482,8 +2483,10 @@ async function openProgram(name) {
     await driver.launch(name);
     return;
   }
-  if (process.platform === "win32" && windowsApps.includes(name))
-    return openWindowsApp(name);
+  if (process.platform === "win32") {
+    if (windowsApps.includes(name)) return openWindowsApp(name);
+    if (!Object.hasOwn(programs, name)) return startApps.openStartApp(name);
+  }
   const target = programs[name][mac ? 0 : 1];
   if (mac) {
     await promisify(execFile)("/usr/bin/open", ["-a", target]);
@@ -2527,7 +2530,13 @@ async function openLocal(name, signal) {
 }
 // Whether opening this app brings back a window that's in front already. On
 // Windows, most apps open another one, and text has to wait for that.
+const listed = (name) =>
+  Object.hasOwn(programs, name) ||
+  folders.includes(name) ||
+  windowsApps.includes(name);
 function alreadyThere(name) {
+  if (windows && !listed(name))
+    return startApps.openWindow(name)?.window === driver.active();
   const target = programs[name]?.[mac ? 0 : 1];
   const app = target && frontApp();
   if (!app) return false;
@@ -3084,6 +3093,8 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
         returned = null;
         continue;
       }
+      const running =
+        windows && !listed(s.text) && startApps.openWindow(s.text);
       const expected = await openProgram(s.text);
       returned = null;
       if (expected) {
@@ -3101,6 +3112,14 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       }
       await verify();
       if (guard.unverified) break;
+      // It can be anywhere in that app, such as in another chat, so the AI has
+      // to see it before it types or clicks there.
+      if (running && checkCapture && index + 1 < steps.length) {
+        result =
+          s.text +
+          " was open already and is in front now. The next image shows it. Remaining actions were skipped.";
+        break;
+      }
       continue;
     }
     if (a === "wait") {
@@ -4394,6 +4413,8 @@ if (
   app.quit();
 else
   app.whenReady().then(() => {
+    // It takes about a second, so have it before anyone asks for an app.
+    if (windows) void startApps.load();
     startedAtLogin = login.launchedAtLogin();
     if (!waylandOnly) login.repair();
     configPath = path.join(app.getPath("userData"), "preferences.json");

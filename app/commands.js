@@ -1,6 +1,7 @@
 const { quickCommand, withoutTrailingPunctuation } = require("./languages");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
+const { findStartApp, refresh } = require("./start-apps");
 const folders = ["desktop", "downloads", "documents", "pictures", "videos"];
 const programs = {
   calendar: ["Calendar", "outlookcal:"],
@@ -53,7 +54,10 @@ function appName(text) {
 }
 // Keep the initial instructions and first-call correction in sync.
 const openHint =
-  "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. Never substitute a different app. For a website, open browser, press primary+l, type its address and press enter.";
+  (process.platform === "win32"
+    ? "Use open only for listed app and folder names, or for any other installed app by its name in the Start menu, such as Telegram. To go to an app, always use open, also if it is running already. The taskbar can be hidden, so don't look for an icon there. If an app isn't found, say so. "
+    : "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. ") +
+  "Never substitute a different app. For a website, open browser, press primary+l, type its address and press enter.";
 const shortcutHint =
   "Use press for one key or chord such as down, enter, primary+l or primary+c. Modifiers (primary for Cmd or Ctrl, ctrl, alt, shift, meta) cannot be pressed alone.";
 
@@ -181,6 +185,26 @@ function local(input, platform = process.platform) {
           (platform === "win32" && windowsApps.includes(name))))
     )
       return { action: "open", text: name };
+  }
+  // “Open Claude”, “go to the Claude desktop app”. Without “app”, “go to” can
+  // mean something inside the window in front.
+  const [, opened, visited] =
+    /^(?:(?:open(?: up)?|launch) (.+)|(?:go|switch) (?:back |over )?to (.+ app))$/.exec(
+      text,
+    ) ?? [];
+  if (platform === "win32" && (opened || visited)) {
+    const known = appName(
+      (opened ?? visited)
+        .replace(/^(?:the|my) /, "")
+        .replace(/ (?:desktop )?app$/, ""),
+    );
+    if (
+      visited &&
+      (Object.hasOwn(programs, known) || windowsApps.includes(known))
+    )
+      return { action: "open", text: known };
+    const app = findStartApp(opened ?? visited, { exact: true });
+    if (app) return { action: "open", text: app.name };
   }
   const step = shortcut(text, platform);
   if (step) return step;
@@ -488,9 +512,12 @@ function validate(steps) {
       );
     if (a === "open") {
       const name = appName(s.text);
-      if (!appNames.includes(name))
+      const installed = !appNames.includes(name) && findStartApp(s.text);
+      if (!appNames.includes(name) && !installed) {
+        refresh();
         throw new UnsupportedCommand("Unsupported app", openHint);
-      s.text = name;
+      }
+      s.text = installed ? installed.name : name;
     }
     if (a === "press") {
       s.text = normalizeShortcut(s.text);
@@ -550,10 +577,16 @@ function nextLook(steps) {
   });
   return end < 0 ? steps.length : end;
 }
+// These cause nothing by themselves.
+const harmless = ["open", "move", "scroll", "wait"];
 // Only model tool calls must declare an effect. TB's own commands
 // are checked locally without a model supplying their consequences.
 function validateModel(steps) {
   validate(steps);
+  // Many models forget it for a step like “open”. A click or a key without one
+  // still goes back to the AI.
+  for (const step of steps)
+    if (harmless.includes(step.action)) step.effect ??= "none";
   if (steps.some((step) => !effects.includes(step.effect)))
     throw new InvalidEffect("The model sent an invalid response.");
   // A click without a place lands wherever the person's mouse is. If it names

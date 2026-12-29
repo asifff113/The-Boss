@@ -30,7 +30,7 @@ TB’s home. Everything in daily use grows out of it and returns to it.
 
 | Property | Value |
 | --- | --- |
-| Height | 42 |
+| Height | 42. Taller while spoken words need more lines |
 | Width | 240 idle or pointed at, 320 typing, otherwise fitted to its words, 400 at most |
 | Corner | `sheet` |
 | Fill | `surface-top` to `surface-bottom`, edge `line` |

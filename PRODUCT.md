@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.21**.
+This guide describes **TB 0.9.22**.
 
 **On this page**
 
@@ -126,7 +126,7 @@ An AI has one tool, called `desktop`, and these are the only things it can do wi
 
 | Action | What it does | Limits |
 | --- | --- | --- |
-| `open` | Opens an app or one of five folders | Only names on [the list](app/commands.js). Nothing else can be started |
+| `open` | Opens an app or one of five folders | Only names on [the list](app/commands.js). On Windows, also apps in the Start menu, except terminals, system tools and uninstallers |
 | `move` | Points the mouse somewhere, for menus that open on hover | Inside the shared screen |
 | `click`, `double_click`, `right_click` | Clicks | Inside the shared screen |
 | `scroll` | Scrolls up or down | An integer from −3,000 to 3,000. Positive scrolls down. An invalid amount stops the whole batch before the first action. |
@@ -392,6 +392,7 @@ Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> (<kbd>⌃</kbd> <kbd>Space</kbd> on a M
 | **BAR-2** | The bar says what it’s doing, but never shows the words it’s typing. Numbered steps in a reply keep their numbers. |
 | **BAR-3** | It gives the keyboard back to the window you came from before it acts there. Opening it from its icon in the Windows taskbar, or while Start is open, gives it to the window you used before that, and the bar opens on that window’s screen. An AI’s text never goes to the taskbar, because that opens Windows Search. A Mac brings TB forward when you click the bar or start TB, so TB brings your app forward again, also when you hide the bar after a click. On Windows, the bar can take a moment to notice it lost focus. TB waits briefly for the bar and Windows to agree. If you return to the bar or another window gets the keyboard, it pauses. |
 | **BAR-4** | It stays visible while your words become text. It hides for a screen capture or a click below it, then comes back, even if you interrupt with a new request. The bar returns without taking the keyboard while a local vision model studies a picture. For other foreground pictures and close-ups it comes back if the model is still thinking after 600 ms. It hides again before another picture or an action. A click back in the bar pauses the task. TB still checks the target against the original picture. If you hid the bar, it stays hidden. |
+| **BAR-9** | When speech is turned into text on your computer, your words show in the bar while you talk, on as many lines as they need, and until TB has worked on them. That way you can see what it heard. A slower computer starts with them after two seconds, so a short command never waits. What you see can still change until you pause. |
 | **BAR-5** | The bar can’t approve anything. Questions have their own window. |
 | **BAR-6** | If something goes wrong, your request is kept, so you don’t have to say it again. |
 | **BAR-7** | Everything in it works with the keyboard and has a name for screen readers. They get a reply without its formatting marks. Holding Enter to send a typed request submits it once. Only a fresh press can start or stop listening. |
@@ -508,7 +509,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 | **CMD-3** | Built-in commands that you say or type run without a question, because you asked for exactly that. |
 | **CMD-4** | What comes after `type` is typed as it is, even if it looks like a command. |
 | **CMD-5** | “A little more” only works within 15 seconds of scrolling, and it scrolls the same way. |
-| **CMD-6** | `open` only starts apps on a fixed list. TB never searches for a program by a name it was given. For an unlisted app, the AI can use a clearly identified icon on the screen or explain the limit. On Windows, `open chrome` checks Chrome’s standard system folders first, then the current user’s installation. On Linux it starts Google Chrome, or Chromium if Chrome isn’t installed. The calculator, calendar, text editor and camera there are those of the desktop in use, or another one from the list if that isn’t installed. `open settings` only opens those of the desktop in use. Apps from Flatpak count too. A local launch says **Done** only if TB can identify the requested app in front. Otherwise it asks **Did that work?** without taking a picture or trying again. |
+| **CMD-6** | `open` starts apps on a fixed list. On Windows, it also takes any app in the Start menu by its name, such as `open telegram` or `go to the Claude app`, and one that's open already. If that app has a window, TB brings it to the front instead of starting another. The AI then looks before it types there. Terminals, the registry editor, management consoles, uninstallers, scripts and web links in the Start menu are left out. TB never takes a path, never guesses between two apps, and keeps the list on the computer. Elsewhere, the AI can use a clearly identified icon on the screen for an unlisted app, or explain the limit. On Windows, `open chrome` checks Chrome’s standard system folders first, then the current user’s installation. On Linux it starts Google Chrome, or Chromium if Chrome isn’t installed. The calculator, calendar, text editor and camera there are those of the desktop in use, or another one from the list if that isn’t installed. `open settings` only opens those of the desktop in use. Apps from Flatpak count too. A local launch says **Done** only if TB can identify the requested app in front. Otherwise it asks **Did that work?** without taking a picture or trying again. |
 | **CMD-7** | “Press Command A”, “Press Command+A” and “Press Command-A” mean the same local shortcut. A shortcut must end with exactly one key, which can have a name like “Page Down”. “Press Next” means a button on the screen, so it goes to your AI. As a step in a saved workflow, `press next` is still Page Down. |
 | **CMD-8** | Sentence endings such as 。, ！ and ？ work on complete commands. A period that names a key, as in `press primary+.`, stays part of the shortcut. Only complete commands match. |
 
@@ -520,7 +521,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 </tr>
 </table>
 
-**Code and tests.** [commands.js](app/commands.js), [shortcuts.js](app/shortcuts.js) for the phrases, and [windows-apps.js](app/windows-apps.js) for apps on Windows. Tests: [shortcuts](test/shortcuts.test.js), [core](test/core.test.js), [Windows apps](test/windows-apps.test.js).
+**Code and tests.** [commands.js](app/commands.js), [shortcuts.js](app/shortcuts.js) for the phrases, and [windows-apps.js](app/windows-apps.js), [start-apps.js](app/start-apps.js) and [open-windows.js](app/open-windows.js) for apps on Windows. Tests: [shortcuts](test/shortcuts.test.js), [core](test/core.test.js), [Windows apps](test/windows-apps.test.js), [Start menu apps](test/start-apps.test.js).
 
 ## Separate browser window
 
@@ -1241,7 +1242,7 @@ flowchart LR
 | Where everything comes together | [main.js](app/main.js) |
 | Understanding a request | [commands.js](app/commands.js), [shortcuts.js](app/shortcuts.js), [languages.js](app/languages.js), [conversation.js](app/conversation.js), [workflows.js](app/workflows.js) |
 | Checks, questions and numbers | Everything in [app/controls](app/controls) |
-| Mouse, keyboard and screen | [native.js](app/native.js), [pointer.js](app/pointer.js), [input-guard.js](app/input-guard.js), [paste.js](app/paste.js), [share.js](app/share.js), [linux.js](app/linux.js), [gnome.js](app/gnome.js), [wayland.js](app/wayland.js), [windows-apps.js](app/windows-apps.js) |
+| Mouse, keyboard and screen | [native.js](app/native.js), [pointer.js](app/pointer.js), [input-guard.js](app/input-guard.js), [paste.js](app/paste.js), [share.js](app/share.js), [linux.js](app/linux.js), [gnome.js](app/gnome.js), [wayland.js](app/wayland.js), [windows-apps.js](app/windows-apps.js), [start-apps.js](app/start-apps.js), [open-windows.js](app/open-windows.js) |
 | Voice | [audio.js](app/audio.js), [speech.js](app/speech.js), [whisper.js](app/whisper.js), [local-services.js](app/local-services.js) |
 | Choosing an AI | [ai.js](app/ai.js), [providers.js](app/providers.js), [connections.js](app/connections.js), [connector.js](app/connector.js), [on-device.js](app/on-device.js), [download.js](app/download.js), [certificates.js](app/certificates.js), [proxy.js](app/proxy.js), [gateway-url.js](app/gateway-url.js) |
 | ChatGPT | [codex.js](app/codex.js) |

@@ -204,6 +204,38 @@ function request({ model, messages, tools }) {
     }),
   };
 }
+// Puku AI can write a list or a number as text, or leave out the list around a
+// single step. That's the same plan, and TB checks it like any other.
+const numbers = ["x", "y", "w", "h", "dy", "seconds"];
+const parsed = (value) => {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+};
+function tidy(value) {
+  const input = parsed(value);
+  if (!input || typeof input !== "object") return input;
+  let steps = parsed(input.steps ?? (input.action ? input : undefined));
+  if (steps?.action) steps = [steps];
+  if (!Array.isArray(steps)) return input;
+  return {
+    steps: steps.map((item) => {
+      const step = parsed(item);
+      if (!step || typeof step !== "object") return step;
+      const next = { ...step };
+      for (const name of numbers)
+        if (
+          typeof next[name] === "string" &&
+          /^-?\d+(?:\.\d+)?$/.test(next[name])
+        )
+          next[name] = Number(next[name]);
+      return next;
+    }),
+  };
+}
 function response(result) {
   const content = Array.isArray(result?.content) ? result.content : [];
   const calls = content
@@ -211,7 +243,7 @@ function response(result) {
     .map(({ id, name, input }) => ({
       id,
       type: "function",
-      function: { name, arguments: JSON.stringify(input) },
+      function: { name, arguments: JSON.stringify(tidy(input)) },
     }));
   const text = content
     .filter(({ type }) => type === "text")

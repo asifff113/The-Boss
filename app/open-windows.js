@@ -1,0 +1,96 @@
+// The Windows apps that are open now, from the one used last. TB uses this to
+// go back to one of them instead of opening it again. Names only come from the
+// program files. No title is read, and nothing leaves this computer.
+let api;
+function windows() {
+  const ffi = require("koffi");
+  const user = ffi.load("user32.dll");
+  const kernel = ffi.load("kernel32.dll");
+  const cloak = ffi
+    .load("dwmapi.dll")
+    .func("int DwmGetWindowAttribute(void *, uint32_t, void *, uint32_t)");
+  const top = user.func("void *GetTopWindow(void *)");
+  const next = user.func("void *GetWindow(void *, uint32_t)");
+  const visible = user.func("int IsWindowVisible(void *)");
+  const minimized = user.func("int IsIconic(void *)");
+  const style = user.func("int32_t GetWindowLongW(void *, int)");
+  const titled = user.func("int GetWindowTextLengthW(void *)");
+  const owner = user.func("uint32_t GetWindowThreadProcessId(void *, void *)");
+  const active = user.func("void *GetForegroundWindow()");
+  const focus = user.func("int SetForegroundWindow(void *)");
+  const show = user.func("int ShowWindowAsync(void *, int)");
+  const change = user.func("void SwitchToThisWindow(void *, int)");
+  const send = user.func("uint32_t SendInput(uint32_t, const void *, int)");
+  const open = kernel.func("void *OpenProcess(uint32_t, int, uint32_t)");
+  const close = kernel.func("int CloseHandle(void *)");
+  const image = kernel.func(
+    "int QueryFullProcessImageNameW(void *, uint32_t, void *, _Inout_ uint32_t *)",
+  );
+  function program(window) {
+    const pid = Buffer.alloc(4);
+    owner(window, pid);
+    const id = pid.readUInt32LE();
+    if (!id || id === process.pid) return "";
+    const handle = open(0x1000 /* QUERY_LIMITED_INFORMATION */, 0, id);
+    if (!handle) return "";
+    try {
+      const path = Buffer.alloc(2048);
+      const size = [1024];
+      if (!image(handle, 0, path, size)) return "";
+      return path
+        .toString("utf16le", 0, size[0] * 2)
+        .split("\\")
+        .at(-1);
+    } finally {
+      close(handle);
+    }
+  }
+  return {
+    list() {
+      const found = [];
+      let window = top(null);
+      for (let i = 0; window && i < 2000; i++, window = next(window, 2)) {
+        // An app's own window has a title and no owner. Leave out tools, windows
+        // that never take the keyboard, and ones that Windows doesn't draw.
+        if (!visible(window) || !titled(window) || next(window, 4)) continue;
+        if (style(window, -20) & (0x80 | 0x08000000)) continue;
+        const hidden = Buffer.alloc(4);
+        if (!cloak(window, 14, hidden, 4) && hidden.readUInt32LE()) continue;
+        const file = program(window);
+        if (file) found.push({ window, file });
+      }
+      return found;
+    },
+    active,
+    bring(window) {
+      if (minimized(window)) show(window, 9 /* SW_RESTORE */);
+      // Windows only lets a program do this right after it sent input. An empty
+      // mouse event moves and presses nothing.
+      send(1, Buffer.alloc(40), 40);
+      focus(window);
+      if (active() !== window) change(window, 1);
+    },
+  };
+}
+const system = () =>
+  process.platform === "win32" ? (api ??= windows()) : null;
+const list = () => {
+  try {
+    return system()?.list() ?? [];
+  } catch {
+    return [];
+  }
+};
+async function bring(
+  window,
+  delay = require("node:timers/promises").setTimeout,
+) {
+  const { bring, active } = system();
+  bring(window);
+  for (let i = 0; i < 10; i++) {
+    if (active() === window) return true;
+    await delay(40);
+  }
+  return false;
+}
+module.exports = { bring, list };

@@ -15,6 +15,8 @@ let prefs,
   // voice session that is starting here.
   mode = "idle",
   said = "",
+  // What TB heard, for as long as it works on it.
+  heard = "",
   hint = "",
   over = false,
   voice = false,
@@ -47,10 +49,14 @@ function wantedWidth() {
   const style = getComputedStyle(input);
   measure.font = style.font || style.fontSize + " sans-serif";
   const extra = { listening: 180, paused: 88 + $("carry").offsetWidth };
+  const spoken = $("spoken").hidden
+    ? 0
+    : Math.ceil(measure.measureText($("spoken").textContent).width) + 36;
   return Math.min(
     400,
     Math.max(
       220,
+      spoken,
       Math.ceil(measure.measureText(said || hint).width) + (extra[mode] || 118),
     ),
   );
@@ -109,6 +115,10 @@ function refresh() {
   closeReply.setAttribute("aria-label", closeReply.title);
   $("words").hidden = idle || (mode === "listening" && !said);
   $("words").textContent = said;
+  // The newest words count while somebody speaks.
+  if (mode === "listening") $("words").scrollTop = $("words").scrollHeight;
+  $("spoken").hidden = !heard || !["working", "waiting"].includes(mode);
+  $("spoken").textContent = heard && "“" + heard + "”";
   $("rec").hidden = !recording;
   $("wave").hidden = mode !== "listening";
   $("gear").hidden = !idle || !!prefs?.wayland;
@@ -141,6 +151,7 @@ function show(next, text = "") {
   clearInterval(recordTimer);
   mode = next;
   said = text;
+  if (["idle", "listening"].includes(next)) heard = "";
   hint = "";
   if (!["idle", "listening"].includes(next)) closeSheet();
   announce(next === "listening" ? tr("Listening") : text);
@@ -863,7 +874,7 @@ sky.on("ui", async (name, data) => {
     case "partial":
       if (mode === "listening") {
         waiting = false;
-        said = data;
+        said = heard = data;
         refresh();
       }
       break;
