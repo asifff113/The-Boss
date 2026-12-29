@@ -25,6 +25,15 @@ class Agenda {
     this.paused = this.paused.filter(({ at }) => this.now() - at < lasts);
     return this.paused.at(-1)?.text;
   }
+  // Reminding someone after every request would be a nuisance. “Carry on” works
+  // for as long as the task is kept.
+  offer() {
+    const text = this.last;
+    const task = this.paused.at(-1);
+    if (!task || task.offered) return;
+    task.offered = true;
+    return text;
+  }
   resume() {
     const { last } = this;
     this.paused.pop();

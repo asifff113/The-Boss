@@ -395,7 +395,7 @@ function moveOn(message, kind) {
     });
     return false;
   }
-  const task = agenda.last;
+  const task = agenda.offer();
   if (!task) return false;
   const short = task.length > 60 ? task.slice(0, 59) + "…" : task;
   // A notice has no sign that TB is still listening.
@@ -3468,7 +3468,11 @@ function connect() {
       rememberRequest(text);
       acted = false;
       if (!isWorkflow(text)) {
-        underway = text;
+        // Built-in commands are over at once.
+        const local =
+          request.number !== undefined ||
+          shortcuts.match(text, config.language);
+        underway = local ? null : text;
         return undefined;
       }
       return inPlace(() => runWorkflow(text, true));

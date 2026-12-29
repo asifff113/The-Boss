@@ -71,6 +71,18 @@ test("paused work comes back latest first, once, and not after ten minutes", () 
   assert.equal(agenda.resume(), undefined);
 });
 
+test("paused work is offered once, and stays there", () => {
+  const agenda = new Agenda();
+  assert.equal(agenda.offer(), undefined);
+  agenda.pause("Draw a house");
+  assert.equal(agenda.offer(), "Draw a house");
+  assert.equal(agenda.offer(), undefined);
+  assert.equal(agenda.last, "Draw a house");
+  // Pausing it again is news.
+  agenda.pause("Draw a house");
+  assert.equal(agenda.offer(), "Draw a house");
+});
+
 test("queued work runs in order, and Stop forgets everything", () => {
   const agenda = new Agenda();
   for (let i = 1; i < 9; i++) {

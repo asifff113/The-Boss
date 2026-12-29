@@ -1831,3 +1831,56 @@ test("opening the bar starts the plan's program early and sends nothing", async 
   t.mock.timers.tick(90000);
   assert.equal(clients[0].closed, 1);
 });
+
+// What the shared voice path does with final words. See ask() in
+// chat-completions.js.
+test("spoken words manage the work like typed ones", async (t) => {
+  const { Client, asked } = assistant();
+  let client;
+  class Speaking extends Client {
+    constructor(...args) {
+      super(...args);
+      client = this;
+    }
+    async say(text) {
+      this.cancel();
+      const result = await this.workflow(text);
+      if (result) return this.done(result);
+      if (this.shortcuts.match(text, "en")) return this.done("Done");
+      return this.ask(text);
+    }
+  }
+  const command = loadCommand(t, Speaking, {}, () => ({ x: 0, y: 0 }), {
+    config: {},
+  });
+  t.after(() => command.stop());
+  command({}, "What is on my screen");
+  await soon();
+  asked[0].finish("A page.");
+  client.say(task);
+  await soon();
+  command.bar.stepped();
+  // A built-in command in between is no task of its own.
+  await client.say("Scroll down");
+  assert.match(
+    command.last().text ?? command.last().notice.text,
+    /Draw a house/,
+  );
+  client.say("After that, tell me a joke");
+  await soon();
+  // Nothing is under way any more, so this is an ordinary request.
+  assert.equal(asked.at(-1).text, "After that, tell me a joke");
+  asked.at(-1).finish("Knock knock.");
+  // It was offered already.
+  assert.equal(command.last().text, "Knock knock.");
+  await client.say("Carry on");
+  assert.equal(command.last().text, "OK");
+  await soon();
+  assert(carried(asked.at(-1).text), asked.at(-1).text);
+  await client.say("After that, tell me a joke");
+  await soon();
+  assert(carried(asked.at(-1).text), asked.at(-1).text);
+  asked.at(-1).finish("Drawn");
+  await soon();
+  assert.equal(asked.at(-1).text, "tell me a joke");
+});
