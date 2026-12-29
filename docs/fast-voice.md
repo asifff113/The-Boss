@@ -8,7 +8,7 @@ When I say “scroll down”, my computer already knows which window has focus. 
 
 ## Choose a setup
 
-[TB 0.9.32](../README.md#download) turns speech into text on your Mac or Windows PC, with nothing to install. If you have an older version, choose **Check for updates** in the menu bar or tray.
+[TB 0.9.33](../README.md#download) turns speech into text on your Mac or Windows PC, with nothing to install. If you have an older version, choose **Check for updates** in the menu bar or tray.
 
 <p align="center">
   <img src="screenshots/setup-ai.png" width="60%" alt="Choose your AI: ChatGPT, this computer, an API key or your own server">
@@ -64,6 +64,10 @@ The [speech detector](../app/speech.js) works in 20 ms blocks. On the local spee
 If you keep talking, TB discards the early transcript. It starts one ahead of the 260 ms at most twice per utterance, only on clips up to three seconds long. Otherwise it starts when they’re over. If your computer needs 0.3 seconds or more for a clip, TB shows no previews, so nothing holds up the final transcript. Above 0.6 seconds it also starts early only once. A short noise doesn’t restart the wait. Stop cancels pending work. Whisper can still mishear a command, so stay at the keyboard.
 
 **A quiet block is quiet compared with the room.** The detector keeps the last three seconds of sound levels. A block counts as speech if it’s above a fixed level and at least three times as loud as the quietest moments in those three seconds. It never asks for more than clear speech, so a spoken “stop” still gets through in a very loud room. Only a room about as loud as speech itself needs more, 1.7 times its own level. Without that, a steady fan above the fixed level never lets a request end.
+
+**On Windows x64, it also has to be a voice.** [Silero VAD](../app/ear.js), 0.6 MB, answers for every 20 ms block whether somebody is speaking. I tested it with 40 seconds of real building work next door, recorded through TB’s own microphone settings. By loudness alone, TB heard words in it seven times, such as “yeah” and “okay”. With the detector, that happened once, and that one could have been a person. It noticed the voice in all 117 recordings of one person in a quiet room. In that noise, it missed none of 39 of them, and none of 40 single short requests in computer voices. It usually needs 0.1 seconds, so TB keeps 0.9 seconds of what came before. A steady drill as loud as the voice hides most of what’s said.
+
+**A lone “uh”, “ah” or “um” is never a request.** Voice models write those for a breath or a knock. This applies everywhere.
 
 **A sound during a request only stops it if there are words in it.** Transcription starts about 0.25 seconds after the sound does. Until there’s an answer, the running request doesn’t start another step.
 

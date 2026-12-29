@@ -1,7 +1,7 @@
 {
   "name": "tb",
   "productName": "TB",
-  "version": "0.9.32",
+  "version": "0.9.33",
   "private": true,
   "description": "Control your desktop by voice or text",
   "author": "asifff113",
@@ -122,6 +122,13 @@
           "to": "controls",
           "filter": [
             "tb-controls.exe"
+          ]
+        },
+        {
+          "from": "packaging/hearing",
+          "to": "hearing",
+          "filter": [
+            "silero_vad.onnx"
           ]
         }
       ],

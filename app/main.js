@@ -84,6 +84,8 @@ const {
 } = require("./local-services");
 const { DownloadedWhisper, WhisperServer } = require("./whisper");
 const { VoiceModel } = require("./voice-model");
+const { Ear } = require("./ear");
+const { Speech } = require("./speech");
 const { Voices, small } = require("./voices");
 const {
   CloudVoice,
@@ -357,8 +359,21 @@ function packagedWhisper() {
     use: usePackagedWhisper,
     changed: () => refreshSettings(),
   });
-  if (voiceModel.available()) void voices.start();
-  else usePackagedWhisper(server);
+  if (voiceModel.available()) {
+    Speech.ear = new Ear({
+      engine: voiceModel.engine,
+      folder: app.isPackaged
+        ? path.join(process.resourcesPath, "hearing")
+        : path.join(__dirname, "../packaging/hearing"),
+      fork: (cwd) =>
+        utilityProcess.fork(path.join(__dirname, "ear-worker.js"), [], {
+          cwd,
+          serviceName: "TB Hearing",
+          stdio: "ignore",
+        }),
+    });
+    void voices.start();
+  } else usePackagedWhisper(server);
 }
 let config = {},
   configPath,
@@ -4243,6 +4258,7 @@ async function startListening(requested, automatic) {
   request = undefined;
   driver.beginInput?.();
   guard.access.warm?.();
+  const hearing = Speech.ear?.listen();
   waiting = true;
   const client = connect();
   if (requested !== epoch) return;
@@ -4275,6 +4291,10 @@ async function startListening(requested, automatic) {
     // A newer request may be running by now.
     if (requested !== epoch) return;
     busy = false;
+  }
+  if (hearing) {
+    await hearing;
+    if (requested !== epoch) return;
   }
   const target = origin();
   holding = automatic && !linux && !hearsDirectly() && bar.isFocused();
@@ -5107,6 +5127,7 @@ else
     });
   });
 app.on("will-quit", () => {
+  Speech.ear?.close();
   cleanup();
   globalShortcut.unregisterAll();
 });

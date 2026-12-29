@@ -4,16 +4,26 @@ const { join } = require("node:path");
 const { files, model, modelDigest, forArm } = require("../app/whisper");
 const { program } = require("../app/on-device");
 const { helperFile } = require("../app/controls/windows");
+const ear = require("../app/ear");
 
 // The programs beside the app are signed with it. Compare each whole folder, so
 // nothing left over from an earlier build can ship. Returns the ones for Windows
 // on ARM, which a package for testing can leave out.
-function verifyPrograms(root, platform, arch, digest = modelDigest) {
+function verifyPrograms(
+  root,
+  platform,
+  arch,
+  digest = modelDigest,
+  hearing = ear.modelDigest,
+) {
   const ported = [];
   const folders = {
     whisper: files(platform, arch),
     llama: [program(platform), "LICENSE"],
-    ...(platform === "win32" && { controls: [helperFile] }),
+    ...(platform === "win32" && {
+      controls: [helperFile],
+      hearing: [ear.model],
+    }),
   };
   for (const [name, expected] of Object.entries(folders)) {
     const dir = join(root, name);
@@ -24,7 +34,7 @@ function verifyPrograms(root, platform, arch, digest = modelDigest) {
         `Missing ${name} component ${missing}. Run npm run servers on the target platform before packaging.`,
       );
     const own = forArm(expected[0]);
-    const local = name !== "controls" && platform === "win32";
+    const local = ["whisper", "llama"].includes(name) && platform === "win32";
     if (local && arch === "x64" && found.includes(own)) {
       expected.push(own);
       ported.push(join(name, own));
@@ -35,6 +45,11 @@ function verifyPrograms(root, platform, arch, digest = modelDigest) {
   const data = readFileSync(join(root, "whisper", model));
   if (createHash("sha256").update(data).digest("hex") !== digest)
     throw Error("The packaged speech model does not match its checksum.");
+  if (platform === "win32") {
+    const heard = readFileSync(join(root, "hearing", ear.model));
+    if (createHash("sha256").update(heard).digest("hex") !== hearing)
+      throw Error("The packaged speech detector does not match its checksum.");
+  }
   return ported;
 }
 // ARM Windows can launch x64 programs under emulation. A successful launch

@@ -8,6 +8,7 @@ const { verifyPrograms } = require("../scripts/verify-programs");
 const { files, model } = require("../app/whisper");
 const { program } = require("../app/on-device");
 const { helperFile } = require("../app/controls/windows");
+const { model: detector } = require("../app/ear");
 const { build } = require("../package.json");
 
 const digest = createHash("sha256").update("model").digest("hex");
@@ -19,18 +20,18 @@ for (const [platform, key, arch] of [
   const folders = {
     whisper: files(platform, arch),
     llama: [program(platform), "LICENSE"],
-    ...(key === "win" && { controls: [helperFile] }),
+    ...(key === "win" && { controls: [helperFile], hearing: [detector] }),
   };
   test(`${key} ${arch} packages only the expected speech and model files`, (t) => {
     const root = fs.mkdtempSync(join(tmpdir(), "tb-programs-"));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    const check = () => verifyPrograms(root, platform, arch, digest);
+    const check = () => verifyPrograms(root, platform, arch, digest, digest);
     for (const [name, expected] of Object.entries(folders)) {
       fs.mkdirSync(join(root, name));
       for (const file of expected)
         fs.writeFileSync(
           join(root, name, file),
-          file === model ? "model" : "fixture",
+          file === model || file === detector ? "model" : "fixture",
         );
     }
     check();
@@ -47,8 +48,11 @@ for (const [platform, key, arch] of [
       fs.unlinkSync(stale);
       const needed = join(root, name, expected[0]);
       fs.unlinkSync(needed);
-      assert.throws(check, /Missing (?:whisper|llama|controls) component/);
-      fs.writeFileSync(needed, "fixture");
+      assert.throws(
+        check,
+        /Missing (?:whisper|llama|controls|hearing) component/,
+      );
+      fs.writeFileSync(needed, name === "hearing" ? "model" : "fixture");
     }
     fs.writeFileSync(join(root, "whisper", model), "other");
     assert.throws(check, /does not match its checksum/);
@@ -66,7 +70,9 @@ for (const [platform, key, arch] of [
       );
       assert.deepEqual(
         allowed.filter(own),
-        key === "win" && to !== "controls" ? [to + "-server-arm64.exe"] : [],
+        key === "win" && ["whisper", "llama"].includes(to)
+          ? [to + "-server-arm64.exe"]
+          : [],
       );
     }
   });
@@ -79,13 +85,14 @@ test("the Windows package can carry programs for Windows on ARM", (t) => {
     fs.mkdirSync(join(root, folder), { recursive: true });
     fs.writeFileSync(
       join(root, folder, file),
-      file === model ? "model" : "fixture",
+      file === model || file === detector ? "model" : "fixture",
     );
   };
   for (const file of files("win32", "x64")) put("whisper", file);
   for (const file of [program("win32"), "LICENSE"]) put("llama", file);
   put("controls", helperFile);
-  const check = (arch) => verifyPrograms(root, "win32", arch, digest);
+  put("hearing", detector);
+  const check = (arch) => verifyPrograms(root, "win32", arch, digest, digest);
   assert.deepEqual(check("x64"), []);
   put("whisper", "whisper-server-arm64.exe");
   put("llama", "llama-server-arm64.exe");

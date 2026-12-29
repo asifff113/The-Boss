@@ -8,6 +8,11 @@ https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
 Licensed under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
 Converted to ONNX with 8-bit weights by the sherpa-onnx project.
 
+Silero VAD, https://github.com/snakers4/silero-vad
+Copyright (c) 2020-present Silero Team. It tells voices from noise and comes
+with TB for Windows. Licensed under the MIT License, the terms of which are the
+same as those for ONNX Runtime below.
+
 sherpa-onnx 2.0.4, https://github.com/k2-fsa/sherpa-onnx
 Licensed under the Apache License 2.0, below. It contains ONNX Runtime.
 

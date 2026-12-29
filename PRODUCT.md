@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.32**.
+This guide describes **TB 0.9.33**.
 
 **On this page**
 
@@ -439,6 +439,8 @@ On Linux, setup checks for Whisper on this computer. It checks again when you re
 
 **In a noisy room.** A fan or a hissing headset never goes quiet. After three seconds TB knows how loud the room is, from the quietest moments in that time, and waits for quiet compared with that. It keeps only loudness levels, in memory. Other people’s voices still count as speech.
 
+**Hammering and drilling.** On Windows x64, a small speech detector, [Silero VAD](https://github.com/snakers4/silero-vad), also has to hear a voice. Noise without one doesn’t start a request, stop the work under way or keep a request open. The detector comes with TB, runs on your computer in a process of its own and keeps nothing. If it can’t start or stops answering, TB goes by loudness alone. It can’t tell your voice from someone else’s, and a steady noise as loud as your voice can still hide what you say. Then type, or press Esc to stop.
+
 When detecting the start of a local request, TB limits how much a short noise like a key tap counts. The audio itself stays the same. If the bundled Whisper takes 300 ms or more to warm up or transcribe a clip, TB skips word previews. A preview still running when you pause gives way to your final words. On a slow warm-up, slow reading or timeout, the bundled recognizer processes less padding on the next short command. It still receives the whole clip. Both end once TB estimates that a clip with all the padding takes less than 300 ms. TB never resends a timed-out clip.
 
 **On a busy computer.** The bundled Whisper uses up to four processor threads and leaves one free, because its threads wait for each other and a single busy processor would hold up all of them. On Windows it also goes before programs that keep the processor busy. It works only while it turns a clip into text.
@@ -472,6 +474,7 @@ When detecting the start of a local request, TB limits how much a short noise li
 | **VOICE-19** | On Windows x64, people can also choose a voice model online: Groq (Whisper Large v3 Turbo) or OpenAI (GPT-Transcribe), each with their own key. TB checks a new key without sending any sound and stores it encrypted. The page then says that what you say goes to that service. Only finished clips go there. Words that show while you’re still talking, answers to TB’s questions and practice in setup are always read on this computer. If the service can’t answer, the model you used before reads the same clip, and TB tries the service again after a minute. |
 | **VOICE-20** | **Settings → Voice → When you pause** sets how much quiet ends a request: 1.2 seconds, 2 seconds or 3.5 seconds. **Normal** is 2. Words that sound unfinished, such as “open Chrome and”, get 1.5 seconds more. If you go on within 4 seconds after that, and TB hasn’t done anything yet, your words are added to the same request and shown together. “Stop” and whole local commands don’t wait longer and are never added. |
 | **VOICE-21** | With Whisper Small, a quicker voice model on the computer shows the words while you talk, if there is one. Whisper Small reads the finished request. |
+| **VOICE-22** | On Windows x64, a loud sound only counts if the speech detector hears a voice in it. This applies to every voice model that TB sends finished requests to, also online, so noise isn’t sent there. TB waits up to 4 seconds for the detector before it listens. A lone “uh”, “ah” or “um” isn’t a request on any system. |
 
 ### Screens
 

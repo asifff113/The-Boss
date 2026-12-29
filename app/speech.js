@@ -86,6 +86,13 @@ const joinBlocks = 200;
 // Stands for words that nobody read yet.
 const unread = "…";
 const onsetBlocks = 4;
+// What's kept from before a clip begins.
+const leadBlocks = 14;
+// In loud noise it takes up to a second to be sure that somebody speaks, and
+// what they said by then belongs to the request.
+const heardBlocks = 45;
+// The voice and the loud sound that starts a clip have to be this close.
+const nearBlocks = 10;
 const previewBlocks = 15;
 // Nearly every built-in command is over by now. In anything longer, people see
 // their words while they talk, also on a computer that needs a second for that.
@@ -118,7 +125,12 @@ const clipState = [
   ...["blocks", "steady", "checked", "noises"],
   ...["follows", "before"],
 ];
+// What a voice model writes for a breath or a knock. Nobody asks for that.
+const filler =
+  /^(?:(?:u+[hm]+|a+h+|o+h+|e+h+|e+r+m?|h+m+|m+(?:-?h+m+)?)[\s.,!?…]*)+$/i;
 class Speech {
+  // Tells voices from other sounds, where TB has a model for that. See ear.js.
+  static ear = null;
   // `working` says whether an earlier request is still under way.
   constructor(start, submit, prepare, rate = 24000, working = () => false) {
     this.working = working;
@@ -145,7 +157,10 @@ class Speech {
     { pause, joins, alone } = {},
   ) {
     this.pauseBlocks = 13;
-    this.recognize = recognize;
+    this.recognize = async (...clip) => {
+      const text = await recognize(...clip);
+      return text && filler.test(text.trim()) ? "" : text;
+    };
     this.onPartial = onPartial;
     this.complete = complete;
     Object.assign(this, { pause, joins, alone });
@@ -474,6 +489,7 @@ class Speech {
     this.attempts = 0;
     this.parts = [];
     this.loud = 0;
+    this.struck = 0;
     this.quiet = 0;
     this.active = false;
   }
@@ -491,7 +507,13 @@ class Speech {
     const data = Buffer.from(bytes);
     if (data.length !== this.rate / 25) return;
     this.clock++;
-    const loud = this.room.loud(data, !this.active && !!this.recognize);
+    const strong = this.room.loud(data, !this.active && !!this.recognize);
+    const { ear } = Speech;
+    ear?.push(data, this.rate);
+    // A hammer is loud, but it's not a voice. It can't begin a request, stop the
+    // work under way or keep a request from ending.
+    const voice = !ear?.trusted || ear.speaking;
+    const loud = strong && voice;
     this.parts.push(data);
     if (this.overflow) {
       this.parts = this.parts.slice(-14);
@@ -500,9 +522,11 @@ class Speech {
       this.overflow = false;
       this.quiet = 0;
     } else if (!this.active) {
-      if (this.parts.length > 14) this.parts.shift();
-      this.loud = loud ? this.loud + 1 : 0;
-      if (this.loud >= onsetBlocks) {
+      while (this.parts.length > (ear?.trusted ? heardBlocks : leadBlocks))
+        this.parts.shift();
+      this.loud = strong ? this.loud + 1 : 0;
+      if (this.loud >= onsetBlocks) this.struck = this.clock;
+      if (voice && this.struck && this.clock - this.struck <= nearBlocks) {
         const prefix = this.parts;
         // The work can end while its last interruption is still being read.
         this.held =
