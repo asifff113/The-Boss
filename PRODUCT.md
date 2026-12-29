@@ -169,7 +169,7 @@ The order matters. Voice comes before the AI, because hearing it work is the mom
 | Welcome | Shows three sample requests. Nothing is asked for, installed or sent |
 | Microphone | One button. A Mac asks for permission, Windows doesn’t |
 | Try your voice | You say “Scroll down” and a list scrolls |
-| Your AI | [Six ways in](#your-ai), or **Decide later** |
+| Your AI | [Seven ways in](#your-ai), or **Decide later** |
 | Permissions | [On a Mac and on Linux](#permissions). Windows doesn’t need this step |
 | Shortcut | You learn it by pressing it. If all the usual shortcuts are taken, this step and the Ready screen tell you where to open TB. Use the menu bar on a Mac or the tray on Windows and Linux |
 | Practice | “Turn on dark mode”, “How do I make text bigger?” and “Put my screenshots in a folder”. They teach that TB can do things, show you things and ask first |

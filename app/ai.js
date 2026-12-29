@@ -147,7 +147,7 @@ const services = [
         connection: "pukukey",
         id: "puku-ai-2.8",
         name: "Puku AI 2.8",
-        detail: "Puku’s own model. Billed separately from your plan.",
+        detail: "Puku’s own model. Sees your screen.",
       },
       {
         connection: "pukukey",
