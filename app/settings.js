@@ -319,7 +319,7 @@ const pages = {
       has.length > 1 &&
         row(
           tr("Effort"),
-          tr("Higher thinks longer before each step"),
+          tr("Higher is slower"),
           segments(
             tr("Effort"),
             has.map((effort) => [effort, tr(efforts[effort])]),
