@@ -1,6 +1,6 @@
 const childProcess = require("node:child_process");
 const { randomBytes } = require("node:crypto");
-const { existsSync } = require("node:fs");
+const { existsSync, statSync } = require("node:fs");
 const { createServer } = require("node:net");
 const os = require("node:os");
 const { join } = require("node:path");
@@ -185,7 +185,7 @@ class WhisperServer extends PackagedServer {
     return [
       ["--host", "127.0.0.1", "--port", String(port)],
       ["--threads", String(threads())],
-      ["--request-path", path, "--model", model],
+      ["--request-path", path, "--model", this.model ?? model],
     ].flat();
   }
   // It only works while someone waits for their words. Windows would make it
@@ -220,7 +220,29 @@ class WhisperServer extends PackagedServer {
     this.inferenceMs = performance.now() - started;
   }
 }
+// The same program with a model that somebody downloaded. It runs in the folder
+// of that model, so the path to it stays relative.
+class DownloadedWhisper extends WhisperServer {
+  constructor(dir, { folder, file, ...options }) {
+    super(dir, options);
+    Object.assign(this, { models: folder, model: file.name, size: file.size });
+  }
+  folder() {
+    return this.models;
+  }
+  available() {
+    try {
+      return (
+        existsSync(join(this.dir, this.programs[0])) &&
+        statSync(join(this.models, this.model)).size === this.size
+      );
+    } catch {
+      return false;
+    }
+  }
+}
 module.exports = {
+  DownloadedWhisper,
   PackagedServer,
   WhisperServer,
   files,

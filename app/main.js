@@ -79,9 +79,9 @@ const {
   usePackagedWhisper,
   WhisperUnavailable,
 } = require("./local-services");
-const { WhisperServer } = require("./whisper");
+const { DownloadedWhisper, WhisperServer } = require("./whisper");
 const { VoiceModel } = require("./voice-model");
-const { Voices } = require("./voices");
+const { Voices, small } = require("./voices");
 const { Subscription, Server } = require("./codex");
 const claude = require("./claude");
 const { Agenda, corrects, taskCommand } = require("./agenda");
@@ -295,15 +295,17 @@ const packagedPrograms = (name) =>
       );
 function packagedWhisper() {
   if (linux || process.env.TB_WHISPER_PORT) return;
-  const server = new WhisperServer(packagedPrograms("whisper"), {
-    translated: windows && app.runningUnderARM64Translation,
-  });
+  const programs = packagedPrograms("whisper");
+  const translated = windows && app.runningUnderARM64Translation;
+  const server = new WhisperServer(programs, { translated });
   server.incomplete = !server.available();
   // From source, people may not have built it. An installed app always has it.
   if (server.incomplete && !app.isPackaged) return;
   whisper = server;
   // Choosing another voice is only possible where TB brings the program for it.
-  const folder = path.join(app.getPath("userData"), "models", "parakeet");
+  const models = path.join(app.getPath("userData"), "models");
+  const folder = path.join(models, "parakeet");
+  const smallFolder = path.join(models, "whisper-small");
   const voiceModel = new VoiceModel({
     folder,
     supported:
@@ -317,9 +319,16 @@ function packagedWhisper() {
     words: startApps.names,
   });
   voices = new Voices({
-    whisper,
-    better: voiceModel,
-    folders: { whisper: packagedPrograms("whisper"), parakeet: folder },
+    servers: {
+      whisper,
+      parakeet: voiceModel,
+      small: new DownloadedWhisper(programs, {
+        folder: smallFolder,
+        file: small.files[0],
+        translated,
+      }),
+    },
+    folders: { whisper: programs, parakeet: folder, small: smallFolder },
     installed: app.isPackaged,
     config: () => config,
     save: (changes) => write({ ...config, ...changes }),

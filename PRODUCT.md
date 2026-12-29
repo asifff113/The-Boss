@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.26**.
+This guide describes **TB 0.9.27**.
 
 **On this page**
 
@@ -468,6 +468,7 @@ When detecting the start of a local request, TB limits how much a short noise li
 | **VOICE-15** | One spoken request can last up to 2 minutes. If you’re still talking then, TB sends what it has. The rest isn’t used until you pause, so it can’t cancel your request. **Stop** and Esc always work. |
 | **VOICE-16** | On Windows x64, **Settings → Voice → Voice model** offers Parakeet by NVIDIA, the model that FreeVoice uses, next to the included Whisper. If FreeVoice is installed, TB reads its copy and never changes or deletes it. Otherwise people can download it once, 0.7 GB. **Delete Parakeet** says how much space that frees and asks again. It runs in a process of its own without a network connection, and leaves the memory after ten minutes without speech. If it can’t start, Whisper takes over. |
 | **VOICE-17** | In the installed Windows x64 app, Whisper’s model can be deleted too, 60 MB, while another voice model is ready, and downloaded again. The last model can’t be deleted. After an update, TB deletes Whisper again if you had deleted it, unless it’s the only model left. If no model is left, for example because FreeVoice was uninstalled, TB says where to get one. You can still type. |
+| **VOICE-18** | Whisper Small is the third choice there: a 190 MB download that can be deleted again. On 108 recordings of one person, it got 9.1% of the words wrong, Parakeet 8.5% and the included Whisper 14.9%. It needs about 2.5 times as long as Parakeet. Whoever downloads a model uses it from then on. If the chosen model can’t start, Whisper takes over, or another one that’s here. |
 
 ### Screens
 

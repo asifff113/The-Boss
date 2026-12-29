@@ -4,19 +4,37 @@ const { OnDevice } = require("./on-device");
 const { parakeet } = require("./voice-model");
 const { model, modelDigest } = require("./whisper");
 
+const source =
+  "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
 // The same file that scripts/whisper.js puts in the installer.
 const base = {
   id: "whisper",
-  source:
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/",
+  source,
   needs: { memory: 0, storage: 0.3 },
   files: [{ name: model, size: 59707625, digest: modelDigest }],
 };
+// Almost as accurate as Parakeet at less than a third of the size, but slower.
+const small = {
+  id: "small",
+  source,
+  needs: { memory: 0, storage: 0.5 },
+  files: [
+    {
+      name: "ggml-small.en-q5_1.bin",
+      size: 190098681,
+      digest:
+        "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30",
+    },
+  ],
+};
+const sets = { whisper: base, parakeet, small };
+// Which one takes over if the chosen one isn't here or can't start.
+const order = Object.keys(sets);
 
 class Voices {
   constructor({
-    whisper,
-    better,
+    // One server for each of the models above.
+    servers,
     folders,
     config,
     save,
@@ -26,92 +44,87 @@ class Voices {
     installed = true,
     ...options
   }) {
-    Object.assign(this, { whisper, better, config, save, use, changed });
-    this.installed = installed;
-    const files = (id, server, set) =>
-      new OnDevice({
+    Object.assign(this, { servers, config, save, use, changed, installed });
+    this.files = {};
+    for (const id of order)
+      this.files[id] = new OnDevice({
         ...options,
         folder: folders[id],
-        server,
-        set,
+        server: servers[id],
+        set: sets[id],
         changed: ({ state }) => state === "ready" && this.arrived(id),
       });
-    this.files = {
-      whisper: files("whisper", whisper, base),
-      parakeet: files("parakeet", better, parakeet),
-    };
+  }
+  ready(id) {
+    const server = this.servers[id];
+    return server.ready ? server.ready() : server.available();
+  }
+  // The first one that's here, apart from `except`.
+  other(except) {
+    return order.find((id) => id !== except && this.ready(id));
   }
   // Tells which model reads speech from now on. Only that one stays in memory.
   choose() {
-    const { whisper, better } = this;
+    const { whisper } = this.servers;
     const { voiceModel, whisperDeleted } = this.config();
-    const here = whisper.available();
-    whisper.incomplete = !here;
-    whisper.deleted = !here && !!whisperDeleted;
-    better.spare = here ? whisper : null;
-    this.chosen =
-      better.ready() && (voiceModel === "parakeet" || !here)
-        ? "parakeet"
-        : "whisper";
-    const [now, other] =
-      this.chosen === "parakeet" ? [better, whisper] : [whisper, better];
-    this.use(now);
-    other.stop();
+    const wanted = voiceModel || "whisper";
+    const chosen = this.ready(wanted) ? wanted : (this.other() ?? "whisper");
+    whisper.incomplete = !this.ready("whisper");
+    whisper.deleted = whisper.incomplete && !!whisperDeleted;
+    this.chosen = chosen;
+    for (const id of order) this.servers[id].spare = null;
+    // Whisper is what the others fall back on, so it has nothing behind it.
+    if (chosen !== "whisper")
+      this.servers[chosen].spare = this.servers[this.other(chosen)] ?? null;
+    this.use(this.servers[chosen]);
+    for (const id of order) if (id !== chosen) this.servers[id].stop();
   }
   // An update brings back every file of TB. Delete Whisper again if somebody
   // did, but never the only model that's left.
   async start() {
     this.choose();
-    if (!this.config().whisperDeleted || !this.whisper.available()) return;
-    if (!this.better.ready()) return this.save({ whisperDeleted: false });
+    if (!this.config().whisperDeleted || !this.ready("whisper")) return;
+    if (!this.other("whisper")) return this.save({ whisperDeleted: false });
     await this.files.whisper.remove().catch(() => {});
     this.choose();
   }
   arrived(id) {
-    // Whoever downloads Parakeet wants to use it. Whisper is there if needed.
+    // Whoever downloads a better one wants to use it. Whisper is there if needed.
     this.save(
-      id === "parakeet"
-        ? { voiceModel: "parakeet" }
-        : { whisperDeleted: false },
+      id === "whisper" ? { whisperDeleted: false } : { voiceModel: id },
     );
     this.choose();
     this.changed();
   }
   check(value) {
-    if (value ? !this.better.ready() : !this.whisper.available())
+    if (!this.ready(value || "whisper"))
       throw Error("Download this voice model first.");
   }
   state() {
-    if (!this.better.available()) return null;
-    const read = (id, here) => {
+    // Choosing is only offered where TB brings the programs for all of them.
+    if (!this.servers.parakeet.available()) return null;
+    const found = { chosen: this.chosen };
+    for (const id of order) {
       const { state, done, total, storage, needs } = this.files[id].state();
-      return {
+      const here = this.ready(id);
+      // FreeVoice's copy belongs to FreeVoice. TB only reads it.
+      const borrows = !!this.servers[id].borrows?.();
+      found[id] = {
         state,
         done,
         total,
         here,
         room: storage >= needs.storage,
         needs: needs.storage,
+        shared: here && state !== "ready",
+        removable:
+          done > 0 &&
+          (id !== "whisper" || this.installed) &&
+          // A part of a download can always go.
+          (state !== "ready" || borrows || !!this.other(id)),
       };
-    };
-    const whisper = read("whisper", this.whisper.available());
-    const better = read("parakeet", this.better.ready());
-    return {
-      chosen: this.chosen,
-      whisper: {
-        ...whisper,
-        removable:
-          this.installed && whisper.done > 0 && (better.here || !whisper.here),
-      },
-      parakeet: {
-        ...better,
-        // FreeVoice's copy belongs to FreeVoice. TB only reads it.
-        shared: better.here && better.state !== "ready",
-        removable:
-          better.done > 0 &&
-          (whisper.here || better.state !== "ready" || this.better.borrows()),
-      },
-    };
+    }
+    return found;
   }
   async act(action, id) {
     if (!Object.hasOwn(this.files, id)) throw Error("Unknown voice model.");
@@ -121,33 +134,29 @@ class Voices {
     else if (action === "remove") {
       if (!this.state()?.[id].removable)
         throw Error(
-          "This is the only voice model. Download the other one first.",
+          "This is the only voice model. Download another one first.",
         );
-      if (id === "whisper") {
-        const before = this.config();
-        this.save({ whisperDeleted: true });
-        // Speech goes to the other one before this one is gone.
-        if (this.better.ready()) this.use(this.better);
-        try {
-          await files.remove();
-        } catch (error) {
-          this.save({ whisperDeleted: !!before.whisperDeleted });
-          this.choose();
-          throw error;
-        }
-      } else {
-        if (this.whisper.available()) this.use(this.whisper);
+      const { whisperDeleted = false } = this.config();
+      if (id === "whisper") this.save({ whisperDeleted: true });
+      // Speech goes to another one before this one is gone.
+      const next = this.chosen === id && this.other(id);
+      if (next) this.use(this.servers[next]);
+      try {
         await files.remove();
-        if (!this.better.ready()) this.save({ voiceModel: "" });
+        if (this.config().voiceModel === id && !this.ready(id))
+          this.save({ voiceModel: "" });
+      } catch (error) {
+        if (id === "whisper") this.save({ whisperDeleted });
+        throw error;
+      } finally {
+        this.choose();
       }
-      this.choose();
       this.changed();
     }
     return this.state();
   }
   close() {
-    this.files.whisper.close();
-    this.files.parakeet.close();
+    for (const id of order) this.files[id].close();
   }
 }
-module.exports = { Voices, base };
+module.exports = { Voices, base, small };

@@ -4,9 +4,9 @@ const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { Voices, base } = require("../app/voices");
+const { Voices, base, small } = require("../app/voices");
 const { ready, usePackagedWhisper } = require("../app/local-services");
-const { model, modelDigest } = require("../app/whisper");
+const { DownloadedWhisper, model, modelDigest } = require("../app/whisper");
 
 // Small files stand in for the real ones.
 function setup(
@@ -19,6 +19,7 @@ function setup(
     fs.rmSync(root, { recursive: true, force: true });
   });
   const { files, source } = base;
+  const smallFiles = small.files;
   const data = Buffer.from("synthetic model");
   base.files = [
     {
@@ -27,10 +28,15 @@ function setup(
       digest: createHash("sha256").update(data).digest("hex"),
     },
   ];
-  t.after(() => Object.assign(base, { files, source }));
+  small.files = [{ ...base.files[0], name: smallFiles[0].name }];
+  t.after(() => {
+    Object.assign(base, { files, source });
+    small.files = smallFiles;
+  });
   const folders = {
     whisper: path.join(root, "whisper"),
     parakeet: path.join(root, "parakeet"),
+    small: path.join(root, "whisper-small"),
   };
   for (const dir of Object.values(folders)) fs.mkdirSync(dir);
   const file = path.join(folders.whisper, model);
@@ -54,10 +60,16 @@ function setup(
     close() {},
     start: async () => {},
   };
+  const smallFile = path.join(folders.small, small.files[0].name);
+  const third = {
+    available: () => fs.existsSync(smallFile),
+    stop: () => stopped.push("small"),
+    close() {},
+    start: async () => "http://127.0.0.1:2",
+  };
   const state = { config: { whisperDeleted: deleted }, used: null, saves: 0 };
   const voices = new Voices({
-    whisper,
-    better,
+    servers: { whisper, parakeet: better, small: third },
     folders,
     config: () => state.config,
     save: (changes) => {
@@ -77,6 +89,8 @@ function setup(
     whisper,
     better,
     facts,
+    third,
+    smallFile,
     file,
     folders,
     stopped,
@@ -185,4 +199,80 @@ test("only known models and the pinned file are used", async (t) => {
   await voices.start();
   for (const id of ["other", "__proto__", undefined])
     await assert.rejects(voices.act("remove", id), /Unknown voice model/);
+});
+
+test("Whisper Small can be downloaded, used and deleted", async (t) => {
+  const { voices, state, whisper, third, smallFile, data, stopped } = setup(t, {
+    shared: false,
+  });
+  await voices.start();
+  assert(!voices.state().small.here);
+  assert.throws(() => voices.check("small"), /Download this voice model first/);
+  await voices.act("download", "small");
+  await voices.files.small.job;
+  assert.deepEqual(fs.readFileSync(smallFile), data);
+  // Whoever downloads it wants to use it. Whisper is its backup.
+  assert.equal(state.config.voiceModel, "small");
+  assert.equal(voices.state().chosen, "small");
+  assert.equal(state.used, third);
+  assert.equal(third.spare, whisper);
+  voices.check("small");
+  // Only the one in use stays in memory.
+  assert(stopped.includes("whisper"));
+  const after = await voices.act("remove", "small");
+  assert(!fs.existsSync(smallFile));
+  assert.equal(after.chosen, "whisper");
+  assert.equal(state.config.voiceModel, "");
+  assert.equal(state.used, whisper);
+});
+
+test("deleting a model that isn’t in use changes nothing else", async (t) => {
+  const { voices, state, better } = setup(t);
+  await voices.start();
+  await voices.act("download", "small");
+  await voices.files.small.job;
+  state.config.voiceModel = "parakeet";
+  voices.choose();
+  const after = await voices.act("remove", "small");
+  assert.equal(after.chosen, "parakeet");
+  assert.equal(state.config.voiceModel, "parakeet");
+  assert.equal(state.used, better);
+});
+
+test("Whisper Small is enough on its own, and then it stays", async (t) => {
+  const { voices, state, third, file } = setup(t, { shared: false });
+  await voices.start();
+  await voices.act("download", "small");
+  await voices.files.small.job;
+  await voices.act("remove", "whisper");
+  assert(!fs.existsSync(file));
+  assert.equal(state.used, third);
+  assert.equal(third.spare, null);
+  assert(!voices.state().small.removable);
+  await assert.rejects(voices.act("remove", "small"), /only voice/);
+  // An older choice that's gone doesn't leave anyone without a voice.
+  state.config.voiceModel = "parakeet";
+  voices.choose();
+  assert.equal(voices.state().chosen, "small");
+});
+
+test("the downloaded model runs from its own folder", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tb-small-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const programs = path.join(root, "programs");
+  const folder = path.join(root, "Zoë 日本");
+  fs.mkdirSync(programs);
+  fs.mkdirSync(folder);
+  const file = { name: "small.bin", size: 4 };
+  const server = new DownloadedWhisper(programs, { folder, file });
+  assert(!server.available());
+  fs.writeFileSync(path.join(programs, server.programs[0]), "");
+  fs.writeFileSync(path.join(folder, file.name), "123");
+  assert(!server.available());
+  fs.writeFileSync(path.join(folder, file.name), "1234");
+  assert(server.available());
+  assert.equal(server.folder(), folder);
+  const args = server.args(1, "/secret");
+  // Never a full path, which could hold characters the program can't open.
+  assert.equal(args[args.indexOf("--model") + 1], "small.bin");
 });

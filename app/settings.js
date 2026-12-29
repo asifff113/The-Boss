@@ -146,7 +146,7 @@ function hearing() {
 let voiceAsked = "",
   voiceTimer;
 const amount = (bytes) =>
-  bytes < 1e8
+  bytes < 5e8
     ? tr("{size} MB", { size: Math.max(1, Math.round(bytes / 1e6)) })
     : tr("{size} GB", { size: (bytes / 1e9).toFixed(1) });
 const voiceTrouble = {
@@ -230,8 +230,8 @@ function voiceModels() {
   clearTimeout(voiceTimer);
   const { voices } = prefs;
   if (!voices || prefs.hears === "ai") return [];
-  const { whisper, parakeet } = voices;
-  if (downloading(whisper) || downloading(parakeet))
+  const { whisper, parakeet, small } = voices;
+  if ([whisper, parakeet, small].some(downloading))
     voiceTimer = setTimeout(async () => {
       const next = await sky.invoke("settings").catch(() => null);
       if (next && page === "voice") applyPrefs(next);
@@ -257,11 +257,22 @@ function voiceModels() {
           ),
           disabled: !parakeet.here,
         },
+        {
+          value: "small",
+          title: "Whisper Small",
+          detail: tr(
+            small.here
+              ? "Almost as accurate, but slower"
+              : "Almost as accurate, but slower. Download it first.",
+          ),
+          disabled: !small.here,
+        },
       ],
-      voices.chosen === "parakeet" ? "parakeet" : "",
+      voices.chosen === "whisper" ? "" : voices.chosen,
       attempt((value) => set("voiceModel", value)),
     ),
     ...voiceDownload("parakeet", "Parakeet", parakeet),
+    ...voiceDownload("small", "Whisper Small", small),
     ...voiceDownload("whisper", "Whisper", whisper),
     parakeet.shared &&
       tip(
@@ -282,6 +293,7 @@ function voiceModels() {
         tr("About FreeVoice"),
       ),
       voiceDelete("parakeet", "Parakeet", parakeet),
+      voiceDelete("small", "Whisper Small", small),
       voiceDelete("whisper", "Whisper", whisper),
     ),
   ];
