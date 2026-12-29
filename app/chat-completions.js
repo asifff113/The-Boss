@@ -1,6 +1,7 @@
 const { conversation } = require("./conversation");
 const { untrusted } = require("./certificates");
 const { failed, interrupted } = require("./memory");
+const goingOn = require("./going-on");
 const { Speech, noTranscript } = require("./speech");
 const {
   readMessage,
@@ -17,7 +18,6 @@ const {
   LocalCommands,
   oneAtATime,
   repeats,
-  maxRounds,
   longPause,
 } = require("./commands");
 const { View, desktopTool } = require("./zoom");
@@ -194,8 +194,16 @@ class ChatCompletions {
         !audio &&
         ![interrupted, failed].includes(this.history.at(-1)?.content) &&
         conversation(text, this.history, this.preferences);
+      const goesOn = !dialogue && goingOn.untilStopped(text);
       const messages = dialogue || [
-        { role: "system", content: instructions + "\n" + this.preferences },
+        {
+          role: "system",
+          content:
+            instructions +
+            "\n" +
+            this.preferences +
+            (goesOn ? "\n" + goingOn.hint : ""),
+        },
         ...this.history,
       ];
       const prompt = audio
@@ -211,13 +219,16 @@ class ChatCompletions {
       let box,
         correctionRound,
         insisted = false,
-        acted = false;
+        acted = false,
+        // Whether it did something since it was last told to go on.
+        more = false;
       const cannotTell = () => {
         this.unfinished = null;
         this.remember(text, unsure);
         this.done(this.tr?.(unsure) ?? unsure);
       };
-      for (let i = 0; i < maxRounds; i++) {
+      const rounds = goingOn.roundsFor(text);
+      for (let i = 0; i < rounds; i++) {
         // A correction keeps the original screen binding and input baseline.
         if (i !== correctionRound) this.arm();
         if (!dialogue && i !== correctionRound) {
@@ -332,6 +343,14 @@ class ChatCompletions {
           });
           continue;
         }
+        if (answer && goesOn && more) {
+          more = false;
+          correctionRound = i + 1;
+          messages
+            .at(-1)
+            .content.push({ type: "text", text: goingOn.nudge(answer) });
+          continue;
+        }
         if (answer) {
           this.unfinished = null;
           this.remember(text, answer, message.reasoning_content);
@@ -351,12 +370,17 @@ class ChatCompletions {
           (movesOn(steps) ||
             (steps.length === 1 && steps[0].action === "click")) &&
           past.slice(-known).every(same);
-        if (known >= (inARow ? mostInARow : mostRepeats)) return cannotTell();
+        // “Next” is in the same place on every page. The guard still ends clicks
+        // that change nothing.
+        const wanted =
+          goesOn && next.steps?.every(({ effect }) => effect === "none");
+        if (!wanted && known >= (inARow ? mostInARow : mostRepeats))
+          return cannotTell();
         const result = box
           ? "Read only. No input sent."
           : await view.act(next.steps);
         if (turn.signal.aborted) return;
-        if (!box && !view.unsent) acted = true;
+        if (!box && !view.unsent) acted = more = true;
         // Scrolling on is no sign of trouble. One more item in the cart is.
         if (!view.unsent && steps.some(leavesTraces)) past.push(steps);
         messages.at(-1).content.splice(1);

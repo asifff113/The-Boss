@@ -117,7 +117,7 @@ const {
   listensOnOpen,
 } = require("./providers");
 const { scrollCheck } = require("./controls/outcome");
-const { keepScrolling, stopsScrolling } = require("./scrolling");
+const { keepScrolling, scrollToEnd, stopsScrolling } = require("./scrolling");
 const { Memory, forgetsAll } = require("./memory");
 const {
   WindowOnly,
@@ -2837,10 +2837,9 @@ const cutScroll = (text) =>
 // A small picture of what's around the pointer, only to notice the end of a
 // page. It's compared here and thrown away. Where a system would ask people to
 // share their screen for it, scrolling goes on until they stop it.
-async function aroundPointer() {
+async function aroundPointer(place, display = pointerDisplay()) {
   if (!(windows || (mac && permissionState().screen === "granted")))
     return null;
-  const display = pointerDisplay();
   const { bounds } = display;
   const size = {
     width: 480,
@@ -2856,7 +2855,7 @@ async function aroundPointer() {
       : sources.find(({ display_id }) => display_id === String(display.id));
   if (!source || source.thumbnail.isEmpty()) return null;
   const { width, height } = source.thumbnail.getSize();
-  const at = screen.getCursorScreenPoint();
+  const at = place ?? screen.getCursorScreenPoint();
   const w = Math.round(width / 3),
     h = Math.round(height / 2);
   const within = (value, most) =>
@@ -2933,7 +2932,8 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
       // A finger or button was down just when TB wanted to click. It didn't.
       if (error.touching)
         error.redrawn = { step: steps[progress.index], tapped: true };
-      const said = again && (await guard.lookAgain(error, ran));
+      const said =
+        again && (guard.pastEnd(error) ?? (await guard.lookAgain(error, ran)));
       if (!said || token !== epoch) throw error;
       // What it learned about the steps before still counts.
       return [progress.result, said].filter(Boolean).join(" ");
@@ -3432,7 +3432,42 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
         tapPointer();
         return clicking(place);
       };
-      if (p && pointerInput) {
+      if (a === "scroll" && s.to === "end" && !localOnly) {
+        const step = { ...s, dy: Math.sign(s.dy) * 840 };
+        const roll = () => {
+          checkCapture?.();
+          checkDisplay();
+          return driver.scroll(step.dy);
+        };
+        const why = await scrollToEnd({
+          signal,
+          now: () => performance.now(),
+          wait: delay,
+          // Give the mouse back after each part, so nobody has to wait for it.
+          scroll: async () => {
+            if (p)
+              return pointer.borrow(
+                at,
+                before.verify ?? check,
+                roll,
+                windows ? wheelRest : undefined,
+              );
+            await pointer.free(check);
+            await check();
+            if (split) checkPoint(pointer.cursor());
+            await roll();
+          },
+          look: () =>
+            aroundPointer(p && windows ? screen.screenToDipPoint(at) : p),
+        });
+        hand.scroll.ended = why === "end";
+        const said = {
+          end: "Scrolled to the end of the page.",
+          more: "Scrolled for 30 seconds, and the page still goes on.",
+        }[why];
+        if (said) result = [result, said].filter(Boolean).join(" ");
+        arrived = !!p;
+      } else if (p && pointerInput) {
         await pointer.borrow(
           at,
           before.verify ?? check,

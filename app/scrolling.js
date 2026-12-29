@@ -13,11 +13,11 @@ const lookEvery = 1000;
 
 const way = "(?<way>up|down)(?:wards?)?";
 const pace =
-  "(?<pace>slowly|slow|slower|quickly|quick|fast|faster|continuously|constantly|nonstop|non-stop|non stop|forever|without stopping)";
+  "(?<pace>continuous|slowly|slow|slower|quickly|quick|fast|faster|continuously|constantly|nonstop|non-stop|non stop|forever|without stopping)";
 const until =
   "(?:until|till|til) (?:i|we) (?:say|tell you|ask you)(?: to)?(?: stop| so)?|(?:until|till|til) (?:you|it|we) (?:reach|reaches|get to|gets to|hit|hits) the (?:end|top|bottom)|(?:until|till|til) the (?:end|top|bottom)";
 const begin =
-  "(?:keep(?: on)?|continue|carry on|go on|start|begin|continuously|constantly|slowly|quickly|auto|automatically)";
+  "(?:keep(?: on)?|continue|carry on|go on|start|begin|continuous|continuously|non-?stop|constantly|slowly|quickly|auto|automatically)";
 const place =
   "(?: (?:on )?(?:the|this) (?:page|screen|window|list|chat|document|website))?";
 const again = "(?: more)?(?: again)?";
@@ -26,8 +26,15 @@ const again = "(?: more)?(?: again)?";
 const forms = [
   `${begin}(?:,? and)?(?: to| on)?(?: (?:slowly|continuously))?[ -]scroll(?:ing)?(?: ${way})?${place}${again}(?: ${pace})?(?: (?:${until}))?`,
   `scroll(?:ing)? ${way}${place}(?: ${pace}(?: (?:${until}))?| (?:${until})| and (?:don't|do not) stop)`,
-  `scroll(?:ing)? ${pace} ${way}`,
-].map((form) => new RegExp(`^(?:just )?${form}$`));
+  `scroll(?:ing)? ${pace}(?: ${way})?${place}(?: (?:${until}))?`,
+  `scroll(?:ing)? (?:the|this) (?:page|screen|window|list|chat|document|website) ${way} (?:${pace}|${until})`,
+  `scroll(?:ing)? ${way}${place}(?: and)? (?:keep(?: on)?(?: scrolling| going| doing (?:it|that|this))?|continue(?: scrolling)?|don't stop|do not stop)(?: ${way.replace("way", "way2")})?(?: (?:${until}))?`,
+  `scroll(?:ing)? ${way}(?: and \\k<way>)+`,
+].map((form) => new RegExp(`^${form}$`));
+// What people say before it. The speech model writes it down as well.
+const opening =
+  /^(?:(?:ok(?:ay)?|all ?right|now|so|well|and|then|just|please|hey|no|yes|yeah|um|uh|i said|i (?:want|need) you to|i'd like you to|i told you to|(?:can|could|would|will) you|you (?:should|have to|need to)|tb|t\.? ?b\.?) )+/;
+const always = /\b(?:continuous(?:ly)?|constantly|non-?stop|forever)\b/;
 const goesOn =
   /^(?:keep going|keep on going|go on|continue|don't stop|do not stop)$/;
 const faster =
@@ -39,7 +46,12 @@ const turns = /^(?:the )?other way$/;
 // What to scroll, or undefined. `previous` is the last scroll, if that was a
 // moment ago. `sure` says whether the words mean this on their own.
 function keepsScrolling(words, previous) {
-  const text = words.replaceAll("’", "'");
+  const text = words
+    .replaceAll("’", "'")
+    .replace(/[,;]|\.(?=\s)/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(opening, "");
   for (const form of forms) {
     const found = form.exec(text)?.groups;
     if (!found) continue;
@@ -53,7 +65,7 @@ function keepsScrolling(words, previous) {
       : /\b(?:quick|fast)/.test(text)
         ? "fast"
         : "normal";
-    return { direction, pace: speed, sure: !!found.way };
+    return { direction, pace: speed, sure: !!found.way || always.test(text) };
   }
   if (!previous) return;
   const { direction, pace: before } = previous;
@@ -127,4 +139,48 @@ async function keepScrolling(
   }
   return "time";
 }
-module.exports = { keepScrolling, keepsScrolling, paces, same, stopsScrolling };
+
+// For the AI, which would otherwise look and think after each part of a page.
+// The caller sends each `scroll`, and may refuse it. Returns "end" if the page
+// moved and then stayed the same, "same" if it never moved, "more" if there's
+// still more, or "blind" where nobody can tell.
+async function scrollToEnd({
+  scroll,
+  look,
+  signal,
+  now = () => performance.now(),
+  wait = (ms) => delay(ms, undefined, { signal }),
+}) {
+  const started = now();
+  const see = () => look().catch(() => null);
+  let picture = await see(),
+    moved = false,
+    still = 0,
+    blind = 0;
+  while (now() - started < 30000) {
+    signal?.throwIfAborted();
+    await scroll();
+    // A page that loads more needs a moment.
+    await wait(still ? 500 : 120);
+    const next = await see();
+    signal?.throwIfAborted();
+    if (!next || !picture) {
+      if (++blind >= 5) return "blind";
+    } else if (same(picture, next)) {
+      if (++still >= 2) return moved ? "end" : "same";
+    } else {
+      moved = true;
+      still = 0;
+    }
+    picture = next;
+  }
+  return "more";
+}
+module.exports = {
+  keepScrolling,
+  keepsScrolling,
+  paces,
+  same,
+  scrollToEnd,
+  stopsScrolling,
+};

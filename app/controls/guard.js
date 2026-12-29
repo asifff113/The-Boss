@@ -294,6 +294,10 @@ class Guard {
     this.lost = this.unseen = this.strayed = false;
     this.skipped = this.unplaced = this.answered = this.unfinished = false;
     this.looks = this.unclear = 0;
+    // The way a page moved, and whether it then stopped there.
+    this.moving = 0;
+    this.atEnd = false;
+    this.refused = 0;
     this.unmeasured = false;
     // Where TB's own click put the cursor, while nothing can have moved it.
     this.placed = null;
@@ -757,7 +761,7 @@ class Guard {
     if (!seen || (seen === "elsewhere" && this.unverified)) return;
     this.awaited = this.reason = null;
     this.unverified = this.unverifiedClick = this.unseen = false;
-    this.unmeasured = false;
+    this.unmeasured = this.atEnd = false;
     // After a click or a key, something else can have changed meanwhile. Only
     // text or a scroll that is there for sure lets the AI do the same again.
     if (seen === "certain") {
@@ -770,7 +774,21 @@ class Guard {
   // changed before it finished, so its answer can stand.
   get doubtful() {
     const unclear = this.unmeasured && !this.lost;
+    // A page that moved before and now doesn't is at its end.
+    if (this.atEnd && !this.lost) return false;
     return (this.unverified && !unclear) || this.unverifiedClick;
+  }
+  // What to tell the AI about a step that wasn't sent, or null to pause.
+  pastEnd(error) {
+    if (!error?.past || this.signal.aborted) return null;
+    this.refused++;
+    this.blocked = false;
+    if (error.past !== "scroll") {
+      if (this.capture) this.capture.unsent = true;
+      return "Not sent. The same click changed nothing the last time. Look at the new image. If a notice, a dialog or a menu is in the way, close it first. Otherwise try another way, such as the keyboard or the address bar.";
+    }
+    if (this.capture) this.capture.unsent = true;
+    return "Not sent. The page didn’t move that way the last time, so it’s at its end, or the place to scroll is somewhere else. Go on with the next part of the request, such as a next page, or give x and y of another area.";
   }
   // Whether nothing shows yet for the last step.
   get uncertain() {
@@ -873,8 +891,15 @@ class Guard {
         stalled ||
         this.stalled.length >= 3
       ) {
+        const error = Error("Paused · That action had no visible effect.");
+        // Scrolling on at the end of a page is a common mistake, and a notice can
+        // lie over a button. This isn't sent, so the AI can try something else.
+        // See pastEnd.
+        const mild =
+          step.action === "scroll" || (click && step.effect === "none");
+        if (mild && this.refused < 3) error.past = step.action;
         this.blocked = true;
-        throw Error("Paused · That action had no visible effect.");
+        throw error;
       }
     }
     const review = needsReview(step, item);
@@ -1559,12 +1584,14 @@ class Guard {
     const unchanged = (frame) => {
       scrolled =
         !!scrolling &&
-        frame !== earlier &&
-        this.scrollChanged(earlier, frame, {
-          ...scrolling,
-          mouse: scrolling.mouse?.(),
-          dy: step.dy,
-        });
+        // It saw the page move and come to rest at its end.
+        (scrolling.ended ||
+          (frame !== earlier &&
+            this.scrollChanged(earlier, frame, {
+              ...scrolling,
+              mouse: scrolling.mouse?.(),
+              dy: step.dy,
+            })));
       return (
         frame === earlier ||
         (local && this.patchMatches(earlier, frame, step)) ||
@@ -1861,6 +1888,11 @@ class Guard {
     const unmeasured = same && scrolled === null;
     this.unclear = unmeasured ? this.unclear + 1 : same ? this.unclear : 0;
     this.unmeasured = unmeasured && this.unclear <= mostUnclear;
+    const way = Math.sign(step.dy || 0);
+    this.atEnd =
+      !!scrolling && same && scrolled === false && this.moving === way;
+    if (scrolling) this.moving = same && !unmeasured ? this.moving : way;
+    else if (mutates(step)) this.moving = 0;
     this.retry =
       (same && !anew && !beside && !this.unmeasured) || unconfirmed
         ? this.attempt
@@ -1886,6 +1918,7 @@ class Guard {
     } else {
       this.reason = null;
       this.stalled = [];
+      this.refused = 0;
       // The click before a text that isn't sent works each time, and so can
       // another key. That must not let the AI try the same thing forever.
       if (!this.held || this.held === kindOf(step)) {
@@ -1916,9 +1949,11 @@ class Guard {
       );
     if (this.unverified && scrolling)
       return (
-        (this.unmeasured
-          ? "The content there changed, but TB could not verify how far it scrolled. Look where it is now before you decide whether to scroll again."
-          : "Could not verify scrolling in the requested direction. Check the pane or its boundary. Do not repeat this input.") +
+        (this.atEnd
+          ? "Nothing moved, so this is the end of the page in that direction. Don’t scroll that way again. Go on with the next part of the request, if there is one."
+          : this.unmeasured
+            ? "The content there changed, but TB could not verify how far it scrolled. Look where it is now before you decide whether to scroll again."
+            : "Could not verify scrolling in the requested direction. Check the pane or its boundary. Do not repeat this input.") +
         (more ? " Remaining actions were skipped." : "")
       );
     if (sent) return beside ? nearby : uncertainClick;

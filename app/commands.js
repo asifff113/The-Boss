@@ -422,6 +422,12 @@ const tool = {
               description:
                 "Scroll by an integer from -3000 to 3000. Positive scrolls down. In a small list, use less than its height so nothing is skipped.",
             },
+            to: {
+              type: "string",
+              enum: ["end"],
+              description:
+                "Only for scroll. Goes on to the end of the page or list in one step, down or, with a negative dy, up. Use it instead of many scrolls when the person wants to go through a whole page.",
+            },
             seconds: {
               type: "number",
               description: "Recording length, 1–15 seconds",
@@ -605,6 +611,7 @@ function validate(steps) {
       if (!chordOnly.test(s.text))
         throw new UnsupportedCommand("Unsupported shortcut", shortcutHint);
     }
+    if (a === "scroll" && s.to === "end") s.dy = s.dy < 0 ? -3000 : 3000;
     if (a === "scroll" && (!Number.isInteger(s.dy) || Math.abs(s.dy) > 3000))
       throw new InvalidPlan(
         "Invalid scroll amount",

@@ -21,7 +21,6 @@ const {
   UnsupportedCommand,
   usesReference,
   oneAtATime,
-  maxRounds,
   longPause,
 } = require("./commands");
 const { View, desktopTool } = require("./zoom");
@@ -29,6 +28,7 @@ const { complete } = require("./complete");
 const { ready, transcribe } = require("./local-services");
 const { quickInstructions: instructions } = require("./realtime");
 const { failed, interrupted } = require("./memory");
+const goingOn = require("./going-on");
 const { Speech, noTranscript } = require("./speech");
 const { takeProviderEnvironment } = require("./providers");
 const { proxyVariables } = require("./proxy");
@@ -502,6 +502,9 @@ class Subscription {
       audio
         ? { type: "audio", url: audio }
         : { type: "text", text, text_elements: [] },
+      ...(goingOn.untilStopped(text)
+        ? [{ type: "text", text: goingOn.hint, text_elements: [] }]
+        : []),
     ];
     this.asked = text || "Previous spoken request";
     const { turn } = await this.server.request("turn/start", {
@@ -519,6 +522,7 @@ class Subscription {
       id: turn.id,
       reply: "",
       rounds: 0,
+      most: goingOn.roundsFor(text),
       view,
       lastFrame: frameHash(url),
       frameChanged: false,
@@ -540,7 +544,7 @@ class Subscription {
         throw Error("Paused · Duplicate tool request.");
       (active.seen ??= new Set()).add(id);
       if (p.tool !== "desktop") throw Error("Paused. Ask to continue.");
-      if (++active.rounds > maxRounds) throw Error(longPause);
+      if (++active.rounds > active.most) throw Error(longPause);
       // Another one is still running, or it was invalid and ends the request.
       if (active.pending) {
         this.server.send({

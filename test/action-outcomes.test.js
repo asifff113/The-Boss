@@ -386,6 +386,60 @@ test("the AI can go on after scrolls that can't be measured, but not forever", a
   assert.match(said, /Remaining actions were skipped/);
   await assert.rejects(held.before(next, noop), /Waiting/);
 });
+test("the end of a page is no failure, and the AI goes on from there", async () => {
+  const guard = desk(async () => "changed");
+  const scroll = async (result, ended) => {
+    guard.scrollChanged = () => result;
+    await guard.observe("page");
+    await guard.before(down, noop);
+    return guard.after(down, null, {
+      settle: true,
+      hand: { scroll: { x: 500, y: 500, ended } },
+    });
+  };
+  // TB saw it come to rest, although the pictures can't be compared.
+  await scroll(null, true);
+  assert.deepEqual([guard.unverified, guard.doubtful], [false, false]);
+  assert.match(await scroll(false), /end of the page.*Go on with the next/);
+  // Nobody has to say whether that worked.
+  assert.deepEqual([guard.unverified, guard.doubtful], [true, false]);
+  // Once more isn't sent, and doesn't end the request either.
+  for (let i = 0; i < 3; i++) {
+    const error = await scroll(false).catch((e) => e);
+    assert.match(error.message, /no visible effect/);
+    assert.match(guard.pastEnd(error), /Not sent.*next part/);
+    assert.equal(guard.blocked, false);
+  }
+  // But not forever.
+  const error = await scroll(false).catch((e) => e);
+  assert.equal(guard.pastEnd(error), null);
+  assert.equal(guard.blocked, true);
+  // On another page, a pane that never moved is doubtful again.
+  guard.reset();
+  assert.match(await scroll(false), /Do not repeat this input/);
+  assert.equal(guard.doubtful, true);
+});
+test("a click that changed nothing isn't repeated, and the AI may try another way", async () => {
+  const click = { action: "click", x: 500, y: 500, effect: "none" };
+  for (const [effect, soft] of [
+    ["none", true],
+    ["pay", false],
+    [undefined, false],
+  ]) {
+    const guard = desk(async () => "first");
+    const step = { ...click, effect };
+    await guard.observe("first");
+    await guard.before(step, noop);
+    await guard.after(step, null, {});
+    await guard.observe("first");
+    const error = await guard.before(step, noop).catch((e) => e);
+    assert.match(error.message, /no visible effect/);
+    const said = guard.pastEnd(error);
+    if (soft) assert.match(said, /Not sent.*notice.*another way/);
+    else assert.equal(said, null);
+    assert.equal(guard.blocked, !soft);
+  }
+});
 test("a late scroll is verified with reads only", async () => {
   let reads = 0;
   const guard = desk(async () => (++reads === 1 ? "clock" : "moved"), {

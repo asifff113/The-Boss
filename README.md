@@ -27,13 +27,13 @@
 
 ## Download
 
-[TB 0.9.30](https://github.com/asifff113/The-Boss/releases/tag/v0.9.30) · [SHA-256 checksums](https://github.com/asifff113/The-Boss/releases/download/v0.9.30/SHA256SUMS) · [Build from source](#build-from-source)
+[TB 0.9.31](https://github.com/asifff113/The-Boss/releases/tag/v0.9.31) · [SHA-256 checksums](https://github.com/asifff113/The-Boss/releases/download/v0.9.31/SHA256SUMS) · [Build from source](#build-from-source)
 
 | Desktop               | Download                                                                                                                                                                                                                       | First launch                                                                                                             |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| macOS · Apple Silicon | [**Mac installer (.dmg)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.30/TB-0.9.30-mac-arm64.dmg) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.30/TB-0.9.30-mac-arm64.zip)       | Open the DMG and drag TB to Applications.                                                                           |
-| Windows · x64         | [**Windows installer (.exe)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.30/TB-0.9.30-win-x64-Setup.exe) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.30/TB-0.9.30-win-x64.zip) | Run Setup. For the ZIP, extract the whole folder and open `TB.exe`.                                                 |
-| Linux · x64           | [**AppImage**](https://github.com/asifff113/The-Boss/releases/download/v0.9.30/TB-0.9.30-linux-x64.AppImage) · [tar.gz](https://github.com/asifff113/The-Boss/releases/download/v0.9.30/TB-0.9.30-linux-x64.tar.gz)        | Install the [desktop tools](docs/linux.md) and make the AppImage executable. For tar.gz, extract it and run `./tb`. |
+| macOS · Apple Silicon | [**Mac installer (.dmg)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.31/TB-0.9.31-mac-arm64.dmg) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.31/TB-0.9.31-mac-arm64.zip)       | Open the DMG and drag TB to Applications.                                                                           |
+| Windows · x64         | [**Windows installer (.exe)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.31/TB-0.9.31-win-x64-Setup.exe) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.31/TB-0.9.31-win-x64.zip) | Run Setup. For the ZIP, extract the whole folder and open `TB.exe`.                                                 |
+| Linux · x64           | [**AppImage**](https://github.com/asifff113/The-Boss/releases/download/v0.9.31/TB-0.9.31-linux-x64.AppImage) · [tar.gz](https://github.com/asifff113/The-Boss/releases/download/v0.9.31/TB-0.9.31-linux-x64.tar.gz)        | Install the [desktop tools](docs/linux.md) and make the AppImage executable. For tar.gz, extract it and run `./tb`. |
 
 **The Mac and Windows downloads are signed.** Apple also notarized the Mac app and disk image.
 
