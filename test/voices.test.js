@@ -217,8 +217,18 @@ test("Whisper Small can be downloaded, used and deleted", async (t) => {
   assert.equal(state.used, third);
   assert.equal(third.spare, whisper);
   voices.check("small");
-  // Only the one in use stays in memory.
-  assert(stopped.includes("whisper"));
+  // Whisper is quicker, so it stays to show the words while somebody talks.
+  assert.equal(third.helper, whisper);
+  stopped.length = 0;
+  voices.choose();
+  assert(!stopped.includes("whisper"));
+  assert(stopped.includes("parakeet"));
+  // Whoever chooses another one keeps only that one in memory.
+  state.config.voiceModel = "";
+  voices.choose();
+  assert(stopped.includes("small"));
+  state.config.voiceModel = "small";
+  voices.choose();
   const after = await voices.act("remove", "small");
   assert(!fs.existsSync(smallFile));
   assert.equal(after.chosen, "whisper");

@@ -819,6 +819,22 @@ const pages = {
           attempt((on) => set("autoListen", on)),
         ),
       ...[hearing()].flat(),
+      prefs.voice &&
+        prefs.hears === "here" &&
+        row(
+          tr("When you pause"),
+          tr("How long TB waits before it starts"),
+          segments(
+            tr("When you pause"),
+            [
+              ["short", tr("Short")],
+              ["", tr("Normal")],
+              ["long", tr("Long")],
+            ],
+            prefs.speechPause,
+            attempt((value) => set("speechPause", value)),
+          ),
+        ),
       ...voiceModels(),
     ];
   },

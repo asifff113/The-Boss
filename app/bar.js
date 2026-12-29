@@ -876,6 +876,10 @@ sky.on("ui", async (name, data) => {
         waiting = false;
         said = heard = data;
         refresh();
+      } else if (data && ["working", "waiting"].includes(mode)) {
+        // A slow voice model is only done after the bar went on.
+        heard = data;
+        refresh();
       }
       break;
     case "record":

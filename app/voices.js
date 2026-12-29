@@ -94,7 +94,13 @@ class Voices {
       online.spare = behind ? this.servers[behind] : null;
       this.use(online);
     } else this.use(this.servers[chosen]);
-    for (const id of order) if (id !== chosen) this.servers[id].stop();
+    // Whisper Small needs seconds, so a quicker one shows the words meanwhile.
+    const quick = ["whisper", "parakeet"].find((id) => this.ready(id));
+    const { small } = this.servers;
+    if (small) small.helper = quick ? this.servers[quick] : null;
+    const helper = chosen === "small" && !this.service && quick;
+    for (const id of order)
+      if (id !== chosen && id !== helper) this.servers[id].stop();
   }
   // An update brings back every file of TB. Delete Whisper again if somebody
   // did, but never the only model that's left.

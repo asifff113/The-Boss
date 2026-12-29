@@ -20,11 +20,16 @@ function usePackagedWhisper(server) {
 // model behind it, or nothing: words while somebody still talks, the answers to
 // TB's own questions, and practice in setup.
 const onThisComputer = () => (packaged?.cloud ? packaged.spare : packaged);
+// A slow model lets a quicker one show the words while somebody still talks.
+const previewer = () => onThisComputer()?.helper ?? onThisComputer();
+// A service only gets a clip once, when it's over.
+const finishesOnline = () => !!packaged?.cloud;
+const previewsElsewhere = () => !!packaged && previewer() !== packaged;
 function canPreviewSpeech(intervalMs) {
   if (packaged?.cloud && !packaged.spare) return false;
   // The packaged server transcribes silence at startup. Use its time until
   // a real clip gives us a better estimate. Keep neither clip.
-  return (onThisComputer()?.inferenceMs ?? 0) < intervalMs;
+  return (previewer()?.inferenceMs ?? 0) < intervalMs;
 }
 class WhisperUnavailable extends Error {
   constructor(
@@ -305,12 +310,15 @@ async function transcribe(
   { local = false, preview = false } = {},
 ) {
   if (preview && packaged?.cloud && !packaged.spare) return "";
-  const behind = !!packaged?.cloud && (local || preview);
+  const glance = preview && previewsElsewhere() ? previewer() : null;
+  const behind = !!packaged?.cloud && local;
   // Start the server before the time limit for this clip begins.
   const url = packaged
-    ? await ready("whisper", request, signal, { local: behind })
+    ? glance
+      ? await glance.start()
+      : await ready("whisper", request, signal, { local: behind })
     : endpoint("whisper");
-  const server = behind ? packaged.spare : packaged;
+  const server = glance ?? (behind ? packaged.spare : packaged);
   const audio = Buffer.from(wav.split(",")[1], "base64");
   const limit = whisperTimeout * parts(audio);
   if (server?.cloud) {
@@ -403,6 +411,8 @@ module.exports = {
   WhisperUnavailable,
   usePackagedWhisper,
   canPreviewSpeech,
+  previewsElsewhere,
+  finishesOnline,
   studioId,
   endpoint,
   localModel,

@@ -153,6 +153,13 @@ class ChatCompletions {
         text = await this.speech.transcript(audio, turn.signal, pending);
         if (turn.signal.aborted) return;
         if (!text) return noTranscript(this, pending);
+        // It carries on the one before. Nothing was done for that yet.
+        if (
+          pending?.before &&
+          text !== pending.text &&
+          this.history.at(-1)?.content === interrupted
+        )
+          this.history = this.history.slice(0, -2);
         this.partial?.(text);
         const workflow = this.workflow?.(text);
         if (workflow) {

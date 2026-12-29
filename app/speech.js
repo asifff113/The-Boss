@@ -1,4 +1,8 @@
-const { canPreviewSpeech } = require("./local-services");
+const {
+  canPreviewSpeech,
+  finishesOnline,
+  previewsElsewhere,
+} = require("./local-services");
 
 // The renderer sends 20 ms mono PCM16 blocks at the provider’s native rate.
 function wave(data, rate = 24000) {
@@ -69,12 +73,26 @@ function noTranscript(client, pending) {
 // Give a speaker a full second to pick up the sentence, plus a little room
 // for the beginning of the next word to register.
 const thinkingBlocks = 60;
+// What people choose between in Settings. Whoever says nothing gets the middle
+// one: 1.2 seconds turned out to cut people off.
+const pauses = { short: thinkingBlocks, "": 100, long: 175 };
+// “Open the file and …” isn't over yet, so its speaker gets this much more.
+const unfinishedBlocks = 75;
+const unfinished =
+  /(?:,|…|\.{3}|\b(?:and|or|but|so|then|because|the|an?|my|your|to|of|with|for|from|into|if|when|where|which|also|like|u[mh]+|er+m?|hmm+))[.,…]*$/i;
+// Who goes on this soon after that still means the same request, as long as
+// nothing was done for it.
+const joinBlocks = 200;
+// Stands for words that nobody read yet.
+const unread = "…";
 const onsetBlocks = 4;
 const previewBlocks = 15;
 // Nearly every built-in command is over by now. In anything longer, people see
 // their words while they talk, also on a computer that needs a second for that.
 const liveBlocks = 100;
-const tooSlow = 3000;
+// Another model shows the words here, so the one for the request stays free.
+const liveElsewhere = 50;
+const tooSlow = 5000;
 // A preview only reads the end of a very long request.
 const liveWindow = 1200;
 // Early guesses read a clip again after each short gap. Past half a minute,
@@ -98,6 +116,7 @@ const clipState = [
   ...["limit", "overflow"],
   ...["pending", "partialRequest", "held", "late", "skipPreviews"],
   ...["blocks", "steady", "checked", "noises"],
+  ...["follows", "before"],
 ];
 class Speech {
   // `working` says whether an earlier request is still under way.
@@ -112,15 +131,50 @@ class Speech {
     this.start = start;
     this.submit = submit;
     this.late = [];
+    this.clock = 0;
     this.reset();
   }
   // `complete` says whether these words are a whole built-in command. It must
-  // not act on them.
-  useLocalTranscription(recognize, onPartial, complete = () => false) {
+  // not act on them. `pause` is one of the pauses above. `joins` says whether
+  // nothing was done yet for the request under way, and `alone` whether some
+  // words are an instruction of their own, like “stop”.
+  useLocalTranscription(
+    recognize,
+    onPartial,
+    complete = () => false,
+    { pause, joins, alone } = {},
+  ) {
     this.pauseBlocks = 13;
     this.recognize = recognize;
     this.onPartial = onPartial;
     this.complete = complete;
+    Object.assign(this, { pause, joins, alone });
+  }
+  // How much quiet ends this request.
+  get patience() {
+    if (!this.recognize) return this.pauseBlocks;
+    const text = this.pending?.text ?? "";
+    // “Stop” never waits longer than it has to.
+    if (text && this.alone?.(text)) return thinkingBlocks;
+    const usual = this.pause
+      ? (pauses[this.pause()] ?? pauses[""])
+      : thinkingBlocks;
+    return this.pause && text !== unread && unfinished.test(text)
+      ? usual + unfinishedBlocks
+      : usual;
+  }
+  // The words of a request together with what they carry on.
+  whole(text, before) {
+    return !before || !text || this.complete(text) || this.alone?.(text)
+      ? text
+      : before + " " + text;
+  }
+  // The request before this one, if what's being said now belongs to it.
+  get carriesOn() {
+    return this.follows && this.joins?.() ? this.sent : null;
+  }
+  show(text) {
+    if (text !== unread) this.onPartial?.(this.whole(text, this.before));
   }
   discardTranscript() {
     this.pending?.controller.abort();
@@ -143,22 +197,33 @@ class Speech {
     const parts = cut ? this.parts.slice(-blocks) : this.parts;
     const audio = wave(Buffer.concat(parts), this.rate);
     const text = (await this.recognize(audio, signal, options))?.trim();
-    this.took = performance.now() - started;
+    const took = performance.now() - started;
+    if (options?.preview && previewsElsewhere()) this.glance = took;
+    else this.took = took;
     return cut && text ? "… " + text : text;
   }
   // Whether there's time to transcribe words while they're still being said.
   get quick() {
     const every = previewBlocks * 20;
-    return !(this.took >= every) && canPreviewSpeech(every);
+    return !(this.previewTook >= every) && canPreviewSpeech(every);
   }
-  startPartial() {
+  get previewTook() {
+    return previewsElsewhere() ? this.glance : this.took;
+  }
+  get long() {
+    return (
+      this.parts.length > (previewsElsewhere() ? liveElsewhere : liveBlocks)
+    );
+  }
+  // `pause` is for a model that shows the words while a slower one reads them.
+  startPartial(pause = false) {
     if (!this.onPartial || this.parts.length < 12) return;
     // The work under way waits for this one, so it's worth the time anywhere.
-    const live = this.parts.length > liveBlocks;
+    const live = pause || this.long;
     if (
       !this.undecided &&
       (live
-        ? this.took >= tooSlow || !canPreviewSpeech(tooSlow)
+        ? this.previewTook >= tooSlow || !canPreviewSpeech(tooSlow)
         : this.skipPreviews || !this.quick)
     )
       return;
@@ -170,7 +235,7 @@ class Speech {
       .then((text) => {
         if (this.partialRequest !== request) return;
         this.heard(text, blocks);
-        if (text) this.onPartial(text);
+        if (text && !this.held) this.show(text);
       })
       .catch(() => {})
       .finally(() => {
@@ -187,7 +252,7 @@ class Speech {
       pending.settled ||
       this.held ||
       this.partialRequest ||
-      this.parts.length <= liveBlocks
+      !this.long
     )
       return this.discardTranscript();
     const request = { controller: pending.controller, live: true };
@@ -196,10 +261,14 @@ class Speech {
     pending.result.then(() => {
       if (this.partialRequest !== request) return;
       this.partialRequest = null;
-      if (pending.text) this.onPartial(pending.text);
+      if (pending.text) this.show(pending.text);
     });
   }
   async transcript(audio, signal, pending) {
+    const text = await this.words(audio, signal, pending);
+    return this.whole(text, pending?.before);
+  }
+  async words(audio, signal, pending) {
     if (signal.aborted) {
       pending?.controller.abort(signal.reason);
       signal.throwIfAborted();
@@ -221,27 +290,46 @@ class Speech {
       // A timed-out clip already used the full Whisper budget. Other failures
       // get one more try.
       if (error && (last || error.cause?.name === "TimeoutError")) throw error;
+      if (pending.draft && text && !this.complete(text) && !this.alone?.(text))
+        return (pending.text = await this.recognize(audio, signal));
       if (text || last) return text;
     }
     return this.recognize(audio, signal);
   }
   // Turn what was said so far into text, on this computer only.
   hear(last) {
+    // What a service will read in the end is followed on this computer.
+    const draft = finishesOnline();
+    if (this.pause && previewsElsewhere() && !draft && !this.partialRequest)
+      this.startPartial(true);
     const controller = new AbortController();
-    const pending = { controller, last };
+    const pending = { controller, last, draft };
     const { blocks } = this;
     this.pending = pending;
-    pending.result = this.read(controller.signal)
+    pending.result = this.read(
+      controller.signal,
+      Infinity,
+      draft ? { preview: true } : undefined,
+    )
       .then(
-        (text) => (pending.text = text),
+        // Without a model here, nobody knows the words before the end.
+        (text) =>
+          (pending.text = draft && !canPreviewSpeech(Infinity) ? unread : text),
         (error) => (pending.error = error),
       )
       .then(() => {
         pending.settled = true;
         if (this.pending === pending) {
           if (!pending.error) this.heard(pending.text, blocks);
-          if (pending.text && this.parts.length > liveBlocks)
-            this.onPartial?.(pending.text);
+          // These are the better words. Don't replace them any more.
+          if (pending.text && previewsElsewhere()) this.discardPartial();
+          // While TB waits, people see what it has. A whole command is over
+          // right away.
+          if (
+            pending.text &&
+            (this.long || (this.pause && !this.complete(pending.text)))
+          )
+            this.show(pending.text);
           this.decide();
         }
         const clip = this.late.find((late) => late.pending === pending);
@@ -272,25 +360,57 @@ class Speech {
       this.checked = Math.max(this.checked, blocks);
       return;
     }
+    const { carriesOn } = this;
+    // A quicker model can show new words before the ones they carry on are read.
+    if (carriesOn && !carriesOn.settled) return this.after(carriesOn);
     this.held = false;
-    this.interject();
+    this.interject(this.joined(carriesOn));
+  }
+  // Decide again once those are read.
+  after(sent) {
+    if (this.awaiting === sent) return;
+    this.awaiting = sent;
+    sent.result.then(() => {
+      if (this.awaiting !== sent) return;
+      this.awaiting = null;
+      if (this.held) this.heard(unread, this.checked);
+    });
+  }
+  joined(sent) {
+    return sent?.text && sent.text !== unread
+      ? this.whole(sent.text, sent.before)
+      : "";
   }
   // The new instruction takes over. start() forgets every clip, and the person
   // may still be speaking.
-  interject() {
+  interject(before = "") {
     const { ...clip } = this;
     this.pending = this.partialRequest = null;
     this.late = [];
     this.start();
     for (const name of clipState) this[name] = clip[name];
+    this.before = before;
+    // The words so far stay where they are.
+    if (before) this.onPartial?.(before);
   }
   // A clip that ended before it was turned into text. If that failed, nobody
   // knows what was said. It could have been “stop”.
   arrive(clip) {
+    const sent = clip.follows && this.joins?.() ? this.sent : null;
+    if (sent && !sent.settled) {
+      sent.result.then(() => this.late.includes(clip) && this.arrive(clip));
+      return;
+    }
     this.late = this.late.filter((late) => late !== clip);
     if (!clip.pending.text && !clip.pending.error) return;
+    clip.pending.before = this.joined(sent);
     this.interject();
-    this.submit(clip.audio, clip.pending);
+    this.send(clip.audio, clip.pending);
+  }
+  send(audio, pending) {
+    this.sent = pending;
+    this.sentAt = this.clock;
+    this.submit(audio, pending);
   }
   // The shortest pause is over. A whole command ends the request. Anything
   // else gives the speaker time to go on.
@@ -308,16 +428,17 @@ class Speech {
   }
   end() {
     if (this.pending?.stale) this.discardTranscript();
-    const { held, wordless } = this;
+    const { held, wordless, follows, before } = this;
     if (held && !this.pending) this.hear(true);
     // The submitted turn now owns cancellation of the local request.
     const { pending } = this;
     this.pending = null;
     const audio = wave(Buffer.concat(this.parts), this.rate);
-    if (pending) pending.brief = this.sound < briefBlocks;
+    if (pending)
+      Object.assign(pending, { before, brief: this.sound < briefBlocks });
     this.clear();
     if (held) {
-      const clip = { audio, pending, wordless };
+      const clip = { audio, pending, wordless, follows };
       this.late.push(clip);
       if (pending.settled) this.arrive(clip);
       return;
@@ -325,7 +446,7 @@ class Speech {
     // Local transcription may still be running and may never need a picture.
     // Leave Stop in reach until the request actually asks for the screen.
     if (!this.recognize) this.prepare?.();
-    this.submit(audio, pending);
+    this.send(audio, pending);
   }
   reset() {
     this.clear();
@@ -334,11 +455,16 @@ class Speech {
     // Set when the longest clip was sent while somebody was still talking. What
     // they say until they pause belongs to it, so it can't replace it.
     this.overflow = false;
+    // The last request, for whoever carries it on.
+    this.sent = this.awaiting = null;
   }
   clear() {
     this.discardTranscript();
     this.discardPartial();
     this.held = false;
+    // Whether this began right after a request, and the words that go before it.
+    this.follows = false;
+    this.before = "";
     // How long this clip is, where its last long sound was, how much of it was
     // read without finding words, and how often.
     this.blocks = this.steady = this.checked = this.noises = 0;
@@ -364,6 +490,7 @@ class Speech {
   push(bytes) {
     const data = Buffer.from(bytes);
     if (data.length !== this.rate / 25) return;
+    this.clock++;
     const loud = this.room.loud(data, !this.active && !!this.recognize);
     this.parts.push(data);
     if (this.overflow) {
@@ -380,6 +507,8 @@ class Speech {
         // The work can end while its last interruption is still being read.
         this.held =
           !!this.recognize && (this.working() || this.late.length > 0);
+        this.follows =
+          this.held && !!this.sent && this.clock - this.sentAt <= joinBlocks;
         if (!this.held) this.start();
         this.parts = prefix;
         this.active = true;
@@ -394,7 +523,7 @@ class Speech {
       this.blocks++;
       if (this.loud >= wordBlocks) this.steady = this.blocks;
       if (loud) this.sound++;
-      const limit = this.recognize ? thinkingBlocks : this.pauseBlocks;
+      const limit = this.patience;
       // Ignore brief noises in the middle of a pause. Near the end there
       // isn't time to distinguish a noise from the start of the next word,
       // so give the speaker the full pause again.
@@ -407,7 +536,8 @@ class Speech {
       else if (loud && this.pending) this.pending.stale = true;
       // The gaps between words are no reason to stop showing them.
       const pausing =
-        !this.partialRequest?.live || this.quiet + 1 >= this.pauseBlocks;
+        !this.partialRequest?.live ||
+        (this.quiet + 1 >= this.pauseBlocks && !previewsElsewhere());
       if (!loud && !this.undecided && pausing) this.discardPartial();
       if (talking && !this.partialRequest) {
         this.partialBlocks++;
@@ -428,6 +558,8 @@ class Speech {
       if (
         this.recognize &&
         this.quiet === this.pauseBlocks - 7 &&
+        // A slow model can't drop what it began, and the words show anyway.
+        !previewsElsewhere() &&
         !(this.partialRequest?.live && !this.undecided) &&
         (this.undecided || this.parts.length <= 150) &&
         this.attempts < (this.took > slow ? 1 : this.undecided ? Infinity : 2)
@@ -443,4 +575,4 @@ class Speech {
     }
   }
 }
-module.exports = { Speech, wave, isLoud, noTranscript };
+module.exports = { Speech, wave, isLoud, noTranscript, pauses };

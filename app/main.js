@@ -1091,6 +1091,7 @@ function settings() {
     }),
     packagedVoice: !!whisper,
     voices: voices?.state() ?? null,
+    speechPause: config.speechPause || "",
     onboarded: !!config.onboarded,
     setupStep: config.setupStep || "",
     platform: process.platform,
@@ -3655,6 +3656,19 @@ function connect() {
     cancel,
     working: () => busy,
     shortcuts,
+    pause: () => config.speechPause ?? "",
+    // Whoever thinks for a moment and goes on still means one request, unless
+    // TB already did something, or asks about it.
+    joins: () => busy && !acted && !lesson && !reviewing(),
+    alone: (text) => {
+      const task = taskCommand(text);
+      return (
+        spokenStop(text) ||
+        !!(task && managesTasks(task)) ||
+        numberCommand(text, numbers.active) !== undefined ||
+        isWorkflow(text)
+      );
+    },
     // Only current, final local transcripts reach this hook. Consume Stop
     // before remembering a request, running a workflow or taking a picture.
     workflow: (text) => {

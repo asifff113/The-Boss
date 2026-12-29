@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.28**.
+This guide describes **TB 0.9.29**.
 
 **On this page**
 
@@ -433,7 +433,7 @@ On Linux, setup checks for Whisper on this computer. It checks again when you re
 
 **Why it feels quick.** TB starts turning your words into text during the short pause at the end of your sentence. If you keep talking, it throws that away and waits. A built-in command such as “Scroll down” can run in [about a quarter of a second](docs/fast-voice.md).
 
-**When it thinks you’re done.** A whole local shortcut such as “Scroll down” can run after 0.26 seconds of quiet. For longer requests TB gives you 1.2 seconds to find the next word. If the AI gets a voice clip directly, TB waits 1.2 seconds, or 0.9 seconds with ChatGPT’s **Fast** mode.
+**When it thinks you’re done.** A whole local shortcut such as “Scroll down” can run after 0.26 seconds of quiet. For longer requests TB gives you 2 seconds to find the next word, or what you chose in **Settings → Voice → When you pause**. If the AI gets a voice clip directly, TB waits 1.2 seconds, or 0.9 seconds with ChatGPT’s **Fast** mode.
 
 **Changing your mind while it works.** Say what you want instead. When speech is turned into text on your computer, TB stops the earlier request as soon as it recognizes a word, not at the first sound. A door, a cough or a keyboard doesn’t interrupt it. Until it knows what a sound was, it doesn’t start the next step.
 
@@ -470,6 +470,8 @@ When detecting the start of a local request, TB limits how much a short noise li
 | **VOICE-17** | In the installed Windows x64 app, Whisper’s model can be deleted too, 60 MB, while another voice model is ready, and downloaded again. The last model can’t be deleted. After an update, TB deletes Whisper again if you had deleted it, unless it’s the only model left. If no model is left, for example because FreeVoice was uninstalled, TB says where to get one. You can still type. |
 | **VOICE-18** | Whisper Small is the third choice there: a 190 MB download that can be deleted again. On 108 recordings of one person, it got 9.1% of the words wrong, Parakeet 8.5% and the included Whisper 14.9%. It needs about 2.5 times as long as Parakeet. Whoever downloads a model uses it from then on. If the chosen model can’t start, Whisper takes over, or another one that’s here. |
 | **VOICE-19** | On Windows x64, people can also choose a voice model online: Groq (Whisper Large v3 Turbo) or OpenAI (GPT-Transcribe), each with their own key. TB checks a new key without sending any sound and stores it encrypted. The page then says that what you say goes to that service. Only finished clips go there. Words that show while you’re still talking, answers to TB’s questions and practice in setup are always read on this computer. If the service can’t answer, the model you used before reads the same clip, and TB tries the service again after a minute. |
+| **VOICE-20** | **Settings → Voice → When you pause** sets how much quiet ends a request: 1.2 seconds, 2 seconds or 3.5 seconds. **Normal** is 2. Words that sound unfinished, such as “open Chrome and”, get 1.5 seconds more. If you go on within 4 seconds after that, and TB hasn’t done anything yet, your words are added to the same request and shown together. “Stop” and whole local commands don’t wait longer and are never added. |
+| **VOICE-21** | With Whisper Small, a quicker voice model on the computer shows the words while you talk, if there is one. Whisper Small reads the finished request. |
 
 ### Screens
 

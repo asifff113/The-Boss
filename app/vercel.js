@@ -38,6 +38,7 @@ class WhisperGateway extends ChatCompletions {
         transcribe(audio, this.request, signal, this.tr, options),
       this.partial && ((text) => this.partial(text)),
       (text) => complete(text, this.shortcuts),
+      { pause: this.pause, joins: this.joins, alone: this.alone },
     );
   }
   voiceReady() {

@@ -318,6 +318,7 @@ class Subscription {
           const step = this.shortcuts.peek(text);
           return (!step || navigation(step)) && complete(text, this.shortcuts);
         },
+        { pause: this.pause, joins: this.joins, alone: this.alone },
       );
     }
     this.ready = this.start();

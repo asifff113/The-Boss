@@ -2268,7 +2268,7 @@ test("a preview or pause after Stop still allows a longer spoken request", async
   ]) {
     client.speech.recognize = async () => words;
     push(10, true);
-    push(60);
+    push(100);
     await new Promise(setImmediate);
     assert.equal(heard.at(-1), words);
     assert.equal(desk.api.voice, true);
@@ -2467,7 +2467,10 @@ test("spoken Stop discards an in-flight action and takes no new picture", async 
   const { desk, client, push, pictures, reply } = await localReply(t);
   client.speech.recognize = async () => "Stop";
   push(10, true);
-  push(60);
+  push(59);
+  // It's read during the pause.
+  await new Promise(setImmediate);
+  push(1);
   await new Promise(setImmediate);
   assert.equal(desk.api.voice, false);
   await reply({ ...click, effect: "none" });
