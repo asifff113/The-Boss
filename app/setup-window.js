@@ -20,6 +20,7 @@ const steps = [
   "chatgpt",
   "claude",
   "antigravity",
+  "puku",
   "local",
   "key",
   "server",

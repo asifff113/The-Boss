@@ -75,6 +75,7 @@ const claude = require("./claude");
 const { Agenda, corrects, taskCommand } = require("./agenda");
 const { openTerminal } = require("./plan-terminal");
 const antigravity = require("./antigravity");
+const puku = require("./puku");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
 const { OpenAI, Google, openaiModels, googleModels } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
@@ -1138,7 +1139,7 @@ handle("connector", async () => {
 });
 // Programs that people installed and signed in to themselves. TB only asks
 // them whether that's done and which models the account has.
-const planPrograms = { claude, antigravity };
+const planPrograms = { claude, antigravity, puku };
 const planProgram = (id) =>
   Object.hasOwn(planPrograms, id) ? planPrograms[id] : null;
 handle("planModels", async (id) => {
@@ -3351,6 +3352,8 @@ function connect() {
     chatgpt: Subscription,
     claude: claude.ClaudeCode,
     antigravity: antigravity.Antigravity,
+    puku: puku.Puku,
+    pukukey: puku.PukuKey,
     openai: OpenAI,
     google: Google,
     api: Live,
@@ -3654,6 +3657,8 @@ const links = {
   trustedrouter: "https://trustedrouter.com/console/api-keys",
   claude: "https://code.claude.com/docs/en/setup",
   antigravity: "https://antigravity.google/docs/cli",
+  puku: "https://puku.sh/docs/puku-cli/installation",
+  pukukey: "https://puku.sh/user-keys",
   voiceGuide:
     "https://github.com/asifff113/The-Boss/blob/main/docs/local.md#add-voice-with-whisper",
 };

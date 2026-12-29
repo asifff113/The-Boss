@@ -27,13 +27,13 @@
 
 ## Download
 
-[TB 0.9.20](https://github.com/asifff113/The-Boss/releases/tag/v0.9.20) · [SHA-256 checksums](https://github.com/asifff113/The-Boss/releases/download/v0.9.20/SHA256SUMS) · [Build from source](#build-from-source)
+[TB 0.9.21](https://github.com/asifff113/The-Boss/releases/tag/v0.9.21) · [SHA-256 checksums](https://github.com/asifff113/The-Boss/releases/download/v0.9.21/SHA256SUMS) · [Build from source](#build-from-source)
 
 | Desktop               | Download                                                                                                                                                                                                                       | First launch                                                                                                             |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| macOS · Apple Silicon | [**Mac installer (.dmg)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.20/TB-0.9.20-mac-arm64.dmg) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.20/TB-0.9.20-mac-arm64.zip)       | Open the DMG and drag TB to Applications.                                                                           |
-| Windows · x64         | [**Windows installer (.exe)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.20/TB-0.9.20-win-x64-Setup.exe) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.20/TB-0.9.20-win-x64.zip) | Run Setup. For the ZIP, extract the whole folder and open `TB.exe`.                                                 |
-| Linux · x64           | [**AppImage**](https://github.com/asifff113/The-Boss/releases/download/v0.9.20/TB-0.9.20-linux-x64.AppImage) · [tar.gz](https://github.com/asifff113/The-Boss/releases/download/v0.9.20/TB-0.9.20-linux-x64.tar.gz)        | Install the [desktop tools](docs/linux.md) and make the AppImage executable. For tar.gz, extract it and run `./tb`. |
+| macOS · Apple Silicon | [**Mac installer (.dmg)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.21/TB-0.9.21-mac-arm64.dmg) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.21/TB-0.9.21-mac-arm64.zip)       | Open the DMG and drag TB to Applications.                                                                           |
+| Windows · x64         | [**Windows installer (.exe)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.21/TB-0.9.21-win-x64-Setup.exe) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.21/TB-0.9.21-win-x64.zip) | Run Setup. For the ZIP, extract the whole folder and open `TB.exe`.                                                 |
+| Linux · x64           | [**AppImage**](https://github.com/asifff113/The-Boss/releases/download/v0.9.21/TB-0.9.21-linux-x64.AppImage) · [tar.gz](https://github.com/asifff113/The-Boss/releases/download/v0.9.21/TB-0.9.21-linux-x64.tar.gz)        | Install the [desktop tools](docs/linux.md) and make the AppImage executable. For tar.gz, extract it and run `./tb`. |
 
 **The Mac and Windows downloads are signed.** Apple also notarized the Mac app and disk image.
 
@@ -72,8 +72,9 @@ Open TB and follow setup. It tries your microphone, helps you choose an AI, turn
 | **Use ChatGPT** | Sign in with the account you have. Requests count toward your plan. Best for most people. |
 | **Use Claude** | Uses your Claude plan through [Claude Code](https://code.claude.com/docs/en/setup). On Windows, setup has buttons to install it and sign in. Elsewhere, install it and run `claude auth login` once. Text and screenshots go to Anthropic. |
 | **Use Gemini** | Uses your Google plan through the [Antigravity CLI](https://antigravity.google/docs/cli). On Windows, setup has buttons to install it and sign in. Elsewhere, install it and run `agy login` once. Text and screenshots go to Google. |
+| **Use Puku** | Uses your Puku plan through the [Puku CLI](https://puku.sh/docs/puku-cli/installation), which needs [Node.js](https://nodejs.org) 20 or later. On Windows, setup has buttons to install it and sign in. Elsewhere, install it and run `puku-cli auth login` once. Text and screenshots go to Puku. |
 | **Keep it on this Mac** or **this PC** | Private and free after one 1.9 GB download. Nothing you say or show leaves your computer. On Mac and Windows. |
-| **Use an API key** | Paste a key from OpenAI, Google, OpenRouter, Vercel, DeepSeek or TrustedRouter. TB recognizes whose it is. You pay that company. |
+| **Use an API key** | Paste a key from OpenAI, Google, OpenRouter, Vercel, DeepSeek, TrustedRouter or Puku. TB recognizes whose it is. You pay that company. |
 | **Connect your own server** | Enter the address of Ollama, MonstarX Studio, LM Studio, vLLM, Azure OpenAI or anything else that speaks the OpenAI API. |
 
 [More about each one](#choose-a-connection) · [Costs](#what-does-it-cost) · [Screenshots](#inside-tb) · [What each company receives](SECURITY.md#what-leaves-your-computer)
@@ -228,6 +229,7 @@ Choose an AI in setup, or change it later under **Settings → Your AI**. The on
 | API key · Vercel AI Gateway | Sends text and a screenshot on demand. Starts with `openai/gpt-6.1-terra`. | [AI Gateway key](https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys) |
 | API key · DeepSeek | Sends text and a screenshot on demand. Starts with `deepseek-flash`, with thinking off. | [DeepSeek API key](https://platform.deepseek.com/api_keys) |
 | API key · TrustedRouter | Sends text and a screenshot on demand. Starts with `anthropic/claude-haiku-5.5`. | [TrustedRouter key](https://trustedrouter.com/console/api-keys) |
+| API key · Puku | Sends text and a screenshot on demand. Starts with `puku-ai-2.8`, with thinking off. | [Puku API key](https://puku.sh/user-keys) |
 | Connect your own server | Sends text and screenshots to your address, and nowhere else. | An address, a model that can see pictures and use tools, and a key if your server needs one. [Ollama and MonstarX Studio](docs/local.md) work this way. |
 
 On Linux, the app doesn’t include speech recognition yet. [Add Whisper](docs/local.md#add-voice-with-whisper), use a live conversation, or let ChatGPT hear you if its model understands speech.

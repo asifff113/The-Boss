@@ -35,6 +35,7 @@ const heights = {
   chatgpt: 0.24,
   claude: 0.24,
   antigravity: 0.24,
+  puku: 0.24,
   local: 0.24,
   key: 0.24,
   server: 0.24,
@@ -57,6 +58,7 @@ const place = {
   chatgpt: "ai",
   claude: "ai",
   antigravity: "ai",
+  puku: "ai",
   local: "ai",
   key: "ai",
   server: "ai",
@@ -638,6 +640,7 @@ const screens = {
   },
   claude: () => plan("claude"),
   antigravity: () => plan("antigravity"),
+  puku: () => plan("puku"),
   async local() {
     const memory = line("", tr("Enough memory"), " ");
     const storage = line("", tr("Enough storage"), " ");
@@ -897,7 +900,27 @@ const screens = {
             ),
           ),
         );
+      const puku = services.find((s) => s.name === "Puku");
       below.replaceChildren(
+        // Puku doesn't say what its keys look like.
+        ...(known.unknown
+          ? [
+              h(
+                ".from",
+                null,
+                tr("Is it from Puku?"),
+                h(
+                  ".chips",
+                  null,
+                  h(
+                    "button",
+                    { onclick: () => pick(puku) },
+                    tr("Yes, use Puku"),
+                  ),
+                ),
+              ),
+            ]
+          : []),
         h(
           ".from",
           null,

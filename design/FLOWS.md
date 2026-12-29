@@ -61,12 +61,12 @@ Six ways in. All of them end with a model already chosen. People can press back 
 | Presses **Use ChatGPT** | Connects the chosen model and continues setup or returns to Settings | `chatgpt-done` |
 | Closes the browser tab or presses Cancel | Says nothing changed. **Try again** or **Choose another way** | `off-signin` |
 
-**Claude or Gemini**
+**Claude, Gemini or Puku**
 
 | Person | TB | Screen |
 | --- | --- | --- |
-| Chooses it | Names who gets the pictures, then asks Claude Code or Antigravity whether it’s signed in and which models the plan has | `claude` |
-| Presses **Use Claude Code** or **Use Antigravity** | Checks the sign-in once more, connects and continues setup or returns to Settings | `claude` |
+| Chooses it | Names who gets the pictures, then asks Claude Code, Antigravity or the Puku CLI whether it’s signed in and which models the plan has | `claude` |
+| Presses **Use Claude Code**, **Use Antigravity** or **Use Puku CLI** | Checks the sign-in once more, connects and continues setup or returns to Settings | `claude` |
 | Doesn’t have the program, or isn’t signed in | Says which, names the command and links to the guide. **Try again** | `antigravity-missing` |
 
 **On this computer**

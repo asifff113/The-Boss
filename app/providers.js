@@ -27,6 +27,7 @@ const names = {
   custom: "OpenAI-compatible API",
   openrouter: "OpenRouter",
   trustedrouter: "TrustedRouter",
+  pukukey: "Puku",
   routerlive: "OpenRouter",
   gemini: "Google",
 };
@@ -40,6 +41,7 @@ const slots = {
   custom: "customSecret",
   openrouter: "routerSecret",
   trustedrouter: "trustedRouterSecret",
+  pukukey: "pukuSecret",
   routerlive: "routerSecret",
   gemini: "geminiSecret",
 };
@@ -52,6 +54,7 @@ const variables = {
   custom: "TB_CUSTOM_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
   trustedrouter: "TRUSTEDROUTER_API_KEY",
+  pukukey: "PUKU_API_KEY",
   routerlive: "OPENROUTER_API_KEY",
   gemini: "GEMINI_API_KEY",
 };
@@ -86,6 +89,7 @@ const defaults = {
   custom: "",
   openrouter: "openai/gpt-6.1-terra",
   trustedrouter: "anthropic/claude-haiku-5.5",
+  pukukey: "puku-ai-2.8",
   gemini: liveModels.gemini[0],
   routerlive: liveModels.routerlive[0],
   here: "qwen3-vl-2b",
@@ -95,6 +99,7 @@ const defaults = {
   chatgpt: "",
   claude: "sonnet",
   antigravity: "gemini-4-neon-low",
+  puku: "puku-ai-2.8",
 };
 
 // Keep existing fallback priority so adding another key does not reroute requests.
@@ -106,6 +111,7 @@ function availableKey(config, env = process.env) {
     "vercel",
     "deepseek",
     "trustedrouter",
+    "pukukey",
   ].find((id) => env[variables[id]] || config[slots[id]]);
 }
 // The effort somebody chose for the current model of this connection, if any.

@@ -138,6 +138,31 @@ const services = [
       },
     ],
   },
+  {
+    name: "Puku",
+    key: /^(?:pk|puku)[_-]/,
+    keyPage: "pukukey",
+    models: [
+      {
+        connection: "pukukey",
+        id: "puku-ai-2.8",
+        name: "Puku AI 2.8",
+        detail: "Puku’s own model. Billed separately from your plan.",
+      },
+      {
+        connection: "pukukey",
+        id: "opus-4.8",
+        name: "Claude Opus 4.8",
+        detail: "Better at long tasks. Costs more.",
+      },
+      {
+        connection: "pukukey",
+        id: "puku-ai-2.7",
+        name: "Puku AI 2.7",
+        detail: "The earlier version.",
+      },
+    ],
+  },
 ];
 // Services whose whole catalogue can be browsed one level down.
 const browsable = [
@@ -215,6 +240,29 @@ const plans = {
       },
     ],
   },
+  puku: {
+    name: "Puku CLI",
+    ai: "Puku",
+    company: "Puku",
+    signIn: "puku-cli auth login",
+    models: [
+      {
+        id: "puku-ai-2.8",
+        name: "Puku AI 2.8",
+        detail: "Puku’s own model. Sees your screen.",
+      },
+      {
+        id: "puku-ai-2.7",
+        name: "Puku AI 2.7",
+        detail: "The earlier version.",
+      },
+      {
+        id: "claude-opus-4-8",
+        name: "Claude Opus 4.8",
+        detail: "Better at long tasks. Needs a Pro plan or higher.",
+      },
+    ],
+  },
 };
 
 // Happens on this computer. A key that two services share needs an answer.
@@ -232,6 +280,7 @@ const own = {
   chatgpt: "ChatGPT",
   claude: plans.claude.name,
   antigravity: plans.antigravity.name,
+  puku: plans.puku.name,
   custom: "Your server",
   ollama: "Ollama",
   studio: "MonstarX Studio",
@@ -267,6 +316,7 @@ const inOrder = (list) =>
 // services' own documentation. An unknown model gets the three that all have.
 function knownEfforts(connection, id) {
   if (connection === "claude") return upTo("max");
+  if (connection === "puku") return ["low", "medium", "high", "max"];
   if (connection === "deepseek") return ["none", "low", "high", "max"];
   if (connection === "openai") {
     const [, version, kind] =
@@ -285,7 +335,7 @@ function knownEfforts(connection, id) {
 // What TB asks for until somebody chooses. Quick answers matter more than long
 // thinking for one click at a time. Null leaves it to the service.
 function usualEffort(connection, id) {
-  if (["openai", "google", "chatgpt", "claude"].includes(connection))
+  if (["openai", "google", "chatgpt", "claude", "puku"].includes(connection))
     return "low";
   if (connection === "deepseek") return "none";
   if (

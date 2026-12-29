@@ -35,12 +35,17 @@ function program() {
 
 // Resolves once the program has ended, so its folder can be deleted. A line
 // that shouldn't be there ends the program right away.
-function run(args, { cwd, input = "", signal, line, start = spawn }) {
+function run(
+  args,
+  { cwd, input = "", signal, line, start = spawn, maker = own },
+) {
+  const { service } = maker;
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
-    const child = start(program(), args, {
+    const { file, first } = maker.launch();
+    const child = start(file, [...first, ...args], {
       cwd,
-      env: cli.environment(),
+      env: { ...cli.environment(), ...maker.env },
       windowsHide: true,
       stdio: ["pipe", "pipe", "ignore"],
     });
@@ -169,13 +174,30 @@ function reader(structured) {
   };
 }
 
+// What another maker's program does differently, when it works like this one.
+const own = {
+  service,
+  folder: "tb-claude-",
+  launch: () => ({ file: program(), first: [] }),
+  flags,
+  reader,
+};
+
 // One run that has started and waits for its only message.
 class Run {
-  constructor({ model, effort = "low", rules, format, start = spawn }) {
+  constructor({
+    model,
+    effort = "low",
+    rules,
+    format,
+    start = spawn,
+    maker = own,
+  }) {
+    this.service = maker.service;
     this.key = JSON.stringify([model, effort, rules, format]);
-    const file = program();
-    this.folder = mkdtempSync(join(tmpdir(), "tb-claude-"));
-    this.events = reader(!!format);
+    const { file, first } = maker.launch();
+    this.folder = mkdtempSync(join(tmpdir(), maker.folder));
+    this.events = maker.reader(!!format);
     this.finished = Promise.withResolvers();
     this.finished.promise.catch(() => {});
     let output = "",
@@ -186,9 +208,10 @@ class Run {
     try {
       const rulesFile = join(this.folder, "rules.txt");
       writeFileSync(rulesFile, rules, { mode: 0o600 });
-      this.child = start(file, flags({ model, effort, rulesFile, format }), {
+      const args = maker.flags({ model, effort, rulesFile, format });
+      this.child = start(file, [...first, ...args], {
         cwd: this.folder,
-        env: cli.environment(),
+        env: { ...cli.environment(), ...maker.env },
         windowsHide: true,
         stdio: ["pipe", "pipe", "ignore"],
       });
@@ -208,7 +231,7 @@ class Run {
     this.child.stdout.on("data", (text) => {
       if (this.problem) return;
       size += text.length;
-      if (size > mostOutput) return this.end(cli.failed(service));
+      if (size > mostOutput) return this.end(cli.failed(this.service));
       const parts = (output + text).split("\n");
       output = parts.pop();
       try {
@@ -218,7 +241,7 @@ class Run {
       }
     });
     this.child.stdin.on("error", () => {});
-    this.child.once("error", () => this.close(cli.failed(service)));
+    this.child.once("error", () => this.close(cli.failed(this.service)));
     this.child.once("close", (code) => {
       if (this.problem) return this.close(this.problem);
       try {
@@ -230,7 +253,7 @@ class Run {
       }
     });
   }
-  end(error = cli.noAnswer(service)) {
+  end(error = cli.noAnswer(this.service)) {
     this.problem ??= error;
     this.child.kill();
   }
@@ -269,12 +292,13 @@ class Run {
   }
 }
 
-const shape = ({ model, effort, messages, tool, start }) => ({
+const shape = ({ model, effort, messages, tool, start, maker }) => ({
   model,
   effort: effort || "low",
   rules: cli.rules(messages, tool),
   format: tool && cli.schema(tool),
   start,
+  maker,
 });
 // `standby` is a run that started early. It counts only if it got the very same
 // model, rules and format.
@@ -288,7 +312,10 @@ async function reply(request) {
     standby.key === JSON.stringify([model, effort, rules, format]);
   if (!fits) standby?.end();
   const run = fits ? standby : new Run(options);
-  const content = cli.turns(messages).map(({ text, image }) =>
+  const said = options.maker?.spoken
+    ? [{ text: options.maker.spoken(rules) }]
+    : [];
+  const content = [...said, ...cli.turns(messages)].map(({ text, image }) =>
     image
       ? {
           type: "image",
@@ -308,6 +335,7 @@ const models = async () => plans.claude.models.map(({ id }) => ({ id }));
 
 class ClaudeCode extends cli.OfficialClient {
   static label = service;
+  static maker = own;
 
   check(signal) {
     return check(signal, this.start);
@@ -330,6 +358,7 @@ class ClaudeCode extends cli.OfficialClient {
           messages,
           tool: desktopTool(this),
           start: this.start,
+          maker: this.constructor.maker,
         }),
       );
     } catch {
@@ -343,6 +372,7 @@ class ClaudeCode extends cli.OfficialClient {
       ...request,
       effort: this.effort,
       start: this.start,
+      maker: this.constructor.maker,
       standby,
     });
     // Most requests need another look, and the next one starts sooner too.

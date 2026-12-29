@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.20**.
+This guide describes **TB 0.9.21**.
 
 **On this page**
 
@@ -271,8 +271,9 @@ TB doesn’t have an AI of its own. You choose one, and you can change it whenev
 | **AI-12** | A slow or busy internet connection can still download the private model and reach the online services. TB gives each address of a server up to a second to answer before it tries the next one. |
 | **AI-13** | If the private AI needs more than 30 seconds for a picture of your screen, it gets smaller ones until you restart TB. That takes less than half the time, but small print is harder for it to read. |
 | **AI-14** | Downloads and online services use the proxy that’s set on your computer, as your browser does. That includes programs such as V2Ray in “system proxy” mode. TB notices when you turn them on or off. A server on this computer is always reached directly, and so is one on your network without a secure connection. |
-| **AI-15** | Claude and Gemini plans work through the maker’s own program, Claude Code or the Antigravity CLI, which you install and sign in to yourself. On Windows, a button in setup opens a terminal with the maker’s install or sign-in command. You answer everything there, and TB only checks afterwards if it worked. TB never signs you in there or reads that sign-in. The program can only answer or propose steps, which TB checks like any other AI’s. If it tries to use a tool of its own, TB ends it and nothing from that reply runs. |
+| **AI-15** | Claude, Gemini and Puku plans work through the maker’s own program, Claude Code, the Antigravity CLI or the Puku CLI, which you install and sign in to yourself. On Windows, a button in setup opens a terminal with the maker’s install or sign-in command. You answer everything there, and TB only checks afterwards if it worked. TB never signs you in there or reads that sign-in. The program can only answer or propose steps, which TB checks like any other AI’s. If it tries to use a tool of its own, TB ends it and nothing from that reply runs. |
 | **AI-16** | **Your AI** shows the models your account or key has. A short list is shown whole, and a long one is behind **More models**. If the model can think for a shorter or longer time, you also choose its **Effort**, with only the levels that model has. Until you choose, TB asks for a quick answer where it knows that this works, and otherwise leaves it to the service. An effort stays with its model: another model keeps it only if it has the same level. Live conversations and models on this computer have no such choice. Looking at your own server’s models here reads only its list and sends it no picture. |
+| **AI-17** | A Puku key goes under **Use an API key**, not under your own server, because Puku takes requests in another form. If TB doesn’t recognize a key, it asks whether it’s from Puku. Someone who enters a Puku address as their own server is told where to go, and nothing is sent. |
 
 ### Screens
 
@@ -1244,7 +1245,7 @@ flowchart LR
 | Voice | [audio.js](app/audio.js), [speech.js](app/speech.js), [whisper.js](app/whisper.js), [local-services.js](app/local-services.js) |
 | Choosing an AI | [ai.js](app/ai.js), [providers.js](app/providers.js), [connections.js](app/connections.js), [connector.js](app/connector.js), [on-device.js](app/on-device.js), [download.js](app/download.js), [certificates.js](app/certificates.js), [proxy.js](app/proxy.js), [gateway-url.js](app/gateway-url.js) |
 | ChatGPT | [codex.js](app/codex.js) |
-| API keys and your own server | [chat-completions.js](app/chat-completions.js) and [chat-stream.js](app/chat-stream.js) are shared. Then [openai.js](app/openai.js), also for Google without live, [openrouter.js](app/openrouter.js), [vercel.js](app/vercel.js), also for your own server, [deepseek.js](app/deepseek.js), [trustedrouter.js](app/trustedrouter.js) |
+| API keys and your own server | [chat-completions.js](app/chat-completions.js) and [chat-stream.js](app/chat-stream.js) are shared. Then [openai.js](app/openai.js), also for Google without live, [openrouter.js](app/openrouter.js), [vercel.js](app/vercel.js), also for your own server, [deepseek.js](app/deepseek.js), [trustedrouter.js](app/trustedrouter.js), [puku.js](app/puku.js), also for a Puku plan |
 | Live conversations | [gemini.js](app/gemini.js), [gemini-wire.js](app/gemini-wire.js), [realtime.js](app/realtime.js), [minicpm.js](app/minicpm.js) |
 | Private AI, Ollama and Studio | [local-vision.js](app/local-vision.js) |
 | Windows | [bar.js](app/bar.js), [settings.js](app/settings.js), [setup-window.js](app/setup-window.js), [setup.js](app/setup.js), [coach.js](app/coach.js), [helper.js](app/helper.js), [menu.js](app/menu.js), [overlay.js](app/overlay.js), [label.js](app/label.js) |

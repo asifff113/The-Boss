@@ -32,7 +32,7 @@ const failed = (service) =>
 
 // Only whole paths. A relative entry in PATH could name a file in any folder.
 function find(name, folders, env = process.env) {
-  const file = windows ? name + ".exe" : name;
+  const file = windows && !name.includes(".") ? name + ".exe" : name;
   const search = (env.PATH ?? env.Path ?? "").split(delimiter);
   for (const folder of [...folders, ...search]) {
     if (!folder || !isAbsolute(folder)) continue;
@@ -51,7 +51,7 @@ const homeFolders = (...paths) => paths.map((path) => join(homedir(), path));
 // Pass on what a program needs to start and find its own sign-in. Everything
 // else stays here, above all keys, which would bill another account.
 const needed =
-  /^(?:PATH|PATHEXT|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|USER|USERNAME|USERDOMAIN|LOGNAME|SHELL|LANG|LC_\w+|TZ|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|CLAUDE_CONFIG_DIR)$/i;
+  /^(?:PATH|PATHEXT|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|USER|USERNAME|USERDOMAIN|LOGNAME|SHELL|LANG|LC_\w+|TZ|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|CLAUDE_CONFIG_DIR|PUKU_CONFIG_DIR)$/i;
 function environment(env = process.env) {
   return {
     ...Object.fromEntries(

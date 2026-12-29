@@ -22,6 +22,9 @@ const checks = {
   vercel: () => ["https://ai-gateway.vercel.sh/v1/credits"],
   deepseek: () => ["https://api.deepseek.com/models"],
 };
+// Anyone can read Puku's list of models. Counting the words of a request needs
+// the key, runs no model and carries nothing of the person's.
+const countWords = "https://api.sdk.puku.sh/v1/messages/count_tokens";
 checks.api = checks.openai;
 checks.google = checks.gemini;
 checks.routerlive = checks.openrouter;
@@ -73,17 +76,19 @@ async function googleRejection(body, signal) {
 async function checkKey(id, model, key, request = fetch) {
   const service = serviceName(id);
   const values = { service };
+  const counts = id === "pukukey";
   // TrustedRouter lists its models to anyone, so only a real request can tell.
-  const [url, header] = checks[id]?.(encodeURIComponent(model)) || [
-    "https://api.trustedrouter.com/v1/chat/completions",
-  ];
+  const [url, header] = checks[id]?.(encodeURIComponent(model)) ||
+    (counts && [countWords, "x-api-key"]) || [
+      "https://api.trustedrouter.com/v1/chat/completions",
+    ];
   const init = checks[id]
     ? {}
     : {
         method: "POST",
         body: JSON.stringify({
           model,
-          max_tokens: 1,
+          ...(!counts && { max_tokens: 1 }),
           messages: [{ role: "user", content: "Hi" }],
         }),
       };
@@ -110,6 +115,8 @@ async function checkKey(id, model, key, request = fetch) {
     status === 400 &&
     (await googleRejection(response.body, signal));
   response.body?.cancel().catch(() => {});
+  // Puku looks at the key first, so any other complaint comes after a good one.
+  if (counts && [400, 404, 405, 422].includes(status)) return;
   if (location) throw new Refused(location);
   if (status === 401 || status === 403 || (header && status === 400))
     throw new Refused(
@@ -247,6 +254,10 @@ async function inspectServer(
 ) {
   const root = normalizeBaseUrl(address);
   const { hostname } = new URL(root);
+  if (/(?:^|\.)puku\.sh$/.test(hostname))
+    throw new Refused(
+      "Puku isn’t added here. Go back, choose Use Puku for your plan, or Use an API key for a Puku key.",
+    );
   const open = root.startsWith("http:") && !isLoopback(hostname);
   if (name) {
     if (typeof name !== "string" || !modelId.test(name.trim()))

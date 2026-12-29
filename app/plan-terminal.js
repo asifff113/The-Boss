@@ -10,7 +10,13 @@ const packages = {
   claude: "Anthropic.ClaudeCode",
   antigravity: "Google.AntigravityCLI",
 };
-const signIns = { claude: "auth login", antigravity: "login" };
+// The Puku CLI isn't there. Its maker offers it through npm.
+const installs = { puku: "npm install --global @puku/puku-cli" };
+const signIns = {
+  claude: "auth login",
+  antigravity: "login",
+  puku: "auth login",
+};
 
 // Windows Package Manager puts a link in one folder. Without the right to make
 // links, the program stays in a folder of its own. A new PATH reaches TB only
@@ -29,14 +35,16 @@ function wingetFolders(id, env = process.env) {
 }
 // The program runs from its own folder, so no path has to be quoted.
 function terminalCommand(id, program) {
-  if (!Object.hasOwn(packages, id)) throw Error("Unknown connection.");
+  if (!Object.hasOwn(signIns, id)) throw Error("Unknown connection.");
   if (!program)
     return {
       cwd: homedir(),
-      command: `winget install --id ${packages[id]} --exact --source winget`,
+      command:
+        installs[id] ??
+        `winget install --id ${packages[id]} --exact --source winget`,
     };
   const name = basename(program);
-  if (!/^[a-z]+\.exe$/i.test(name)) throw Error("Unknown connection.");
+  if (!/^[a-z-]+\.(?:exe|cmd)$/i.test(name)) throw Error("Unknown connection.");
   return { cwd: dirname(program), command: `.\\${name} ${signIns[id]}` };
 }
 function openTerminal(id, program, start = spawn) {
