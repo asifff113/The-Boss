@@ -117,6 +117,7 @@ const {
   readKey,
   saveConfig,
   forgetKey,
+  earlier,
   codexModels,
   chosenEffort,
   liveModels,
@@ -1154,6 +1155,7 @@ function settings() {
     models: modelSettings(config, providerEnv),
     effort: chosenEffort(config, connection),
     credentials: credentials(config, providerEnv),
+    earlier: earlier(config, providerEnv, connection),
     customBaseUrl: config.customBaseUrl || "",
     // Who turns speech into text: this computer or the AI itself.
     hears: hearsDirectly() ? "ai" : "here",
@@ -1452,8 +1454,9 @@ handle("connect", async (choice) => {
   const checkLocal =
     connection === "custom" &&
     address === undefined &&
-    localServer(next.customBaseUrl) &&
-    model !== config.models?.custom;
+    // Going back to a server also tests it before the current AI is replaced.
+    (!same ||
+      (localServer(next.customBaseUrl) && model !== config.models?.custom));
   const program = planProgram(connection);
   // Another effort for the model that's already in use needs no new check.
   const onlyEffort =
@@ -1523,9 +1526,26 @@ handle("connect", async (choice) => {
     });
   return settings();
 });
-handle("forgetKey", () => {
-  const slot = slots[provider()];
+handle("forgetKey", (id = provider()) => {
+  const slot = Object.hasOwn(slots, id) && slots[id];
   if (!slot) return settings();
+  if (slot !== slots[provider()]) {
+    if (
+      Object.hasOwn(services, config.voiceModel ?? "") &&
+      sharedKey(config.voiceModel, id)
+    )
+      throw Error("Your voice uses this key too. Change the voice first.");
+    // Only what's saved goes. The AI in use carries on.
+    const next = forgetKey(config, slot);
+    if (id === "custom") {
+      const { custom: _, ...models } = next.models ?? {};
+      delete next.customBaseUrl;
+      next.models = models;
+    }
+    write(next);
+    refreshSettings();
+    return settings();
+  }
   connectionRequest++;
   const next = forgetKey(config, slot);
   if (next.autoListen) delete next.autoListen;

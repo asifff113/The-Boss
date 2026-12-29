@@ -263,8 +263,8 @@ Settings opens inside the bar, one page at a time. The × on every page closes i
 | Page | Contains | Screen |
 | --- | --- | --- |
 | Settings | Eight rows, each with its current value | `settings`, `win-settings` |
-| Your AI | The account, the model, speed on ChatGPT plans, live conversation where it exists. On a local server, **More models** lists and searches without loading any model. Switching checks only the new choice and keeps the previous model on failure | `settings-ai`, `settings-ai-google` |
-| Switch AI | Offers the four setup options. If an OpenRouter environment key is available, choosing its row checks the key before switching. The old AI stays connected until the new one works | `settings-switch` |
+| Your AI | The account, the model, speed on ChatGPT plans, live conversation where it exists. On a local server, **More models** lists and searches without loading any model. Every AI shows its models first and the **Effort** below, also if the service lists a model once for each effort. Switching checks only the new choice and keeps the previous model on failure | `settings-ai`, `settings-ai-google` |
+| Switch AI | First come the services whose key is saved and the server used before. Choosing one checks it and switches, with nothing to paste. Then the setup options. A link below removes a saved key, after a second press. The old AI stays connected until the new one works | `settings-switch` |
 | Voice | On or off, listen when opened. With ChatGPT, whether speech becomes text on this computer. With any other AI, one line says who hears you | `settings-voice`, `settings-voice-chatgpt`, `settings-voice-google` |
 | Ask before | Only when it matters, every click and keystroke, never | `settings-ask`, `settings-ask-never` |
 | Access | Check my computer runs local checks without sending input. Back returns to permissions. Closing before the test starts skips it. A failed check has help and Check again | `settings-access`, `settings-checks`, `settings-checks-off` |

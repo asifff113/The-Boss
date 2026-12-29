@@ -1001,7 +1001,7 @@ class Guard {
       background,
     };
     if (!allowed && !background && item && step.action === "click")
-      before.watch = this.watchClick(check);
+      before.watch = this.watchClick(check, step);
     // A target must still look as it did in the proposal after confirmation.
     // This also protects unlabelled controls and apps with no accessibility API.
     // The bar and the question can still be in the first picture after it closed,
@@ -1138,14 +1138,25 @@ class Guard {
       }, 35);
       let ok;
       const hands = this.hands();
+      // The helper asks right before it presses, and only says that it failed.
+      let refused;
+      const last = async () => {
+        try {
+          return await verify();
+        } catch (error) {
+          refused = error;
+          throw error;
+        }
+      };
       try {
-        ok = await this.access.run("press", { ...item.target, check: verify });
+        ok = await this.access.run("press", { ...item.target, check: last });
       } finally {
         finished = true;
         clearInterval(poll);
       }
       if (paused) throw paused;
       signal.throwIfAborted();
+      if (refused) throw refused;
       // Only a foreground button can fall back to the real pointer, and
       // only if the helper confirms it didn't send anything.
       if (goal && (ok === "unsent" || ok === "pointer")) stale();
@@ -1155,7 +1166,7 @@ class Guard {
       // Require the same control again at the final pointer check. A slow
       // helper and a matching picture alone cannot substitute for that answer.
       if (ok === "pointer") {
-        const watch = before.watch ?? this.watchClick(check);
+        const watch = before.watch ?? this.watchClick(check, step);
         if (!watch) stale();
         return { ...before, verify: watch };
       }
@@ -1179,7 +1190,7 @@ class Guard {
   }
   // Only Windows can identify the foreground window synchronously and count
   // both kinds of input. Movement of the person's own pointer is harmless.
-  watchClick(check) {
+  watchClick(check, step) {
     const window = this.inFront();
     if (!window) return;
     const { signal, observation } = this;
@@ -1189,13 +1200,15 @@ class Guard {
       signal.throwIfAborted();
       await check();
       signal.throwIfAborted();
+      if (this.observation !== observation) stale();
+      // Nothing was clicked. lookAgain makes sure that they are still in this
+      // window, and a click of theirs there only calls for a new picture.
       if (
-        this.observation !== observation ||
         this.inFront() !== window ||
         this.clicks() !== clicks ||
         this.strokes() !== strokes
       )
-        stale();
+        redrawn(step);
     };
   }
   // An icon can briefly redraw while a typed or spoken request is pending.
@@ -1323,12 +1336,15 @@ class Guard {
     // The first answer can take a while on X11. That's no time for the screen.
     if (!(await stayed())) return null;
     signal.throwIfAborted();
-    const until = performance.now() + 1200;
+    // A browser tab that slept can take a few seconds to draw its page. A text
+    // compares a whole window, and one with a video in it never gets calm.
+    const [patience, most] = keys(step) ? [1200, 10] : [4000, 40];
+    const until = performance.now() + patience;
     // Nothing moved if only the click is missing, and a game never gets calm.
     let calm = lively || (this.unplaced && keys(step));
     let frame = !calm && (await this.read());
     for (let i = 0; !calm; i++) {
-      if (i > 10 || performance.now() >= until) return null;
+      if (i > most || performance.now() >= until) return null;
       await this.delay(100);
       signal.throwIfAborted();
       const last = frame;
@@ -1386,6 +1402,10 @@ class Guard {
     if (!seen)
       return this.front()?.id === app && this.idle(hands, this.hands());
     const now = await this.focused();
+    // It can also be too busy later. For a click, it's enough that the same app
+    // is in front and nobody did anything.
+    if (!now && !keys(step) && hands?.clicks != null)
+      return this.front()?.id === app && this.idle(hands, this.hands());
     if (!now) return this.untouched(hands?.at ?? -Infinity);
     if (!sameWindow(seen, now)) return false;
     if (!keys(step)) return true;
@@ -1454,13 +1474,13 @@ class Guard {
         before.verify ||
         typeof target.control.state === "boolean"
       )
-        stale();
+        redrawn(step);
       // The helper on Windows was too slow to say, which happens on a slow
       // computer. Then the picture decides, as it does for a control without a
       // name, and the button's window must still be the one with the keyboard.
       const at = await this.focused();
       signal.throwIfAborted();
-      if (at?.window !== target.window) stale();
+      if (at?.window !== target.window) redrawn(step);
       // Apps draw their menus anew all the time, and then the same entry is another
       // control. Nothing was clicked, so the AI may decide again. lookAgain makes
       // sure that they are still in this window.
@@ -1490,7 +1510,8 @@ class Guard {
     if (before.focus) {
       const current = await this.focused();
       signal.throwIfAborted();
-      if (!current || !sameWindow(current, before.focus)) stale();
+      // A page that is loading can be too busy to say. lookAgain asks again.
+      if (!current || !sameWindow(current, before.focus)) redrawn(step);
       if (
         (current.frame || before.focus.frame) &&
         !still(current.frame, before.focus.frame)

@@ -437,7 +437,7 @@
 
 ### Switch AI
 
-`settings-switch` · The same six ways as setup.
+`settings-switch` · What you used before, then the same six ways as setup.
 
 <img src="screens/settings-switch.jpg" width="500" alt="Switch AI" />
 

@@ -807,6 +807,47 @@ test("a button that changed before the press lets the AI look again", async () =
   // Never with a second click of its own.
   assert.deepEqual(desk.events, ["matches", "press"]);
 });
+test("a click of the person or a slow helper lets the AI look again, never TB itself", async () => {
+  const link = () => view({ ...button, role: "link" });
+  const focus = { window: "private-window" };
+  const start = async (options) => {
+    const desk = await painted({ snapshot: link, ...options });
+    desk.guard.access.focus = async () => focus;
+    desk.guard.observation.focus = focus;
+    return desk;
+  };
+  // They clicked in the same window right before the pointer would have.
+  const clicked = await start();
+  const before = await clicked.guard.before(click, noop);
+  clicked.guard.clicks = () => 1;
+  const error = await clicked.guard.recheck(before, click).catch((e) => e);
+  assert.match(error.message, /target changed/);
+  assert.equal(error.redrawn.step, click);
+  assert.match(await clicked.guard.lookAgain(error), /was not sent/);
+  // The helper didn't answer in time.
+  let answer = true;
+  const slow = await start({ matches: () => answer });
+  const ready = await slow.guard.before(click, noop);
+  answer = "late";
+  const late = await slow.guard.recheck(ready, click).catch((e) => e);
+  assert.equal(late.redrawn.step, click);
+  // The app itself was about to press the button.
+  let sent = 0;
+  const native = await painted({
+    async press({ check }) {
+      native.guard.clicks = () => 1;
+      // The helper only reports that it failed.
+      if (await check().catch(() => true)) return null;
+      sent++;
+      return true;
+    },
+  });
+  await assert.rejects(native.guard.before(click, noop), (failed) => {
+    assert.equal(failed.redrawn?.step, click);
+    return /target changed/.test(failed.message);
+  });
+  assert.equal(sent, 0);
+});
 test("a repaint does not retry an uncertain activation", async () => {
   const desk = await painted({ press: () => null });
   await assert.rejects(desk.guard.before(click, noop), /No second click/);

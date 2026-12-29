@@ -838,11 +838,20 @@ const screens = {
       },
       { disabled: true },
     );
-    function pick(found) {
+    // It was pasted before, or it's set on this computer.
+    const kept = (s) =>
+      s.models.some(({ connection }) => {
+        const key = prefs.credentials?.[connection];
+        return key?.saved || key?.env;
+      });
+    function pick(found, saved = false) {
       service = found;
       tag.replaceChildren(h("i.st.ok"), service.name);
       privacy();
-      choice = service.models[0];
+      choice =
+        (saved &&
+          service.models.find((m) => prefs.models[m.connection] === m.id)) ||
+        service.models[0];
       below.replaceChildren(
         choices(
           tr("Model"),
@@ -859,6 +868,15 @@ const screens = {
             );
           },
         ),
+        ...(saved
+          ? [
+              link(tr("Use another service"), () => {
+                wanted = null;
+                read();
+                field.focus();
+              }),
+            ]
+          : []),
       );
       next.disabled = false;
     }
@@ -891,6 +909,11 @@ const screens = {
       next.disabled = true;
       next.textContent = tr("Continue");
       privacy();
+      const saved = !value && !!wanted && kept(wanted);
+      field.placeholder = saved
+        ? tr("Your key is saved. Paste another to replace it")
+        : tr("Paste a key");
+      if (saved) return pick(wanted, true);
       const known = recognize(value);
       if (known.service)
         return pick(services.find((s) => s.name === known.service));

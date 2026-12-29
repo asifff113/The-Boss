@@ -253,6 +253,18 @@ module.exports = async function checkSetup({
       ),
     "the practice to notice a finished request",
   );
+  // The key from before is still there, so nobody has to paste it again.
+  await run('go("key")');
+  await run(
+    '[...view.querySelectorAll(".chips button")].find((b) => b.textContent === "OpenRouter").click()',
+  );
+  await sees(
+    '!$("next").disabled && view.querySelector(".field").placeholder.startsWith("Your key is saved")',
+  );
+  await run(
+    '[...view.querySelectorAll(".link")].find((b) => b.textContent === "Use another service").click()',
+  );
+  await sees('$("next").disabled && view.querySelector(".chips")');
   await run('go("ready")');
   await title("TB is ready");
   await until(() => !find("coach"), "the practice panel to close");

@@ -1415,6 +1415,47 @@ test("a change is looked at again only twice, and only once it's calm", async ()
   assert.equal(await skip(video, type), null);
   assert(video.waits <= 15, "It waits only briefly");
 });
+test("a page that is still loading gets a few seconds before TB gives up", async () => {
+  // A browser tab that slept shows something, and then draws the rest of its page.
+  const load = async (step, place, parts) => {
+    const desk = desktop();
+    await desk.look();
+    desk.draw(place, 60);
+    const error = await desk.guard.before(step, fine).catch((e) => e);
+    assert.match(error.message, changed);
+    desk.waits = 0;
+    desk.onWait = (n) => n < parts && desk.draw(place, n % 2 ? 200 : 40);
+    return { desk, said: await desk.guard.lookAgain(error) };
+  };
+  const { desk, said } = await load(click, "button", 25);
+  assert.match(said, /was not sent.*decide again/);
+  await desk.look();
+  await desk.guard.before(click, fine);
+  // Something that never rests still ends it, and a text waits only briefly.
+  const never = await load(click, "button", Infinity);
+  assert.equal(never.said, null);
+  assert(never.desk.waits <= 45);
+  const text = await load(type, "words", 25);
+  assert.equal(text.said, null);
+  assert(text.desk.waits <= 15);
+});
+test("a page too busy to name its window lets the AI look again", async () => {
+  for (const [during, looks] of [
+    // It answers again a moment later, or not at all while nobody did anything.
+    [(desk) => (desk.focus = null), true],
+    [(desk) => ((desk.focus = null), desk.clicks++), false],
+    [(desk) => ((desk.focus = null), (desk.app = "other")), false],
+    [(desk) => (desk.focus = { ...desk.focus, window: "chat" }), false],
+  ]) {
+    const desk = desktop();
+    await desk.look();
+    const before = await desk.guard.before(click, fine);
+    during(desk);
+    const error = await desk.guard.recheck(before, click).catch((e) => e);
+    assert.match(error.message, changed);
+    assert.equal(!!(await desk.guard.lookAgain(error)), looks);
+  }
+});
 test("text that never gets through isn't tried forever, even if the click works", async () => {
   // The AI clicks the box again each time. That works, but the text doesn't.
   let desk = desktop();

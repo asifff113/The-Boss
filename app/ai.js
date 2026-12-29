@@ -352,7 +352,7 @@ function usualEffort(connection, id) {
 // is the end of its name.
 function effortOf(id) {
   const [, maker, model, effort] =
-    /^(gemini|claude)-(.+)-(low|medium|high|xhigh)$/.exec(id ?? "") ?? [];
+    /^(gemini|claude|gpt)-(.+)-(low|medium|high|xhigh)$/.exec(id ?? "") ?? [];
   if (!effort) return null;
   const parts = model.split("-");
   const words = parts.filter((part) => !/^\d+$/.test(part));
@@ -364,10 +364,13 @@ function effortOf(id) {
   return {
     base: maker + "-" + model,
     effort,
-    name: [maker, ...words, number]
-      .filter(Boolean)
-      .map((word) => word[0].toUpperCase() + word.slice(1))
-      .join(" "),
+    name:
+      maker === "gpt"
+        ? spelledOut("gpt-" + model)
+        : [maker, ...words, number]
+            .filter(Boolean)
+            .map((word) => word[0].toUpperCase() + word.slice(1))
+            .join(" "),
   };
 }
 // One entry for each model with the efforts it has, from low to high. The

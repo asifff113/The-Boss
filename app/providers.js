@@ -1,6 +1,6 @@
 const { localModel, studioId } = require("./local-services");
 const { normalizeBaseUrl } = require("./gateway-url");
-const { efforts, inOrder } = require("./ai");
+const { efforts, inOrder, isLive, services } = require("./ai");
 // “clicks” is from earlier versions. Settings no longer offers it.
 const reviewModes = ["matters", "all", "never"];
 // Earlier versions also had “clicks”, or saved no answer at all. Both ask only
@@ -172,6 +172,40 @@ function credentials(config, env = process.env) {
   );
   result.custom.envBaseUrl = customEnvRoot(env);
   return result;
+}
+// The AIs somebody can go back to without entering anything again, apart from
+// the one in use. It names keys and never reads them.
+function earlier(config, env, current) {
+  const models = modelSettings(config, env);
+  const found = [];
+  for (const { models: offered } of services) {
+    const ways = [...new Set(offered.map((m) => m.connection))];
+    const variable = activeVariable(ways[0], config, env);
+    if (ways.includes(current) || !(variable || config[slots[ways[0]]]))
+      continue;
+    // A live conversation sends the voice away, so it only comes back if
+    // that's the only way this key was used.
+    const used = ways.filter((id) => config.models?.[id]);
+    const connection =
+      used.length === 1 ? used[0] : (ways.find((id) => !isLive(id)) ?? ways[0]);
+    const known = liveModels[connection];
+    found.push({
+      connection,
+      model:
+        known && !known.includes(models[connection])
+          ? defaults[connection]
+          : models[connection],
+      variable,
+    });
+  }
+  if (current !== "custom" && config.customBaseUrl && config.models?.custom)
+    found.push({
+      connection: "custom",
+      model: config.models.custom,
+      variable: activeVariable("custom", config, env),
+      address: config.customBaseUrl,
+    });
+  return found;
 }
 function readKey(id, config, storage, env = process.env) {
   if (!Object.hasOwn(slots, id)) return null;
@@ -411,6 +445,7 @@ module.exports = {
   availableKey,
   modelSettings,
   credentials,
+  earlier,
   readKey,
   saveConfig,
   forgetKey,

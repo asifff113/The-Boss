@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { PassThrough } = require("node:stream");
+const { runInNewContext } = require("node:vm");
 const { setTimeout: wait } = require("node:timers/promises");
 const { Antigravity, check, models, parse } = require("../app/antigravity");
 
@@ -332,4 +333,111 @@ test("each model is one choice with every effort it has", () => {
   assert.equal(families[2].base, "gemini-helium");
   assert.equal(modelName("gemini-helium-medium"), "Gemini Helium");
   assert.equal(modelName("google/gemini-new-low"), "google/gemini-new-low");
+  assert.equal(modelName("gpt-oss-120b-medium"), "GPT-Oss 120b");
+  assert.equal(modelName("gpt-6.1-terra"), "GPT-6.1 Terra");
+});
+
+// The real settings pages with only enough of a window around them.
+function settings(listed) {
+  const node = (tag, props, children) => ({
+    tag,
+    value: "",
+    ...props,
+    children: children.flat(Infinity).filter(Boolean),
+    append() {},
+    querySelector() {},
+    addEventListener() {},
+    replaceChildren(...next) {
+      this.children = next;
+    },
+  });
+  const h = (tag, props, ...children) => node(tag, props, children);
+  const connected = [];
+  const panel = h("panel");
+  const context = {
+    ...require("../app/ai"),
+    h,
+    panel,
+    $: () => panel,
+    window: panel,
+    fail: assert.fail,
+    reason: (e) => e.message,
+    tr: (text) => text,
+    tip: (text) => h("tip", { text }),
+    opens: (title) => h("opens", { title }),
+    row: (title) => h("row", { title }),
+    toggles: (title) => h("toggles", { title }),
+    segments: (label, list, current, change) =>
+      h("segments", { label, list: list.map(([id]) => id), current, change }),
+    choices: (label, list, current, change) =>
+      h("choices", { label, list, current, change }),
+    prefs: {
+      provider: "antigravity",
+      model: "gemini-helium-medium",
+      models: {},
+      configured: true,
+      credentials: {},
+      customBaseUrl: "",
+    },
+    sky: {
+      invoke: (name, choice) => {
+        if (name === "models") return listed;
+        if (name === "connect") connected.push(choice);
+        return new Promise(() => {});
+      },
+    },
+  };
+  const pages = runInNewContext(
+    fs.readFileSync(require.resolve("../app/settings"), "utf8") + "\npages;",
+    context,
+  );
+  const all = (nodes, tag) =>
+    nodes
+      .filter(Boolean)
+      .flatMap((n) => [
+        ...(n.tag === tag ? [n] : []),
+        ...all(n.children ?? [], tag),
+      ]);
+  return { pages, all, connected };
+}
+const helium = ["high", "medium", "low"].map((e) => ({
+  id: "gemini-helium-" + e,
+}));
+
+test("model and effort are apart before Antigravity’s list has arrived", () => {
+  const { pages, all, connected } = settings(new Promise(() => {}));
+  const page = pages.ai();
+  const [models] = all(page, "choices");
+  assert.deepEqual(
+    Array.from(models.list, (m) => m.title),
+    ["Gemini Neon", "Gemini Carbon", "Gemini Helium"],
+  );
+  assert.equal(models.current, "antigravity gemini-helium-medium");
+  const [efforts] = all(page, "segments");
+  assert.deepEqual(Array.from(efforts.list), ["low", "medium", "high"]);
+  assert.equal(efforts.current, "medium");
+  // Another model keeps the effort, and another effort keeps the model.
+  models.change(models.list[1].value);
+  efforts.change("high");
+  assert.deepEqual(
+    connected.map((c) => c.model),
+    ["gemini-4-carbon-medium", "gemini-helium-high"],
+  );
+});
+
+test("More models has one row for each model, not one for each effort", async () => {
+  const listed = Promise.resolve([...helium, { id: "gemini-4-neon-low" }]);
+  const { pages, all } = settings(listed);
+  const page = pages.models();
+  await listed;
+  await new Promise(setImmediate);
+  const [models] = all(page, "choices");
+  assert.deepEqual(
+    Array.from(models.list, (m) => [m.title, m.detail, m.value]),
+    [
+      ["Gemini Neon", "", "gemini-4-neon-low"],
+      ["Gemini Helium", "", "gemini-helium-medium"],
+    ],
+  );
+  assert.equal(models.current, "gemini-helium-medium");
 });

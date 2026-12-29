@@ -120,6 +120,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     sharesNames,
     chosenEffort: () => "",
     credentials: () => ({}),
+    earlier: () => [],
     listensOnOpen: () => false,
     takeProviderEnvironment: () => ({}),
     availableKey: () => "chatgpt",

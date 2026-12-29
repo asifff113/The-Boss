@@ -4556,7 +4556,7 @@
         switch() {
           return page(
             "Switch AI",
-            `${link("ChatGPT", "Uses the plan you already have", "", 'data-go="chatgpt"')}${link("Claude", "Uses your plan through Claude Code", "", 'data-go="claude"')}${link("Gemini", "Uses your plan through Antigravity", "", 'data-go="antigravity"')}${link("On " + here(), "Private and free. One 1.9 GB download.", "", 'data-go="local"')}${S.ai !== "OpenRouter" ? link("OpenRouter", "Key from OPENROUTER_API_KEY", "", 'data-a="useRouter"') : ""}${link("API key", "OpenAI, Google, OpenRouter, Vercel and more", "", 'data-go="key"')}${link("Your own server", "On your network or online", "", 'data-go="server"')}<p class="tip">Your current AI stays connected until the new one works.</p>`,
+            `${S.ai !== "OpenRouter" ? link("OpenRouter", `GPT-6.1 Terra. Key saved on ${here()}`, "", 'data-a="useRouter"') : ""}${link("ChatGPT", "Uses the plan you already have", "", 'data-go="chatgpt"')}${link("Claude", "Uses your plan through Claude Code", "", 'data-go="claude"')}${link("Gemini", "Uses your plan through Antigravity", "", 'data-go="antigravity"')}${link("On " + here(), "Private and free. One 1.9 GB download.", "", 'data-go="local"')}${link("API key", "OpenAI, Google, OpenRouter, Vercel and more", "", 'data-go="key"')}${link("Your own server", "On your network or online", "", 'data-go="server"')}<p class="tip">Your current AI stays connected until the new one works.</p>${S.ai !== "OpenRouter" ? '<div class="links"><button class="link">Remove OpenRouter key</button></div>' : ""}`,
             "ai",
           );
         },
@@ -6211,7 +6211,7 @@
             [
               "settings-switch",
               "Switch AI",
-              "The same six ways as setup.",
+              "What you used before, then the same six ways as setup.",
               () => sett("switch"),
             ],
             [

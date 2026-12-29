@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld("sky", {
         "openSetup",
         "voiceModel",
         "getKey",
+        "forgetKey",
       ].includes(name)
     )
       return ipc.invoke(name, ...args);

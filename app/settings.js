@@ -441,13 +441,20 @@ const keptEffort = (id) =>
   effortsFor(id).includes(prefs.effort) ? prefs.effort : "";
 // The page lists everything if that's little enough to read at a glance.
 const atAGlance = 10;
+// Its list takes a few seconds. Until then, these are the suggested models and
+// the one in use, with the efforts that all of its models have.
 function antigravityChoices(ids) {
   const { models } = plans.antigravity;
   const now = effortOf(prefs.model);
+  const suggested = models.map((m) => m.id);
   return modelFamilies(
-    ids,
-    models.map((m) => m.id),
-  ).map(({ base, name, efforts: has }) => {
+    ids ?? [...new Set([...suggested, prefs.model])],
+    suggested,
+  ).map(({ base, name, efforts: listed }) => {
+    const has =
+      ids || !listed.length
+        ? listed
+        : inOrder(["low", "medium", "high", ...listed]);
     const effort = has.includes(now?.effort) ? now.effort : has[0];
     return {
       connection: "antigravity",
@@ -581,12 +588,14 @@ const pages = {
     const service = serviceFor(prefs.provider);
     const chat = prefs.provider === "chatgpt";
     const offered = offeredModels();
-    const agy = prefs.provider === "antigravity" && offered?.length > 0;
+    const agy = prefs.provider === "antigravity";
     const usual = chat
       ? chatModels
       : plans[prefs.provider]?.models || service?.models || [];
     const list = agy
-      ? antigravityChoices(offered.map((m) => m.id))
+      ? antigravityChoices(
+          offered?.length > 0 ? offered.map((m) => m.id) : null,
+        )
       : usual
           .filter((m) => !m.live || m.id === prefs.model)
           .map((m) => ({ connection: prefs.provider, ...m }));
@@ -659,7 +668,10 @@ const pages = {
               : connect(prefs.provider, prefs.model, next),
           )
         : []),
-      !agy && !all && listsModels() && section("models", tr("More models"), ""),
+      !(agy && offered?.length > 0) &&
+        !all &&
+        listsModels() &&
+        section("models", tr("More models"), ""),
       chat &&
         row(
           tr("Speed"),
@@ -705,11 +717,16 @@ const pages = {
     const asked =
       prefs.provider === "custom" ? sky.invoke("models") : askForModels();
     asked.then(
-      (models) => {
+      (offered) => {
+        // One row for each model. Its effort is chosen on the page before this.
+        const models =
+          prefs.provider === "antigravity"
+            ? antigravityChoices(offered.map((m) => m.id))
+            : offered.map(({ id }) => ({ id, name: modelName(id) }));
         find.oninput = () => {
           const query = find.value.trim().toLowerCase();
           const shown = models
-            .filter((m) => m.id.toLowerCase().includes(query))
+            .filter((m) => (m.name + " " + m.id).toLowerCase().includes(query))
             .slice(0, 60);
           list.replaceChildren(
             shown.length
@@ -717,8 +734,8 @@ const pages = {
                   tr("Model"),
                   shown.map((m) => ({
                     value: m.id,
-                    title: modelName(m.id),
-                    detail: modelName(m.id) === m.id ? "" : m.id,
+                    title: m.name,
+                    detail: m.efforts || m.name === m.id ? "" : m.id,
                   })),
                   prefs.model,
                   attempt(async (id) => {
@@ -741,27 +758,66 @@ const pages = {
   },
   switch() {
     const setup = (step) => () => sky.invoke("openSetup", step).catch(fail);
-    const variable = prefs.credentials.openrouter?.env;
-    const router =
-      variable &&
-      !["openrouter", "routerlive"].includes(prefs.provider) &&
-      opens(
-        "OpenRouter",
-        tr("Key from {variable}", { variable }),
-        quietly(async () => {
-          router.disabled = true;
-          try {
-            if (
-              (await connect("openrouter", prefs.models.openrouter)) &&
-              page === "switch"
-            )
-              go("ai");
-          } finally {
-            router.disabled = false;
-          }
-        }),
-      );
+    // Whatever was connected before comes first. Its key is still here.
+    const back = prefs.earlier.map(
+      ({ connection, model, variable, address }) => {
+        const entry = opens(
+          tr(serviceName(connection)),
+          address
+            ? address.replace(/^https?:\/\//, "")
+            : variable
+              ? tr("Key from {variable}", { variable })
+              : tr("{model}. Key saved on {computer}", {
+                  model: modelName(model),
+                  computer: here(),
+                }),
+          quietly(async () => {
+            entry.disabled = true;
+            try {
+              if ((await connect(connection, model)) && page === "switch")
+                go("ai");
+            } finally {
+              entry.disabled = false;
+            }
+          }),
+        );
+        return entry;
+      },
+    );
+    // Removing one takes two presses, because it has to be pasted again.
+    const forget = prefs.earlier
+      .filter(({ connection, address }) =>
+        address ? true : prefs.credentials[connection].saved,
+      )
+      .map(({ connection, address }) => {
+        const service = serviceName(connection);
+        const remove = h(
+          "button.link",
+          {
+            onclick: quietly(async () => {
+              if (!remove.sure) {
+                remove.sure = true;
+                remove.textContent = address
+                  ? tr("Remove your server? You’d have to enter it again.")
+                  : tr(
+                      "Remove it? You’d have to paste your {service} key again.",
+                      {
+                        service,
+                      },
+                    );
+                return;
+              }
+              applyPrefs(await sky.invoke("forgetKey", connection));
+            }),
+          },
+          address
+            ? tr("Remove your server")
+            : tr("Remove {service} key", { service }),
+        );
+        return remove;
+      });
     return [
+      ...back,
       opens("ChatGPT", tr("Uses the plan you already have"), setup("chatgpt")),
       ...Object.entries(plans).map(([id, { ai, name }]) =>
         opens(
@@ -775,7 +831,6 @@ const pages = {
         tr("Private and free. One 1.9 GB download."),
         setup("local"),
       ),
-      router,
       opens(
         tr("API key"),
         tr("OpenAI, Google, OpenRouter, Vercel and more"),
@@ -787,6 +842,7 @@ const pages = {
         setup("server"),
       ),
       tip(tr("Your current AI stays connected until the new one works.")),
+      forget.length > 0 && h(".links", null, ...forget),
     ];
   },
   voice() {
