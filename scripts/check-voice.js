@@ -16,7 +16,6 @@ const say = require("./synthetic-speech");
 const rate = 16000;
 const block = rate / 50;
 const voices = (process.env.TB_VOICES || "Samantha,Daniel").split(",");
-const language = process.env.TB_LANGUAGE || "auto";
 // Other builds of the pipeline can be compared with this one.
 const { Speech } = require(
   resolve(process.env.TB_SPEECH || join(__dirname, "../app/speech.js")),
@@ -141,9 +140,9 @@ async function play({ sound, room, before = 0, after = 1.8, working }) {
     () => busy,
   );
   speech.useLocalTranscription(
-    (audio, signal) => transcribe(audio, fetch, signal, language),
+    (audio, signal) => transcribe(audio, fetch, signal),
     () => {},
-    (text) => complete(text, shortcuts, language),
+    (text) => complete(text, shortcuts),
   );
   const lead = Math.round(before * rate);
   const total = lead + sound.length + Math.round(after * rate);

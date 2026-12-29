@@ -165,7 +165,7 @@ function hit(items, x, y) {
 const another =
   /(?:\band|\bthen|,) (?:then )?(?:click|press|tap|select|choose|open|close|type|scroll|drag|tell|explain|say|describe|read) (?:it|its|that|this|them|the|me|what|why|how)\b/i;
 
-function pointTarget(text, language = "auto", limit = 96) {
+function pointTarget(text, limit = 96) {
   if (typeof text !== "string") return;
   // Loaded here because the worker that reads controls needs only this file.
   const { withoutCommandPrefix } = require("../commands");
@@ -176,30 +176,15 @@ function pointTarget(text, language = "auto", limit = 96) {
     )?.[1];
   if (label && !another.test(label))
     return label.length <= limit ? { label } : undefined;
-  if (!["auto", "zh", "zh-Hans", "zh-Hant"].includes(language)) return;
-  // Only accept a single named button. Keep other requests intact for the model.
-  const match = /^[请請]?指出(.{1,158})(按钮|按鈕)[。！？.!?]?$/.exec(command);
-  const button = match?.[1].trim();
-  if (
-    !button ||
-    button.length + match[2].length > limit ||
-    /按钮|按鈕|指出|然后|然後|[，。！？、；,.!?;\p{Cc}\p{Cf}]/u.test(match[1])
-  )
-    return;
-  return { label: button + match[2], button };
 }
-function findLabel(items, { label, button }) {
+function findLabel(items, { label }) {
   const query = label.toLowerCase().trim();
-  const shortName = button?.toLowerCase();
-  const matches = items.filter(({ name, role }) => {
-    const fullName = name.toLowerCase();
-    if (shortName)
-      return (
-        role === "button" && (fullName === shortName || fullName === query)
-      );
-    return fullName === query || fullName + " " + role === query;
-  });
-  return only(matches);
+  return only(
+    items.filter(({ name, role }) => {
+      const fullName = name.toLowerCase();
+      return fullName === query || fullName + " " + role === query;
+    }),
+  );
 }
 module.exports = {
   clickPatch,

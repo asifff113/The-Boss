@@ -6,7 +6,7 @@ const { Answer, spokenAnswer } = require("../app/controls/answer");
 const { loudness } = require("../app/wave");
 const { Guard } = require("../app/controls/guard");
 const { translate } = require("../app/i18n");
-const tr = (text, values) => translate("en", text, values);
+const tr = translate;
 
 const click = (effect) => ({ action: "click", x: 5, y: 5, effect });
 const press = (text, effect) => ({ action: "press", text, effect });
@@ -281,8 +281,8 @@ test("only a whole “Allow” allows, and no is easy", () => {
     "dont send",
     "No",
     "Stop.",
-    "¡Para!",
-    "停止",
+    "Stop listening",
+    "Cancel",
   ])
     assert.equal(spokenAnswer(text, words), false, text);
   for (const text of [
@@ -294,7 +294,7 @@ test("only a whole “Allow” allows, and no is easy", () => {
     "a loud",
   ])
     assert.notEqual(spokenAnswer(text, words), true, text);
-  assert.equal(spokenAnswer("허용", { yes: "허용", no: "취소" }), true);
+  assert.equal(spokenAnswer("Send", { yes: "Send", no: "Don’t send" }), true);
 });
 
 const block = (value) => {

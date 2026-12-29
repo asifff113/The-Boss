@@ -24,7 +24,6 @@ const { getDefaultAutoSelectFamilyAttemptTimeout } = require("node:net");
 const { getCACertificates } = require("node:tls");
 const assert = require("node:assert/strict");
 const { twoScreens } = require("./screen-fixture");
-const { translate } = require("../app/i18n");
 const fs = require("node:fs");
 const dir = fs.mkdtempSync(
   require("node:path").join(require("node:os").tmpdir(), "tb-test-"),
@@ -325,7 +324,6 @@ app
       "ai",
       "switch",
       "voice",
-      "language",
       "ask",
       "access",
       "shortcut",
@@ -1219,8 +1217,6 @@ app
     await run(
       'sky.invoke("connect", { connection: "here", model: "qwen3-vl-2b" })',
     );
-    await run('sky.invoke("set", "language", "ar")');
-    await check('input.lang === "ar" && prefs.language === "ar"');
     assert.equal((await prefs()).pointerMode, "controller");
 
     // The renderer and the frameless native window must agree on the size.
@@ -1311,8 +1307,7 @@ app
       ),
       "rtl",
     );
-    await run('sky.invoke("set", "language", "auto")');
-    console.log("Language selection and RTL labels passed");
+    console.log("Right-to-left labels passed");
 
     // Speech that isn’t running yet says so, and typing still works.
     {
@@ -1903,31 +1898,6 @@ app
       await run("closeSettings()");
       console.log("Revoked access shows in Settings");
     }
-    // The bar and its settings follow the language of the computer.
-    for (const [locale, ask, language] of [
-      ["ko-KR", "TB에 요청하세요…", "ko"],
-      ["zh-Hans", translate("zh-Hans", "Ask TB…"), "zh-Hans"],
-      ["zh-Hant", translate("zh-Hant", "Ask TB…"), "zh-Hant"],
-    ]) {
-      await run(
-        `setUiLanguage("${locale}"); prefs.locale = "${locale}"; applyPrefs(prefs)`,
-      );
-      await check(
-        `document.documentElement.lang === "${language}" && input.placeholder === ${JSON.stringify(ask)}`,
-      );
-      await run('openSettings("main")');
-      await check(
-        "panel.scrollWidth <= panel.clientWidth && !/Your AI|Ask before/.test(panel.innerText)",
-      );
-      if (language === "zh-Hant") {
-        await run('openSettings("commands")');
-        await check(
-          'panel.innerText.includes("錄影秒數") && panel.scrollWidth <= panel.clientWidth',
-        );
-      }
-      await run("closeSettings()");
-    }
-    console.log("Korean and Chinese bar and settings passed");
     // Quit is in the menu. Only an entry the menu offers can do something.
     const { Presence, entries } = require("../app/presence");
     assert.equal(

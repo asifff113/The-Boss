@@ -1846,7 +1846,7 @@ test("spoken words manage the work like typed ones", async (t) => {
       this.cancel();
       const result = await this.workflow(text);
       if (result) return this.done(result);
-      if (this.shortcuts.match(text, "en")) return this.done("Done");
+      if (this.shortcuts.match(text)) return this.done("Done");
       return this.ask(text);
     }
   }

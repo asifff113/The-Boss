@@ -16,7 +16,7 @@ const { windowsApps, openWindowsApp } = require("../app/windows-apps");
 // Run the real request, review and input code on a simulated Windows desktop.
 // Time only passes while TB waits, so every race here happens every time.
 const [ENTER, SHIFT, CTRL, A, N] = [13, 16, 17, 65, 78];
-function desktop(t, { locale = "en", gap = 8, access } = {}) {
+function desktop(t, { gap = 8, access } = {}) {
   const state = {
     now: 0,
     gap, // How long Windows names no window while another one takes over.
@@ -264,7 +264,6 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
     readFileSync(filename, "utf8") +
       `\nconfig = { provider: "google", reviewMode: "all" };
       bar = state.bar;
-      locale = state.locale;
       previous = "editor";
       visibility = { park: () => false, restore() {} };
       overlay = { isDestroyed: () => false, isVisible: () => true, hide() {},
@@ -371,7 +370,7 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
   const api = boot(
     (name) => mocks[name] ?? load(name),
     { platform: "win32", env: {}, argv: [] },
-    Object.assign(state, { bar, locale }),
+    Object.assign(state, { bar }),
     (run, ms) => {
       if (ms !== 600) return;
       const timer = {};
@@ -1493,8 +1492,7 @@ test("a model click without coordinates reviews the original physical cursor bef
 test("local scroll shortcuts keep the pointed pane without a focus click", async (t) => {
   for (const [text, dy] of [
     ["Scroll down.", 600],
-    ["往上滑", -600],
-    ["往下滑", 600],
+    ["Scroll up", -600],
   ]) {
     const desk = scaled(t);
     desk.at = { x: 2022, y: 14 };
@@ -1838,7 +1836,7 @@ test("opening the bar during a wait prevents the next app launch", async (t) => 
 });
 
 test("the bar and local speech open the usual browser, however that is said", async (t) => {
-  for (const text of ["Browser öffnen", "open browser！", "Open browser."]) {
+  for (const text of ["Open browser app", "open browser！", "Open browser."]) {
     const desk = desktop(t);
     await desk.api.command(text);
     assert.deepEqual(desk.opened, ["https://www.google.com"], text);
@@ -1846,7 +1844,7 @@ test("the bar and local speech open the usual browser, however that is said", as
   }
   // Anything after it could be private.
   const desk = desktop(t);
-  const text = "Browser öffnen private sample";
+  const text = "open browser private sample";
   await desk.api.command(text);
   assert.deepEqual(desk.opened, []);
   assert.doesNotMatch(JSON.stringify(desk.ended), /private/);
@@ -2207,17 +2205,9 @@ test("only a final standalone spoken Stop closes the session before any picture 
   for (const words of [
     "STOP",
     "Stop listening!",
-    "停止？",
-    "停止 ！",
-    "停止聆听。",
-    "停止聆聽",
-    "중지.",
-    "듣기 중지",
-    "¡Para!",
-    "Arrête.",
-    "थांबा।",
-    "Dừng lại",
-    "Atura’t",
+    "Stop.",
+    " stop listening ",
+    "Stop！",
   ]) {
     const { desk, client, push } = await spokenRequest(t);
     client.speech.recognize = async () => words;
@@ -2723,17 +2713,13 @@ test("refocusing the bar pauses this request only, unless the person types there
   }
 });
 
-test("a pause reads the same in every language", async (t) => {
-  const { translate } = require("../app/i18n");
-  for (const locale of ["zh-Hans", "zh-Hant", "ko"]) {
-    const desk = working(t, { locale });
-    desk.front = null;
-    const error = await desk.api.act([press], true).catch((e) => e);
-    desk.api.stop(error.message);
-    const [notice] = desk.ended;
-    // It's a pause with a way to carry on, not a failure.
-    assert.equal(notice.title, translate(locale, "Paused"));
-    assert.equal(notice.right.act, "carry");
-    assert.doesNotMatch(notice.text, /target|Ask again/);
-  }
+test("a pause offers a way to carry on", async (t) => {
+  const desk = working(t);
+  desk.front = null;
+  const error = await desk.api.act([press], true).catch((e) => e);
+  desk.api.stop(error.message);
+  const [notice] = desk.ended;
+  // It's a pause, not a failure.
+  assert.equal(notice.title, "Paused");
+  assert.equal(notice.right.act, "carry");
 });

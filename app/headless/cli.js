@@ -6,7 +6,7 @@ const { isWorkflow } = require("../workflows");
 const { numberCommand } = require("../controls/numbers");
 const { desktopCommand } = require("../diagnostics");
 const { browserCommand } = require("../browser-commands");
-const { languageCode, languageInstructions } = require("../languages");
+const { instructions: languageInstructions } = require("../languages");
 const { watchMovement } = require("../input-guard");
 const { needsReview } = require("../controls/guard");
 const { supported } = require("./runner");
@@ -205,7 +205,6 @@ function createSession({
     onMark: (mark) => emit({ type: "mark", ...mark }),
   });
   const shortcuts = new LocalCommands();
-  const language = languageCode();
   let client, current, monitor;
   // The batch of a cancelled request still unwinds. The next one waits for it.
   let acting;
@@ -257,8 +256,7 @@ function createSession({
     provider: provider.id,
     model: provider.model,
     ...provider.options,
-    language,
-    preferences: languageInstructions(),
+    preferences: languageInstructions,
     shortcuts,
     arm,
     cancel() {
@@ -350,7 +348,7 @@ function createSession({
   }
   async function start(request, input) {
     // Match before trimming so the built-in type command keeps its payload.
-    const step = shortcuts.match(input, language);
+    const step = shortcuts.match(input);
     const text = input.trimEnd();
     if (desktopCommand(text))
       return settle(request, {

@@ -20,10 +20,10 @@ test("only Windows advertises and accepts these installed apps", () => {
   ]) {
     const input = "Open up my " + label + " app";
     const step = { action: "open", text: name };
-    assert.deepEqual(local(input, "en", "win32"), step);
-    assert.deepEqual(local("open " + name, "en", "win32"), step);
+    assert.deepEqual(local(input, "win32"), step);
+    assert.deepEqual(local("open " + name, "win32"), step);
     for (const platform of ["darwin", "linux"])
-      assert.equal(local("open " + name, "en", platform), undefined);
+      assert.equal(local("open " + name, platform), undefined);
     assert.equal(names.includes(name), process.platform === "win32");
     const proposed = [{ action: "open", text: label }];
     if (process.platform === "win32")
@@ -43,7 +43,7 @@ test("paths, extra arguments and Store IDs cannot become launch commands", async
     "whatsapp:",
     "__proto__",
   ]) {
-    assert.equal(local("open " + text, "en", "win32"), undefined);
+    assert.equal(local("open " + text, "win32"), undefined);
     assert.throws(
       () => validate([{ action: "click" }, { action: "open", text }]),
       /Unsupported app/,
@@ -81,7 +81,7 @@ test("Chrome remains a single known app on every desktop", () => {
       .split(", ");
   assert.equal(names.filter((name) => name === "chrome").length, 1);
   for (const platform of ["win32", "darwin", "linux"])
-    assert.deepEqual(local("Open Google Chrome", "en", platform), {
+    assert.deepEqual(local("Open Google Chrome", platform), {
       action: "open",
       text: "chrome",
     });
@@ -90,7 +90,7 @@ test("Chrome remains a single known app on every desktop", () => {
 test("Discord is a known app on every desktop", () => {
   const step = { action: "open", text: "discord" };
   for (const platform of ["win32", "darwin", "linux"])
-    assert.deepEqual(local("Open Discord", "en", platform), step);
+    assert.deepEqual(local("Open Discord", platform), step);
   assert.deepEqual(validate([{ action: "open", text: "Discord" }]), [step]);
   assert.deepEqual(programs.discord, ["Discord", "discord:"]);
 });

@@ -2,7 +2,7 @@
 
 # Every screen
 
-113 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
+112 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
 
 - [Setup](#setup) (8)
 - [Choose your AI](#choose-your-ai) (18)
@@ -11,7 +11,7 @@
 - [The bar](#the-bar) (11)
 - [Asking first](#asking-first) (8)
 - [On screen marks](#on-screen-marks) (4)
-- [Settings](#settings) (21)
+- [Settings](#settings) (20)
 - [Menus](#menus) (6)
 - [When something is off](#when-something-is-off) (16)
 - [Updates](#updates) (5)
@@ -413,7 +413,7 @@
 
 ### Voice
 
-`settings-voice` · On or off, the language, and where the sound goes.
+`settings-voice` · On or off, and where the sound goes.
 
 <img src="screens/settings-voice.jpg" width="500" alt="Voice" />
 
@@ -428,12 +428,6 @@
 `settings-voice-google` · Any other AI: one line says who hears you.
 
 <img src="screens/settings-voice-google.jpg" width="500" alt="Voice with a live conversation" />
-
-### Language
-
-`settings-language` · Each language in its own script. Search for the rest.
-
-<img src="screens/settings-language.jpg" width="500" alt="Language" />
 
 ### Ask before
 

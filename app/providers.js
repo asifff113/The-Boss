@@ -1,4 +1,3 @@
-const { languageCode } = require("./languages");
 const { localModel, studioId } = require("./local-services");
 const { normalizeBaseUrl } = require("./gateway-url");
 // “clicks” is from earlier versions. Settings no longer offers it.
@@ -212,7 +211,6 @@ function saveConfig(config, prefs, storage, env = process.env) {
           ? prefs.speed
           : ""
         : config.speed,
-    language: languageCode(prefs.language ?? config.language),
     preferences: prefs.preferences.slice(0, 3000),
     onboarded: true,
     autoListen:

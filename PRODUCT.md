@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.18**.
+This guide describes **TB 0.9.19**.
 
 **On this page**
 
@@ -15,7 +15,7 @@ This guide describes **TB 0.9.18**.
 - Getting started: [Setup](#setup) · [Your AI](#your-ai) · [Permissions](#permissions)
 - Every day: [The bar](#the-bar) · [Voice](#voice) · [Built-in commands](#built-in-commands) · [Seeing the screen](#seeing-the-screen) · [Clicking and typing](#clicking-and-typing) · [Asking first](#asking-first) · [Stopping and taking over](#stopping-and-taking-over)
 - More ways to use it: [Pointing things out](#pointing-things-out) · [Numbers](#numbers) · [Workflows](#workflows) · [Screenshots and recordings](#screenshots-and-recordings) · [Command line](#command-line)
-- Around it: [Settings](#settings) · [Menus, shortcut and login](#menus-shortcut-and-login) · [When something is off](#when-something-is-off) · [Updates](#updates) · [Languages](#languages)
+- Around it: [Settings](#settings) · [Menus, shortcut and login](#menus-shortcut-and-login) · [When something is off](#when-something-is-off) · [Updates](#updates) · [Language](#language)
 - Behind it: [Privacy and data](#privacy-and-data) · [Windows, Mac and Linux](#windows-mac-and-linux) · [How the app is put together](#how-the-app-is-put-together) · [Testing and releasing](#testing-and-releasing)
 - [What isn’t done yet](#what-isnt-done-yet) · [Your first day](#your-first-day) · [Words we use](#words-we-use) · [Keeping this guide true](#keeping-this-guide-true)
 
@@ -440,9 +440,9 @@ When detecting the start of a local request, TB limits how much a short noise li
 
 **On a busy computer.** The bundled Whisper uses up to four processor threads and leaves one free, because its threads wait for each other and a single busy processor would hold up all of them. On Windows it also goes before programs that keep the processor busy. It works only while it turns a clip into text.
 
-**Which language you speak.** On **Automatic**, TB expects the language you spoke last, and at first the language of your computer. If a sentence sounds like another one, TB reads it again in that language. A short request can sound like almost any language: the small speech model takes “Abre Chrome” for Polish. So the languages your computer is set to count for more. Words that are common on a computer, such as “tab” and “browser”, help in English, Arabic, Hindi, Japanese and Korean, each only in its own language. [The results](docs/fast-voice.md#how-well-it-hears) are in the voice guide.
+**English only.** Speech is always read as English. TB never guesses the language, because the small speech model easily takes a short request for the wrong one. Words that are common on a computer, such as “tab” and “browser”, help it along. [The results](docs/fast-voice.md#how-well-it-hears) are in the voice guide.
 
-**Stopping by voice.** When Whisper turns your speech into text locally, say “Stop” or “Stop listening” on its own. The word for it in more than 60 languages works too, such as “¡Para!” or “停止”. TB waits for the end of the sentence so you can still say “Stop the video”. During a spoken approval, “Stop” declines that action. Press **Stop** to end the session immediately, including when the AI hears you directly or speech recognition misses a word.
+**Stopping by voice.** When Whisper turns your speech into text locally, say “Stop” or “Stop listening” on its own. TB waits for the end of the sentence so you can still say “Stop the video”. During a spoken approval, “Stop” declines that action. Press **Stop** to end the session immediately, including when the AI hears you directly or speech recognition misses a word.
 
 ### Rules
 
@@ -461,7 +461,7 @@ When detecting the start of a local request, TB limits how much a short noise li
 | **VOICE-11** | Releasing the screen after a request leaves the microphone alone, even if it’s still starting. If the cancelled request was still opening the screen, the next request can start immediately. A late screen belongs only to the cancelled request and is released. Stop releases both the screen and the microphone. |
 | **VOICE-12** | A final, standalone local voice command to stop ends the current session without a new picture, model request or desktop action. A partial transcript, typed message or late result from an older turn cannot trigger it. |
 | **VOICE-13** | When speech is turned into text on your computer, only recognized words interrupt a request that’s under way. No new step starts until it’s clear whether a sound was speech. A sound that’s only half read isn’t clear yet. If a noise goes on without words, the work goes on too. If that can’t be found out, the request stops and the bar says why. **Stop** and Esc never wait for that. |
-| **VOICE-14** | On **Automatic**, you can change languages from one request to the next. The languages your computer is set to only decide when it isn’t clear which one you spoke. A language chosen in Settings is always the one that’s used. |
+| **VOICE-14** | Speech that’s turned into text on your computer is always read as English, in one pass. The AI always answers in English, whatever is on the screen. |
 | **VOICE-15** | One spoken request can last up to 2 minutes. If you’re still talking then, TB sends what it has. The rest isn’t used until you pause, so it can’t cancel your request. **Stop** and Esc always work. |
 
 ### Screens
@@ -473,7 +473,6 @@ When detecting the start of a local request, TB limits how much a short noise li
 <td align="center" width="33%"><img src="design/screens/settings-voice-google.jpg" width="280" alt="Voice with a live conversation"><br>Voice with a live conversation<br><code>settings-voice-google</code></td>
 </tr>
 <tr>
-<td align="center" width="33%"><img src="design/screens/settings-language.jpg" width="280" alt="Language"><br>Language<br><code>settings-language</code></td>
 <td align="center" width="33%"><img src="design/screens/off-mic-later.jpg" width="280" alt="Microphone turned off later"><br>Microphone turned off later<br><code>off-mic-later</code></td>
 </tr>
 </table>
@@ -509,7 +508,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 | **CMD-5** | “A little more” only works within 15 seconds of scrolling, and it scrolls the same way. |
 | **CMD-6** | `open` only starts apps on a fixed list. TB never searches for a program by a name it was given. For an unlisted app, the AI can use a clearly identified icon on the screen or explain the limit. On Windows, `open chrome` checks Chrome’s standard system folders first, then the current user’s installation. On Linux it starts Google Chrome, or Chromium if Chrome isn’t installed. The calculator, calendar, text editor and camera there are those of the desktop in use, or another one from the list if that isn’t installed. `open settings` only opens those of the desktop in use. Apps from Flatpak count too. A local launch says **Done** only if TB can identify the requested app in front. Otherwise it asks **Did that work?** without taking a picture or trying again. |
 | **CMD-7** | “Press Command A”, “Press Command+A” and “Press Command-A” mean the same local shortcut. A shortcut must end with exactly one key, which can have a name like “Page Down”. “Press Next” means a button on the screen, so it goes to your AI. As a step in a saved workflow, `press next` is still Page Down. |
-| **CMD-8** | Sentence endings such as 。, ！ and ？ work on complete commands. A period that names a key, as in `press primary+.`, stays part of the shortcut. In Chinese, “往上滑” and “往下滑” scroll up and down locally. Spanish “Desplázate hacia abajo” and “Desplázate hacia arriba” stay local when Whisper writes the verb as “desplazate” or “desplásate”. Only complete commands match. |
+| **CMD-8** | Sentence endings such as 。, ！ and ？ work on complete commands. A period that names a key, as in `press primary+.`, stays part of the shortcut. Only complete commands match. |
 
 ### Screens
 
@@ -519,11 +518,11 @@ TB understands many short requests by itself. They run at once, don’t need an 
 </tr>
 </table>
 
-**Code and tests.** [commands.js](app/commands.js), [shortcuts.js](app/shortcuts.js) for the phrases, [phrases.json](app/phrases.json) for other languages, and [windows-apps.js](app/windows-apps.js) for apps on Windows. Tests: [shortcuts](test/shortcuts.test.js), [core](test/core.test.js), [Windows apps](test/windows-apps.test.js).
+**Code and tests.** [commands.js](app/commands.js), [shortcuts.js](app/shortcuts.js) for the phrases, and [windows-apps.js](app/windows-apps.js) for apps on Windows. Tests: [shortcuts](test/shortcuts.test.js), [core](test/core.test.js), [Windows apps](test/windows-apps.test.js).
 
 ## Separate browser window
 
-Type `open browser https://example.org/` to open a site in its own window. Type `close browser` or close the window to clear its session. The shorter `open browser` still launches your usual browser, also in another language, such as “Browser öffnen”. A site can act on what you enter immediately. Keep private links, passwords and payment information out of these commands. [Examples and limitations](docs/browser.md)
+Type `open browser https://example.org/` to open a site in its own window. Type `close browser` or close the window to clear its session. The shorter `open browser` still launches your usual browser. A site can act on what you enter immediately. Keep private links, passwords and payment information out of these commands. [Examples and limitations](docs/browser.md)
 
 | Rule | What must stay true |
 | --- | --- |
@@ -715,7 +714,7 @@ This is how TB earns trust. It doesn’t ask about every click, because people s
 | **ASK-5** | Saying “Allow” counts only if it’s the whole sentence and was said after the question appeared. It’s always recognized on your computer, and never sent to an AI. |
 | **ASK-5a** | The question’s voice indicator measures only the current microphone block. Only complete 20 ms blocks count toward the quiet period before a spoken answer. Closing the question discards late answers. |
 | **ASK-6** | Paying, deleting, running a command and a shortcut TB doesn’t know need a click or the keys. A video playing on your computer could say “Allow” too. If TB can’t read a button, the question shows a picture of it, and you can answer by voice. |
-| **ASK-7** | Saying no is easier than saying yes. “No”, “Stop”, “Cancel” and the words on the other button all work, and so does “stop” in another language. |
+| **ASK-7** | Saying no is easier than saying yes. “No”, “Stop”, “Cancel” and the words on the other button all work. |
 | **ASK-8** | The effect the AI declares for a step can add a question. It can’t take away one that TB has its own reason for. Changing the order of modifier keys or repeating one can’t skip a question. |
 | **ASK-9** | A click in the first 400 milliseconds is ignored, because it was probably meant for something else. Long text has to be scrolled to the end first. The keys that allow an action turn its pages, so this works without a mouse. Holding them down never allows anything. |
 | **ASK-10** | After “Allow”, TB checks the app and the target once more. For typing and keys, the target is the box that gets them. If they changed, it doesn’t act. Something moving elsewhere on the screen doesn’t count. On a Mac, a click on “Allow” brings TB forward, so it first gives the keyboard back to the app you were in. |
@@ -929,7 +928,7 @@ Settings open inside the bar, one page at a time. If you move the bar to a short
 | Page | What you can change | Starts as |
 | --- | --- | --- |
 | **Your AI** | The account or key, the model, the speed with ChatGPT, live conversation | What you chose in setup |
-| **Voice** | On or off, the language, who hears you, listening when the bar opens | On, automatic, on your computer, listening. On Linux, the AI hears you if it can |
+| **Voice** | On or off, who hears you, listening when the bar opens | On, on your computer, listening. On Linux, the AI hears you if it can |
 | **Ask before** | [When TB asks](#asking-first) | Only when it matters |
 | **Access** | [Each permission](#permissions), and one test for all of them | |
 | **Shortcut** | The keys that open TB | Ctrl + Space |
@@ -1106,26 +1105,19 @@ TB keeps itself up to date. Once a day it asks GitHub whether there’s a new ve
 
 **Code and tests.** [updates.js](app/updates.js). Tests: [updates](test/updates.test.js).
 
-## Languages
+## Language
 
-There are four different things here, and it helps to keep them apart.
-
-| What | Languages |
-| --- | --- |
-| The app itself: menus, setup, settings | English, Korean, Simplified Chinese and Traditional Chinese. It follows your system, and uses English for the rest |
-| Built-in commands | Full in English, more in Chinese, and [the most common phrases](app/phrases.json) in many others |
-| What you say and what the AI answers | **Settings → Voice → Language**, or automatic. It depends on the speech program and your AI |
-| The guides | The README in [74 languages](docs/languages/README.md) |
+TB is in English: the app, the built-in commands, what it hears and what it answers. You can still ask it to write or translate text in another language, and it can type any characters.
 
 ### Rules
 
 | Rule | What must stay true |
 | --- | --- |
-| **LANG-1** | All app text can be translated, including tooltips, screen reader labels and permission messages. Nothing is written straight into a screen. The Gemini Live description names who receives your voice and screen in each language. |
-| **LANG-2** | There’s room for text that’s 40% longer than English, and for languages that read from right to left. |
-| **LANG-3** | If the speech program doesn’t know your language, TB says so instead of writing nonsense. |
+| **LANG-1** | Every text the app shows goes through one place, including tooltips, screen reader labels and permission messages. Nothing is written straight into a screen. |
+| **LANG-2** | There’s room for long text, and a label or a reply in a language that reads from right to left is shown correctly. |
+| **LANG-3** | There’s no language to choose. A language saved by an older version is ignored. |
 
-**Code and tests.** [i18n.js](app/i18n.js) has the translations, and [languages.js](app/languages.js) the list of languages. Tests: [i18n](test/i18n.test.js), [languages](test/languages.test.js).
+**Code and tests.** [i18n.js](app/i18n.js) fills in the values, and [languages.js](app/languages.js) has what the AI is told. Tests: [i18n](test/i18n.test.js), [languages](test/languages.test.js).
 
 ## Privacy and data
 
@@ -1245,7 +1237,7 @@ flowchart LR
 | Part | Files |
 | --- | --- |
 | Where everything comes together | [main.js](app/main.js) |
-| Understanding a request | [commands.js](app/commands.js), [shortcuts.js](app/shortcuts.js), [phrases.json](app/phrases.json), [languages.js](app/languages.js), [conversation.js](app/conversation.js), [workflows.js](app/workflows.js) |
+| Understanding a request | [commands.js](app/commands.js), [shortcuts.js](app/shortcuts.js), [languages.js](app/languages.js), [conversation.js](app/conversation.js), [workflows.js](app/workflows.js) |
 | Checks, questions and numbers | Everything in [app/controls](app/controls) |
 | Mouse, keyboard and screen | [native.js](app/native.js), [pointer.js](app/pointer.js), [input-guard.js](app/input-guard.js), [paste.js](app/paste.js), [share.js](app/share.js), [linux.js](app/linux.js), [gnome.js](app/gnome.js), [wayland.js](app/wayland.js), [windows-apps.js](app/windows-apps.js) |
 | Voice | [audio.js](app/audio.js), [speech.js](app/speech.js), [whisper.js](app/whisper.js), [local-services.js](app/local-services.js) |

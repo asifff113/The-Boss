@@ -145,11 +145,11 @@ function spoken(input) {
     .replace(/\s+/g, " ");
   return withoutCommandPrefix(text).replace(/,? please$/, "");
 }
-function cleanTranscript(input, language) {
+function cleanTranscript(input) {
   const line = input.trim();
   // A literal period can be the key in an otherwise complete shortcut.
   if (/[+\s]\.$/.test(line)) {
-    const step = local(line, language);
+    const step = local(line);
     if (step?.action === "press" && step.text.endsWith(".")) return line;
   }
   const cleaned = line.replace(/[.!?。]+$/u, "").trimEnd();
@@ -162,25 +162,11 @@ function cleanTranscript(input, language) {
     return line;
   return cleaned;
 }
-const chineseCommands = (language = "auto") =>
-  ["auto", "zh", "zh-Hans", "zh-Hant"].includes(language);
-const arrows = { 左: "left", 右: "right", 上: "up", 下: "down" };
-
-function local(input, language, platform = process.platform) {
+function local(input, platform = process.platform) {
   const typed = /^type ([\s\S]+)$/i.exec(input.trimStart());
   if (typed && typed[1].trim()) return { action: "type", text: typed[1] };
   const label = /^label ([\s\S]+)$/i.exec(input.trim());
   if (label) return { action: "label", text: label[1], x: 500, y: 400 };
-  if (chineseCommands(language)) {
-    if (
-      /^(?:打开|打開|开启|開啟) *(?:Google +)?Chrome[。！.!]?$/i.test(
-        input.trim(),
-      )
-    )
-      return { action: "open", text: "chrome" };
-    const arrow = /^按下?向([左右上下])[键鍵][。！.!]?$/.exec(input.trim());
-    if (arrow) return { action: "press", text: arrows[arrow[1]] };
-  }
   const text = spoken(input);
   // "Open up Safari", "open the calculator app" and "open my pictures folder".
   const open =
@@ -230,7 +216,7 @@ function local(input, language, platform = process.platform) {
   if (text === "click") return { action: "click" };
   const record = /^record (\d+)(?: seconds?)?$/.exec(text);
   if (record) return { action: "record", seconds: +record[1] };
-  return quickCommand(input, language);
+  return quickCommand(input);
 }
 
 // Exact navigation commands can run locally after a short pause.
@@ -254,30 +240,24 @@ class LocalCommands {
   reset() {
     this.previous = null;
   }
-  match(input, language) {
-    const step = this.peek(input, language);
+  match(input) {
+    const step = this.peek(input);
     this.reset();
     return step;
   }
   // The same answer, without using up the follow-up.
-  peek(input, language = "auto") {
+  peek(input) {
     const { previous } = this;
     if (
       previous &&
       this.now() - previous.at < 15000 &&
-      (/^(?:a little more|a bit more|scroll a little more)$/.test(
-        spoken(input),
-      ) ||
-        (chineseCommands(language) &&
-          /^(?:再滚动一点|再滾動一點|再捲動一點)[。！？.!?]?$/.test(
-            input.trim(),
-          )))
+      /^(?:a little more|a bit more|scroll a little more)$/.test(spoken(input))
     )
       return { action: "scroll", dy: previous.direction * 200 };
     // A person who says "Press Next" means a button. These names for Page Down
     // and Page Up are only for a model's shortcuts and saved workflow steps.
     if (/^press (?:next|prior)$/.test(spoken(input))) return;
-    return local(input, language);
+    return local(input);
   }
   completed(step) {
     if (step.action === "scroll" && step.dy)
@@ -589,7 +569,6 @@ function validateModel(steps) {
   return steps;
 }
 module.exports = {
-  chineseCommands,
   cleanTranscript,
   spoken,
   withoutCommandPrefix,

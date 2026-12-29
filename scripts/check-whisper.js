@@ -68,7 +68,7 @@ async function main() {
       for (const name of ["health", "inference", "load"])
         assert.equal((await fetch(new URL(name, root))).status, 404);
       start = performance.now();
-      const text = await transcribe(clip, fetch, signal, "en");
+      const text = await transcribe(clip, fetch, signal);
       const elapsed = Math.round(performance.now() - start);
       assert.match(text, /ask not what your country can do for you/i);
       console.log(
@@ -77,7 +77,7 @@ async function main() {
       const child = server.child;
       child.kill();
       while (server.url) await delay(20);
-      assert.match(await transcribe(clip, fetch, signal, "en"), /ask not/i);
+      assert.match(await transcribe(clip, fetch, signal), /ask not/i);
       assert.notEqual(server.child.pid, child.pid);
       // Replay both commands in full and with less padding for slow CPUs.
       // Exercise each path with the real server on every host.
@@ -88,7 +88,7 @@ async function main() {
         };
         usePackagedWhisper(server);
         server.inferenceMs = slow ? 15000 : 50;
-        const words = await transcribe(stop, read, signal, "en");
+        const words = await transcribe(stop, read, signal);
         assert.ok(spokenStop(words), "Missed the spoken Stop command");
         console.log(`${program} recognized “${words}” as Stop`);
         server.inferenceMs = slow ? 15000 : 50;

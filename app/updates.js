@@ -111,7 +111,7 @@ function installsItself({
 
 class Updates {
   constructor({
-    tr = (text, values) => translate("en", text, values),
+    tr = (text, values) => translate(text, values),
     app,
     ask,
     shell,

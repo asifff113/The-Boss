@@ -30,7 +30,6 @@ TB is an independent project maintained at [asifff113/The-Boss](https://github.c
 
 ## Project resources
 
-- [Setup, models and troubleshooting in 74 languages](https://github.com/asifff113/The-Boss/blob/main/docs/languages/README.md)
 - [Voice setup and scroll benchmark](https://github.com/asifff113/The-Boss/blob/main/docs/fast-voice.md) — Gemini Live, local Whisper with a ChatGPT subscription, and offline vision. The 266 ms median measures a local scroll in an offscreen window. No cloud model handled that command.
 - [Where the milliseconds go in TB](https://saadkamal.github.io/tb/inside-tb/) — Architecture, local and hosted latency, live streaming and interactive pointing results.
 - [Local setup](https://github.com/asifff113/The-Boss/blob/main/docs/local.md) — Ollama, MonstarX Studio, Whisper and MiniCPM Live.

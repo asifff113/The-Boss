@@ -532,7 +532,7 @@ test("a reserved browser command stays out of an existing CLI conversation", asy
 test("ordinary default browser launch shortcuts still run locally", async () => {
   for (const text of [
     "open browser",
-    "Browser öffnen",
+    "Open Browser.",
     "open browser .",
     "Open browser！",
   ]) {

@@ -5,7 +5,7 @@ const { readFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
 const { compileFunction } = require("node:vm");
 const { translate } = require("../app/i18n");
-const tr = (text, values) => translate("en", text, values);
+const tr = translate;
 
 // The real question with a pretend window, clock and shortcut.
 function ask(options) {

@@ -1,4 +1,4 @@
-[← TB](../README.md) · [Language guides](languages/README.md) · [Local voice setup](local.md#add-voice-with-whisper)
+[← TB](../README.md) · [Local voice setup](local.md#add-voice-with-whisper)
 
 # Local desktop commands
 
@@ -13,7 +13,7 @@ reset zoom
 open downloads
 ```
 
-[TB 0.9.18](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
+[TB 0.9.19](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
 
 ## What runs locally?
 
@@ -21,7 +21,7 @@ open downloads
 - **Voice.** When speech becomes text on your computer, TB checks for a built-in command before asking your AI or taking a screenshot. Try “go to the next tab” or “zoom in”. Other requests send the text and a screenshot to the AI you chose. This is how Mac and Windows start. If **Settings → Voice** says an AI hears you directly, your voice goes there first. On Linux, [start Whisper](local.md#add-voice-with-whisper), and with ChatGPT also turn on **Turn speech into text on this computer**.
 - **Live conversation.** Google or OpenAI hears you directly and can see your screen until you stop. [Privacy details](../SECURITY.md)
 
-Spoken English can include “Hey TB”, “Can you”, “Could you” and “please”. For example, try “Hey TB, can you open Chrome?” The greeting is optional. It won't turn the microphone on. For other languages, see the [exact local phrases](../app/phrases.json) or choose a [translated README](languages/README.md).
+Spoken English can include “Hey TB”, “Can you”, “Could you” and “please”. For example, try “Hey TB, can you open Chrome?” The greeting is optional. It won't turn the microphone on.
 
 ## Keep other windows private
 
@@ -119,10 +119,8 @@ Check the steps below the bar. You can edit the whole command before you save it
 | `scroll down` · `scroll up 400` | Scroll under the pointer. The default amount is 600. Accepts integers up to 3000. Actual distance depends on the system. |
 | `scroll down a bit` · `scroll up a little` | A smaller scroll of 200. |
 | `a little more` · `a bit more` | Scroll another 200 in the same direction within 15 seconds of a successful local scroll. An intervening command or **Stop** clears the direction. |
-| `再滚动一点` · `再滾動一點` · `再捲動一點` | The same follow-up works with **Language** set to Automatic or Chinese. Try `向下滚动`, then `再滚动一点`. |
 | `scroll to the top` · `scroll to the bottom` | Jump to the beginning or end in the focused app. |
 | `page up` · `page down` · `press the left arrow key` | Send a page key or any of the four arrows. ChatGPT with local Whisper can send a single arrow key without taking a screenshot. |
-| `按向左键` · `按下向右鍵` | Set **Language** to Automatic or Chinese to send one arrow key. Use 左, 右, 上 or 下 in either script. |
 | `click` · `double click` · `right click` | Click at the current pointer. Place the pointer first, then submit with Enter. |
 | `switch apps` | Send Command+Tab on Mac or Alt+Tab on Windows and Linux. |
 
@@ -197,8 +195,6 @@ Try this in a window with several buttons on your shared display. Type the comma
 2. Enter `click 2` or say “click number two”. Check the number, name and picture in the question. Press or say **Allow**, or use the keys shown there. **Cancel** dismisses it.
 3. Use `hide numbers` to dismiss the badges without selecting anything. A selection uses up the list. If the window changes or a number expires, use `show numbers` again.
 
-With **Language** set to Automatic or Chinese, try `显示编号`, then `点击编号 2` or `隐藏编号`. In Traditional Chinese, use `顯示編號`, then `點擊編號二` or `隱藏編號`. Include `编号` or `編號` when selecting a control. Both scripts accept digits or Chinese numerals from 1 to 48.
-
 Numbering uses the [same desktop support as local pointing](#how-tb-checks-a-target). On Linux it requires X11 at normal display scaling. GNOME Wayland and Hyprland do not support numbering. The review needs screen capture access. Recognized number commands stay local, including a selection that cannot be verified. When no numbers are on the screen, a request such as “click three dots” isn’t a selection and goes to your AI. Whisper can mishear a number, so always check the preview.
 
 ## How TB checks a target
@@ -207,7 +203,7 @@ Open a window with a visible Search button and type **point to the Search button
 
 Pointing and workflows can search past the first 64 controls on Mac and X11 or 96 on Windows. They check for duplicates throughout the supported controls in the window. A partial list can’t establish that a name is unique. Workflows always stay local.
 
-With **Language** set to Automatic or Chinese, try **指出静音按钮** for a button named **静音**, or **指出靜音按鈕** for **靜音**. The name must match the button's accessibility label. If the local lookup fails, Ollama and Studio can return coordinates for a marker. TB rejects click instructions from these models for a pointing request.
+The name must match the button's accessibility label. If the local lookup fails, Ollama and Studio can return coordinates for a marker. TB rejects click instructions from these models for a pointing request.
 
 - **Mac** uses Accessibility. Make sure TB is enabled in **Privacy & Security → Accessibility**.
 - **Windows** uses UI Automation through a small program that comes with TB. Elevated windows, slow applications and security software can prevent a match. Windows doesn’t let TB click or type in an app that runs as administrator. Do that step yourself, or close the app and open it normally.

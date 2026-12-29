@@ -65,9 +65,9 @@ module.exports = async function checkControls(bar) {
     const created = once(app, "browser-window-created", { signal });
     const approval = approve(
       { ...request, signal: controller.signal },
-      (text, values) => translate(allow ? "zh-Hans" : "en", text, values),
+      translate,
       {
-        ...(allow ? { display, globalKeys: false, locale: "zh-Hans" } : {}),
+        ...(allow ? { display, globalKeys: false } : {}),
         onVisible: (visible) => visibility.push(visible),
         // What the app passes while it isn't listening.
         listen: false,
@@ -116,7 +116,7 @@ module.exports = async function checkControls(bar) {
         );
         assert.equal(
           await panel.webContents.executeJavaScript(
-            'document.documentElement.lang === "zh-Hans" && document.getElementById("title").textContent.startsWith("点按")',
+            'document.getElementById("title").textContent.startsWith("Click")',
           ),
           true,
         );

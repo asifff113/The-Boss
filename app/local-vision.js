@@ -189,10 +189,9 @@ class LocalVision {
       this.working,
     );
     this.speech.useLocalTranscription(
-      (audio, signal) =>
-        transcribe(audio, this.request, signal, this.language, this.tr),
+      (audio, signal) => transcribe(audio, this.request, signal, this.tr),
       this.partial && ((text) => this.partial(text)),
-      (text) => complete(text, this.shortcuts, this.language),
+      (text) => complete(text, this.shortcuts),
     );
   }
   voiceReady() {
@@ -308,7 +307,7 @@ class LocalVision {
           if (!signal.aborted) this.done(result);
           return;
         }
-        const step = this.shortcuts.match(text, this.language);
+        const step = this.shortcuts.match(text);
         const numbered = this.numbers?.(text);
         if (numbered) {
           const result = await numbered;
@@ -328,7 +327,7 @@ class LocalVision {
         return;
       }
       if (signal.aborted) return;
-      const target = pointTarget(text, this.language, 160)?.label;
+      const target = pointTarget(text, 160)?.label;
       const { studio } = this;
       const dialogue =
         !target && conversation(text, this.history, this.preferences);

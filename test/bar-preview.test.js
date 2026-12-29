@@ -134,7 +134,7 @@ function loadBar(options = {}) {
         if (name === "ui") emit = fn;
       },
     },
-    tr: (text, values) => translate("en", text, values),
+    tr: translate,
     closeSettings() {},
     openSettings() {
       sandbox.closeSheet();
@@ -1050,8 +1050,6 @@ test("a Windows capture failure suggests a setting without retrying or showing d
     assert.equal(opens, 1);
     assert.deepEqual(sent, [["result", 1, null, message]]);
   }
-  for (const locale of ["ko", "zh-Hans", "zh-Hant"])
-    assert.notEqual(translate(locale, guidance), guidance);
 });
 
 test("failed opens and playback release their own tracks before a retry", async () => {

@@ -1,4 +1,5 @@
 // Setup, the shortcut, downloads and the private model, without a desktop.
+const { translate } = require("../app/i18n");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
@@ -13,6 +14,8 @@ const { extract } = require("../app/connector");
 const { OnDevice, ModelServer, model, total } = require("../app/on-device");
 const { trouble, unanswered } = require("../app/trouble");
 const { setOption } = require("../app/options");
+const { marked } = require("./fixtures/marked");
+const { written } = require("./fixtures/ui-strings");
 
 const folder = (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tb-setup-"));
@@ -848,14 +851,13 @@ test("every problem names a way forward", () => {
 });
 
 test("a certificate that can’t be verified isn’t shown as a lost connection", () => {
-  const { tables } = require("../app/i18n");
-  const messages = Object.keys(tables.ko).filter((text) =>
+  const messages = [...written()].filter((text) =>
     text.includes("server certificate"),
   );
   assert.equal(messages.length, 3);
   for (const original of messages)
     for (const connection of ["openai", "gemini", "openrouter", "custom"])
-      for (const text of [original, tables.ko[original]]) {
+      for (const text of [original, marked(original)]) {
         const message = text.replace("{provider}", "Example");
         const options = { connection, platform: "linux", tr, original };
         const page = trouble(message, options);
@@ -864,10 +866,8 @@ test("a certificate that can’t be verified isn’t shown as a lost connection"
       }
 });
 
-test("a problem with your own server is worded for it in every language", () => {
-  const { tables, translate } = require("../app/i18n");
-  for (const locale of ["en", ...Object.keys(tables)]) {
-    const tr = (text, values) => translate(locale, text, values);
+test("a problem with your own server is worded for it", () => {
+  for (const tr of [translate, marked]) {
     const ask = (message) =>
       trouble(message, { connection: "custom", platform: "linux", tr });
     for (const message of [

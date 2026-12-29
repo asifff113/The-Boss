@@ -1,7 +1,7 @@
 {
   "name": "tb",
   "productName": "TB",
-  "version": "0.9.18",
+  "version": "0.9.19",
   "private": true,
   "description": "Control your desktop by voice or text",
   "author": "asifff113",
@@ -175,11 +175,7 @@
       "LICENSE"
     ],
     "electronLanguages": [
-      "en-US",
-      "en-GB",
-      "ko",
-      "zh-CN",
-      "zh-TW"
+      "en-US"
     ],
     "compression": "normal",
     "toolsets": {

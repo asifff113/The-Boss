@@ -25,10 +25,6 @@ const attempt = (fn) => async (value) => {
   }
 };
 const quietly = (fn) => (value) => attempt(fn)(value).catch(() => {});
-const languageName = (id) => {
-  const entry = prefs.languages.find((l) => l.id === id);
-  return entry?.native || entry?.label || tr("Automatic");
-};
 const askNames = {
   matters: "Moving, sending, buying, deleting",
   all: "Every click and keystroke",
@@ -416,7 +412,6 @@ const pages = {
         prefs.voice,
         attempt((on) => set("voice", on)),
       ),
-      section("language", tr("Language"), languageName(prefs.language)),
       prefs.voice &&
         toggles(
           tr("Start listening when TB opens"),
@@ -435,56 +430,6 @@ const pages = {
         ),
       hearing(),
     ];
-  },
-  language() {
-    const find = h("input.find", {
-      placeholder: tr("Search {count} languages", {
-        count: prefs.languages.length,
-      }),
-      "aria-label": tr("Search languages"),
-    });
-    const list = h("div");
-    const all = [
-      {
-        value: "auto",
-        title: tr("Automatic"),
-        detail: tr("Switches as you do"),
-        badge: tr("Suggested"),
-      },
-      ...prefs.languages.map((l) => ({
-        value: l.id,
-        title: l.native || l.label,
-        detail:
-          l.whisper === false && prefs.hears === "here"
-            ? tr("Typing only")
-            : l.native && l.native !== l.label
-              ? l.label
-              : "",
-      })),
-    ];
-    find.oninput = () => {
-      const query = find.value.trim().toLowerCase();
-      const shown = all.filter(
-        (l) =>
-          // Some have no name on this computer. A search by code finds them.
-          (query || l.title !== l.value) &&
-          (l.value + " " + l.title + " " + l.detail)
-            .toLowerCase()
-            .includes(query),
-      );
-      list.replaceChildren(
-        shown.length
-          ? choices(
-              tr("Language"),
-              shown,
-              prefs.language,
-              attempt((id) => set("language", id)),
-            )
-          : tip(tr("No language with that name.")),
-      );
-    };
-    find.oninput();
-    return [find, list];
   },
   ask() {
     const never = prefs.reviewMode === "never";
@@ -651,15 +596,11 @@ const pages = {
     ];
   },
   commands() {
-    const own = prefs.languages.find((l) => l.id === prefs.language)?.examples;
     return [
       h(
         ".cmds",
         null,
         ...[
-          ...(own && prefs.language !== "en"
-            ? own.map((text) => ["“" + text + "”", ""])
-            : []),
           ["“Scroll down”", "Any page"],
           ["“Open Calculator”", "Any app"],
           ["“Press Command A”", "Any keys"],
@@ -727,7 +668,6 @@ const titles = {
   models: ["More models", "ai"],
   switch: ["Switch AI", "ai"],
   voice: ["Voice", "main"],
-  language: ["Language", "voice"],
   ask: ["Ask before", "main"],
   access: ["Access", "main"],
   checks: ["Computer check", "access"],
@@ -923,14 +863,8 @@ function settingsBack() {
 // is being typed and the focused control.
 function applyPrefs(next) {
   prefs = next;
-  input.lang = prefs.language === "auto" ? "" : prefs.language;
   refresh();
-  if (
-    !page ||
-    recording ||
-    ["instructions", "models", "language"].includes(page)
-  )
-    return;
+  if (!page || recording || ["instructions", "models"].includes(page)) return;
   const top = $("settings").scrollTop;
   const list = () => [...$("settings").querySelectorAll("button, input")];
   const at = list().indexOf(document.activeElement);
@@ -966,7 +900,6 @@ sky
   .invoke("settings")
   .then(async (saved) => {
     setPlatform(saved.platform);
-    setUiLanguage(saved.locale);
     applyPrefs(saved);
     // A login launch stays quiet: no microphone, screen or ChatGPT process
     // until the bar is opened and the person asks.

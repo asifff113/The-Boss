@@ -7,6 +7,7 @@ const { longPause } = require("../app/commands");
 const { Speech } = require("../app/speech");
 const { endpoint } = require("../app/local-services");
 const { setImmediate: tick } = require("node:timers/promises");
+const { marked } = require("./fixtures/marked");
 class Mock {
   messages = [];
   account() {
@@ -518,7 +519,6 @@ function withWhisper(recognize, Transport = VisionOnly) {
   const signals = [];
   const { bot, events } = client(Transport, {
     localVoice: true,
-    language: "en",
     request: async (url, params) => {
       assert.equal(params.redirect, "error");
       if (url === endpoint("whisper") + "/health")
@@ -537,12 +537,14 @@ function withWhisper(recognize, Transport = VisionOnly) {
 test("ChatGPT explains unrecognized local speech without sending a turn", async () => {
   const { bot, events, push } = withWhisper(() => "[BLANK_AUDIO]");
   const { translate } = require("../app/i18n");
-  bot.tr = (text) => translate("zh-Hans", text);
+  bot.tr = marked;
   await bot.voiceReady();
   push(10, true);
   push(13);
   await tick();
-  assert.deepEqual(events, ["Whisper 未能识别指令。请再说一次或输入指令。"]);
+  assert.deepEqual(events, [
+    marked("Whisper didn’t recognize a command. Try again or type it."),
+  ]);
   assert(!bot.server.messages.some((m) => m.method === "turn/start"));
 });
 

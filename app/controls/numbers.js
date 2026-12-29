@@ -1,4 +1,4 @@
-const { chineseCommands, spoken } = require("../commands");
+const { spoken } = require("../commands");
 const { hit, pressable } = require("./map");
 
 const words =
@@ -18,15 +18,11 @@ const added = new Set(
     " ",
   ),
 );
-const chinese = [..."零一二三四五六七八九"];
-for (const tens of ["十", "二十", "三十", "四十"]) {
-  chinese.push(tens, ...chinese.slice(1, 10).map((one) => tens + one));
-}
 const limit = 48;
 const lifetime = 20000;
 
-function selection(value, names) {
-  const index = /^[1-9]\d?$/.test(value) ? Number(value) : names.indexOf(value);
+function selection(value) {
+  const index = /^[1-9]\d?$/.test(value) ? Number(value) : words.indexOf(value);
   return index > 0 && index <= limit ? index : 0;
 }
 
@@ -44,22 +40,14 @@ function names(value) {
 
 // Zero reserves malformed selections locally. Never guess a target or ask a
 // model to interpret an expired number, an extra clause or a partial match.
-function numberCommand(input, active = false, language) {
-  if (chineseCommands(language)) {
-    const phrase = input.trim().replace(/[。！.!]$/, "");
-    if (/^(?:显示编号|顯示編號)$/.test(phrase)) return "show";
-    if (/^(?:隐藏编号|隱藏編號)$/.test(phrase)) return "hide";
-    const pick = /^(?:点击编号|點擊編號) *(.*)$/s.exec(phrase);
-    if (pick) return selection(pick[1], chinese);
-    if (active && /^(?:点击|點擊)/.test(phrase)) return 0;
-  }
+function numberCommand(input, active = false) {
   const text = spoken(input);
   if (/^show (?:the )?numbers$/.test(text)) return "show";
   if (/^hide (?:the )?numbers$/.test(text)) return "hide";
   const match = /^click (?:number )?(.+)$/.exec(text);
   if (!match) return active && text === "click" ? 0 : undefined;
   const value = match[1].replaceAll("-", " ");
-  const index = selection(value, words);
+  const index = selection(value);
   if (index) return index;
   if (!active && !/^click number\b/.test(text) && names(value)) return;
   if (

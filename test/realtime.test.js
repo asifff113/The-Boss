@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { setImmediate: tick } = require("node:timers/promises");
 const Live = require("../app/realtime");
+const { marked } = require("./fixtures/marked");
 
 class Socket extends EventEmitter {
   readyState = 0;
@@ -304,8 +305,7 @@ test("Realtime connection failures use fixed messages without upstream text", ()
   const failed = "OpenAI Realtime connection failed. Try again.";
   const unavailable =
     "OpenAI Realtime is temporarily unavailable. Try again shortly.";
-  for (const locale of ["en", "ko", "zh-Hans", "zh-Hant"]) {
-    const tr = (text) => translate(locale, text);
+  for (const tr of [translate, marked]) {
     for (const [status, message] of [
       [401, "Check your OpenAI API key."],
       [403, "Check your OpenAI API key and access to this Realtime model."],
@@ -328,7 +328,6 @@ test("Realtime connection failures use fixed messages without upstream text", ()
       ws.emit("close");
       assert.ok(resumed);
       assert.deepEqual(errors, [tr(message)]);
-      if (locale !== "en") assert.notEqual(tr(message), message);
     }
     for (const [error, message] of [
       [
@@ -356,7 +355,6 @@ test("Realtime connection failures use fixed messages without upstream text", ()
         ),
       );
       assert.deepEqual(errors, [tr(message)]);
-      if (locale !== "en") assert.notEqual(tr(message), message);
     }
   }
 });

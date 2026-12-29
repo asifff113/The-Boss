@@ -36,6 +36,6 @@ I generated one clip per language with macOS speech synthesis, converted each to
 
 These are development examples. I used some of them to tune the language hints. For Arabic, Hindi, Japanese and Korean, TB supplies a short list of desktop terms to help Whisper spell common nouns. I haven’t measured how these results carry over to other speakers, accents, background noise or automatic language detection.
 
-[Raw transcripts and timings](whisper-languages.json) · [Test script](../../scripts/check-languages.js) · [Shortcut phrases](../../app/phrases.json)
+[Raw transcripts and timings](whisper-languages.json). In the saved results, `primary` is Base and `comparison` is Small.
 
-To try it on macOS, start [multilingual Whisper](../local.md#add-voice-with-whisper) and install FFmpeg. Run `node scripts/check-languages.js` in the TB checkout. The script uses the system voices named in the fixture. To compare a second local server on the same generated audio, set `TB_COMPARE_WHISPER_PORT` to its port. In the saved results, `primary` is Base and `comparison` is Small.
+TB has been English only since 0.9.19. The other languages, their shortcuts and the script for this test are gone. The results stay as a record of how the models compare.

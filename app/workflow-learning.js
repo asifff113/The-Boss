@@ -43,7 +43,7 @@ const phrases = [
   "press right",
 ];
 const shortcuts = new Map(
-  phrases.map((phrase) => [local(phrase, "auto").text, phrase]),
+  phrases.map((phrase) => [local(phrase).text, phrase]),
 );
 
 class WorkflowLesson {
@@ -71,7 +71,7 @@ class WorkflowLesson {
         return shortcuts.get(step.text);
       case "open": {
         const command = "open " + step.text;
-        const parsed = local(command, "auto");
+        const parsed = local(command);
         if (parsed?.action === "open" && parsed.text === step.text)
           return command;
         break;

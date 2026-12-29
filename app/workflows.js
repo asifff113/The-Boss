@@ -54,7 +54,7 @@ function compile(lines, allowStates) {
     const target = /^(click|wait for|expect) (.+)$/i.exec(command);
     const step = target
       ? { action: target[1].toLowerCase(), text: target[2].trim() }
-      : local(command, "auto");
+      : local(command);
     if (!step) throw Error("Unknown workflow step.");
     if (allowStates && target && step.action !== "click") {
       // Parse only the saved template. A runtime label never becomes syntax.

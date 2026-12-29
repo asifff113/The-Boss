@@ -9,7 +9,7 @@ function browserCommand(input) {
   const raw = withoutCommandPrefix(input.trimStart());
   const value = raw.trimEnd();
   if (!/^(?:(?:open|close)\s+)?browser\b/i.test(value)) return;
-  // A whole command can end like a sentence or say please, in any language.
+  // A whole command can end like a sentence or say please.
   // Only what someone types into a field gets long.
   if (value.length <= 100) {
     const step = local(value);

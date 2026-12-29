@@ -48,11 +48,8 @@ const { promisify } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
 const { setDefaultAutoSelectFamilyAttemptTimeout } = require("node:net");
 const {
-  languageCatalog,
-  languageCode,
-  languageInstructions,
+  instructions: languageInstructions,
   spokenStop,
-  whisperLanguage,
 } = require("./languages");
 const { LocalCommands, folders, programs, validate } = require("./commands");
 const { saveFile } = require("./save-file");
@@ -70,7 +67,6 @@ const {
   transcribe,
   endpoint,
   usePackagedWhisper,
-  expectLanguages,
   WhisperUnavailable,
 } = require("./local-services");
 const { WhisperServer } = require("./whisper");
@@ -187,13 +183,12 @@ const {
 } = require("./input-guard");
 const { idleSince } = require("./idle");
 const { x11Idle } = require("./x11-idle");
-const { language, translate } = require("./i18n");
+const { translate } = require("./i18n");
 // By default, each address of a server gets a quarter of a second to answer. On
 // a slow or busy line none of them makes it, and every download and request
 // fails, however often someone tries.
 setDefaultAutoSelectFamilyAttemptTimeout(1000);
-let locale = "en";
-const tr = (text, values) => translate(locale, text, values);
+const tr = translate;
 let visibility;
 const provider = () =>
   config.provider || availableKey(config, providerEnv) || "chatgpt";
@@ -354,7 +349,7 @@ function rememberRequest(text) {
   underway = null;
   request = {
     text,
-    number: numberCommand(text, numbers.active, config.language),
+    number: numberCommand(text, numbers.active),
   };
 }
 const carryOn = (text) =>
@@ -703,7 +698,6 @@ const guard = new Guard({
     let allowed;
     try {
       allowed = await approve(proposal, tr, {
-        locale,
         display: shared(),
         anchor:
           driver.gnome ||
@@ -767,7 +761,7 @@ function reviewMode() {
 // speech server here, people click or use the keys. It never goes to an AI.
 let answer, answered;
 async function canHearAnswer(signal) {
-  if (!voice || !whisperLanguage(config.language)) return false;
+  if (!voice) return false;
   return Promise.race([
     ready("whisper", fetch, signal).then(
       () => true,
@@ -777,14 +771,12 @@ async function canHearAnswer(signal) {
   ]);
 }
 function listenForAnswer({ words, answer: reply, level }) {
-  const language = languageCode(config.language);
   const heard = new Answer({
     rate: live?.rate || 24000,
     words,
     level,
     answer: reply,
-    transcribe: (audio, signal) =>
-      transcribe(audio, fetch, signal, language, tr),
+    transcribe: (audio, signal) => transcribe(audio, fetch, signal, tr),
   });
   answer = heard;
   return {
@@ -951,7 +943,6 @@ function change(name, value) {
   // These shape a session, so the next request starts a new one.
   if (
     [
-      "language",
       "preferences",
       "speed",
       "localVoice",
@@ -968,10 +959,7 @@ function settings() {
   if (waylandOnly)
     return {
       wayland: true,
-      locale,
       platform: process.platform,
-      language: languageCode(config.language),
-      languages: languageCatalog(),
     };
   // A broken autostart path must not stop the rest of Settings from loading.
   const loginStatus = login.status();
@@ -986,13 +974,10 @@ function settings() {
     configured: configured(),
     model: modelSettings(config, providerEnv)[connection] || chosen,
     models: modelSettings(config, providerEnv),
-    locale,
     credentials: credentials(config, providerEnv),
     customBaseUrl: config.customBaseUrl || "",
     // Who turns speech into text: this computer or the AI itself.
     hears: hearsDirectly() ? "ai" : "here",
-    language: languageCode(config.language),
-    languages: languageCatalog(),
     preferences: config.preferences || "",
     slow: !!config.slow,
     reviewMode: reviewMode(),
@@ -1102,7 +1087,6 @@ handle("setup", async (action, value) => {
   if (action === "helper" && ["ctl", "scr"].includes(value))
     return setup.showHelper(value);
   if (action === "listen") {
-    if (!whisperLanguage(config.language)) throw Error("Typing only.");
     return setup.startTrial(
       (signal) => ready("whisper", fetch, signal),
       (trialId) => {
@@ -3426,9 +3410,8 @@ function connect() {
     },
     audioEnabled: !!config.routerAudio,
     localVoice: mode === "chatgpt" && !!config.localVoice,
-    language: languageCode(config.language),
     preferences: [
-      languageInstructions(config.language),
+      languageInstructions,
       config.preferences,
       windowOnly.active &&
         "Only the selected window is shared. Use single native buttons at their centers, plain text or navigation keys. Use Page Up and Page Down to scroll. No global shortcuts, pointer gestures, app launches, clipboard or recording.",
@@ -3469,9 +3452,7 @@ function connect() {
       acted = false;
       if (!isWorkflow(text)) {
         // Built-in commands are over at once.
-        const local =
-          request.number !== undefined ||
-          shortcuts.match(text, config.language);
+        const local = request.number !== undefined || shortcuts.match(text);
         underway = local ? null : text;
         return undefined;
       }
@@ -3500,10 +3481,10 @@ function connect() {
       offerStop(token);
       return shot;
     },
-    point: (text) => inPlace(() => guard.point(text, config.language)),
+    point: (text) => inPlace(() => guard.point(text)),
     partial: (text) => ui("partial", text),
     numbers: (text) => {
-      const command = numberCommand(text, numbers.active, config.language);
+      const command = numberCommand(text, numbers.active);
       if (command !== undefined) return navigate(command);
       numbers.clear();
     },
@@ -3715,10 +3696,6 @@ async function startListening(requested, automatic) {
     setup.open("ai");
     return;
   }
-  if (!hearsDirectly() && !whisperLanguage(config.language))
-    throw Error(
-      "TB can’t turn this language into text on this computer yet. Type instead, or choose another language.",
-    );
   if (mac)
     await requestMicrophone(systemPreferences, null).catch((error) => {
       // Opening at login shouldn't greet anyone with a problem.
@@ -3834,7 +3811,7 @@ function runWorkflow(input, voice, failed) {
 // to model requests, numbered controls or the normal desktop driver.
 async function waylandCommand(event, input) {
   if (!bar?.isFocused() || event.sender !== bar.webContents) return;
-  const step = shortcuts.match(input, config.language);
+  const step = shortcuts.match(input);
   if (!["scroll", "copy_region", "open", "label"].includes(step?.action))
     return end("note", tr(localOnlyMessage));
   cancel();
@@ -3938,7 +3915,6 @@ async function runBrowser(command) {
             : !driver.gnome;
           if (!check()) return false;
           const accepted = await approve(browserProposal(control), tr, {
-            locale,
             display: primary(),
             anchor: layout.anchor(),
             globalKeys,
@@ -4187,7 +4163,7 @@ ipcMain.on("next", (event, act, updateRequest) => {
       isWorkflow(text) ||
       browserCommand(text) ||
       desktopCommand(text) ||
-      shortcuts.match(text, config.language)
+      shortcuts.match(text)
     )
       return;
     request.readOnly = true;
@@ -4197,9 +4173,7 @@ ipcMain.on("next", (event, act, updateRequest) => {
     );
   }
   const local =
-    number !== undefined ||
-    shortcuts.match(text, config.language) ||
-    isWorkflow(text);
+    number !== undefined || shortcuts.match(text) || isWorkflow(text);
   return run(act === "retry" || local ? text : carryOn(text), number);
 });
 async function run(input, command) {
@@ -4215,9 +4189,9 @@ async function run(input, command) {
   if (command === undefined) numbers.clear();
   const step =
     command === undefined
-      ? shortcuts.match(input, config.language)
+      ? shortcuts.match(input)
       : { action: "numbers", command };
-  const target = !step && pointTarget(input, config.language);
+  const target = !step && pointTarget(input);
   const saved = isWorkflow(input);
   // File operations stay local on GNOME. Replay still requests sharing.
   const localWorkflow = driver.gnome && saved && managesWorkflows(input);
@@ -4301,7 +4275,7 @@ async function run(input, command) {
         arm();
         status(tr("Looking at your screen"));
       }
-      if (await guard.point(input, config.language)) {
+      if (await guard.point(input)) {
         if (token === epoch) finish(tr("Marked"));
         return;
       }
@@ -4384,9 +4358,6 @@ else
   app.whenReady().then(() => {
     startedAtLogin = login.launchedAtLogin();
     if (!waylandOnly) login.repair();
-    const systemLanguages = app.getPreferredSystemLanguages();
-    locale = language(systemLanguages[0] || app.getLocale());
-    expectLanguages(systemLanguages);
     configPath = path.join(app.getPath("userData"), "preferences.json");
     if (driver.gnome) {
       const file = path.join(app.getPath("userData"), "gnome-session");
@@ -4410,7 +4381,7 @@ else
       try {
         const saved = JSON.parse(fs.readFileSync(configPath, "utf8"));
         if (saved && typeof saved === "object")
-          config = waylandOnly ? { language: saved.language } : askLess(saved);
+          config = waylandOnly ? {} : askLess(saved);
       } catch {
         console.warn("Could not read preferences. Using defaults.");
       }
@@ -4480,10 +4451,8 @@ else
       });
       setup = new Setup({
         permissions: permissionState,
-        transcribe: (audio, signal) =>
-          transcribe(audio, fetch, signal, languageCode(config.language), tr),
-        isScroll: (text) =>
-          shortcuts.match(text, config.language)?.action === "scroll",
+        transcribe: (audio, signal) => transcribe(audio, fetch, signal, tr),
+        isScroll: (text) => shortcuts.match(text)?.action === "scroll",
         stopListening: () => {
           ui("reset");
           bar.hide();

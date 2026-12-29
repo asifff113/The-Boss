@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { isGnomeWayland } = require("../app/gnome");
-const { language, translate } = require("../app/i18n");
+const { translate } = require("../app/i18n");
 
 const fail = (error) => {
   console.error(error);
@@ -87,11 +87,7 @@ app.whenReady().then(async () => {
   const stop = () => run('sky.send("stop")');
 
   // Numbering needs a local control map, which Wayland doesn't provide.
-  const locale = language(
-    app.getPreferredSystemLanguages()[0] || app.getLocale(),
-  );
   const unavailable = translate(
-    locale,
     "No supported controls found in the active window.",
   );
   await until(() => run('typeof prefs === "object" && !!prefs'), "settings");

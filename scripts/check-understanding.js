@@ -130,7 +130,6 @@ async function attempt(win, task) {
     provider: device ? "here" : "chatgpt",
     model: device ? model.id : process.env.TB_MODEL,
     server: () => device.start(),
-    language: "auto",
     preferences: process.env.TB_PREFERENCES || "",
     arm() {},
     status() {},

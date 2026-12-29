@@ -143,14 +143,14 @@ test("safe shortcuts, launches, waits and scrolls survive a round trip", async (
   const { run, actions } = setup(t);
   const lesson = new WorkflowLesson("travel");
   const steps = [
-    local("open browser", "auto"),
+    local("open browser"),
     { action: "wait" },
-    local("find on page", "auto"),
+    local("find on page"),
     { action: "type", text: "original" },
-    local("press enter", "auto"),
-    local("scroll up 212", "auto"),
-    local("scroll down", "auto"),
-    local("press tab", "auto"),
+    local("press enter"),
+    local("scroll up 212"),
+    local("scroll down"),
+    local("press tab"),
   ];
   lesson.add(steps);
   await run(lesson.draft());
@@ -176,7 +176,7 @@ test("a saved “press next” step still means Page Down", async (t) => {
 });
 
 test("a failed, partial, unsafe or overlong lesson cannot become a draft", () => {
-  const first = local("new tab", "auto");
+  const first = local("new tab");
   for (const unsupported of [
     { action: "copy_region" },
     { action: "press", text: "1" },

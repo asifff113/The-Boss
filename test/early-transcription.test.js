@@ -11,6 +11,7 @@ const { OpenRouter } = require("../app/openrouter");
 const { DeepSeek } = require("../app/deepseek");
 const { complete } = require("../app/complete");
 const { LocalCommands } = require("../app/commands");
+const { marked } = require("./fixtures/marked");
 
 function setup(Client, recognize, partial) {
   const actions = [],
@@ -170,14 +171,17 @@ for (const Client of [LocalVision, Vercel, CustomGateway]) {
         () => late.promise,
       );
       const { translate } = require("../app/i18n");
-      client.tr = (key, values) => translate("zh-Hans", key, values);
+      client.tr = marked;
       input(13);
       late.reject(new DOMException("deadline", "TimeoutError"));
       await tick();
       assert.equal(signals.length, 1);
       assert.deepEqual(actions, []);
       assert.deepEqual(errors, [
-        "本地 Whisper 超过 30 秒未完成识别。请缩短指令或换用更小的 Whisper 模型。",
+        marked(
+          "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.",
+          { seconds: 30 },
+        ),
       ]);
     },
   );
@@ -370,10 +374,8 @@ test("only a whole command that can’t go on skips the longer wait", () => {
     "Take a screenshot",
     "Press the left arrow key",
     "Show numbers",
-    "向下滚动",
-    "打开 Chrome",
   ])
-    assert(complete(text, commands, "auto"), text);
+    assert(complete(text, commands), text);
   for (const text of [
     "Click",
     "Double click",
@@ -389,7 +391,7 @@ test("only a whole command that can’t go on skips the longer wait", () => {
     "What does this",
     "",
   ])
-    assert(!complete(text, commands, "auto"), text);
+    assert(!complete(text, commands), text);
   // Looking at the words doesn't use up the follow-up.
   assert.deepEqual(commands.match("a little more"), {
     action: "scroll",
@@ -397,59 +399,17 @@ test("only a whole command that can’t go on skips the longer wait", () => {
   });
 });
 
-test("Spanish scroll transcripts from Whisper stay local only for whole commands", async () => {
-  for (const verb of ["desplazate", "desplásate"]) {
-    for (const [direction, dy] of [
-      ["abajo", 600],
-      ["arriba", -600],
-    ]) {
-      const text = verb + " hacia " + direction;
-      for (const language of ["es", "auto"]) {
-        const { client, input, signals, actions, errors } = setup(
-          DeepSeek,
-          () => text + ".",
-        );
-        client.language = language;
-        input(13);
-        await tick();
-        assert.deepEqual(errors, []);
-        assert.equal(signals.length, 1);
-        assert.deepEqual(actions, [{ action: "scroll", dy }], text);
-        assert.equal(client.shortcuts.peek("No " + text, language), undefined);
-        assert.equal(
-          client.shortcuts.peek(text + " y haz clic", language),
-          undefined,
-        );
-        assert.equal(client.shortcuts.peek(text, "fr"), undefined);
-        client.close();
-      }
-    }
-  }
-});
-
-test("a Simplified Whisper transcript stays local with Traditional Chinese selected", async () => {
-  const { client, input, actions, errors } = setup(
-    CustomGateway,
-    () => "向下滚动。",
-  );
-  client.language = "zh-Hant";
-  input(13);
-  await tick();
-  assert.deepEqual(errors, []);
-  assert.deepEqual(actions, [{ action: "scroll", dy: 600 }]);
-});
-
-test("a Chinese Chrome transcript opens locally without a frame or gateway request", async () => {
+test("a Chrome transcript opens locally without a frame or gateway request", async () => {
   const { client, input, signals, actions, errors } = setup(
     CustomGateway,
-    () => "打开 Chrome。",
+    () => "Open Chrome.",
   );
-  client.language = "zh-Hant";
   input(13);
   await tick();
   assert.deepEqual(errors, []);
   assert.equal(signals.length, 1);
   assert.deepEqual(actions, [{ action: "open", text: "chrome" }]);
+  assert.equal(client.shortcuts.peek("Don't open Chrome"), undefined);
 });
 
 test("an early timeout is discarded if the speaker resumes", async () => {
@@ -531,7 +491,7 @@ function busySpeech(recognize, working = () => true) {
   speech.useLocalTranscription(
     recognize,
     (text) => events.push("partial " + text),
-    (text) => complete(text, new LocalCommands(), "en"),
+    (text) => complete(text, new LocalCommands()),
   );
   const input = async (n, level = 0) => {
     for (let i = 0; i < n; i++) {

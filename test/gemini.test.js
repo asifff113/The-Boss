@@ -14,6 +14,7 @@ const {
   credentials,
   readKey,
 } = require("../app/providers");
+const { marked } = require("./fixtures/marked");
 
 const image = "data:image/jpeg;base64,";
 const blue = image + "Ymx1ZQ==",
@@ -717,13 +718,10 @@ test("Gemini Live opening errors use fixed messages without keys or upstream tex
   const certificate =
     "Could not verify the Gemini Live server certificate. Check your device clock or contact your network administrator.";
   const unknown = "Gemini Live connection failed. Try again.";
-  for (const [provider, locale] of [
-    ["gemini", "en"],
-    ["routerlive", "ko"],
-    ["gemini", "zh-Hans"],
-    ["routerlive", "zh-Hant"],
+  for (const [provider, tr] of [
+    ["gemini", translate],
+    ["routerlive", marked],
   ]) {
-    const tr = (text) => translate(locale, text);
     for (const [code, message] of [
       [
         "ECONNREFUSED",
@@ -747,7 +745,6 @@ test("Gemini Live opening errors use fixed messages without keys or upstream tex
         "ECONNREFUSED " + socket.url + " " + socket.headers?.Authorization;
       socket.emit("error", Object.assign(Error(raw), { code }));
       await assert.rejects(pending, { message: tr(message) });
-      if (locale !== "en") assert.notEqual(tr(message), message);
       assert.equal(socket.readyState, 3);
       assert.deepEqual(socket.sent, []);
     }
@@ -780,15 +777,13 @@ test("Gemini Live offers another AI for Google's explicit location rejection", a
   const reason = Buffer.from("User location is not supported for the API use.");
   const original =
     "Gemini isn’t available in your location. Choose another AI.";
-  for (const locale of ["en", "ko", "zh-Hans", "zh-Hant"]) {
-    const tr = (text) => translate(locale, text);
+  for (const tr of [translate, marked]) {
     const { bot, errors } = setup(t, "gemini", { tr });
     const pending = bot.voiceReady();
     const ws = bot.ws;
     ws.open();
     ws.emit("close", 1007, reason);
     await assert.rejects(pending, { message: tr(original) });
-    if (locale !== "en") assert.notEqual(tr(original), original);
     const page = trouble(tr(original), { connection: "gemini", tr, original });
     assert.equal(page.text, tr(original));
     assert.equal(page.right.act, "setup:ai");
@@ -845,11 +840,9 @@ test("Gemini Live tells a used-up quota and a failing service from a lost connec
       ws.emit("close", code, reason && Buffer.from(reason));
       assert.equal(errors.length, 1);
       assert(!reason || !errors[0].includes(reason), "it stays private");
-      for (const locale of ["en", "ko", "zh-Hans", "zh-Hant"]) {
-        const tr = (text, values) => translate(locale, text, values);
+      for (const tr of [translate, marked]) {
         const page = trouble(errors[0], { connection: provider, tr });
         assert.equal(page.id, id, `${code} ${reason}`);
-        if (locale !== "en") assert.doesNotMatch(page.text, /Try again|Check/);
       }
     }
 });

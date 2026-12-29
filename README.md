@@ -6,7 +6,7 @@
 
 **TB is a free AI desktop agent for macOS, Windows and Linux.** Tell it what to do by voice or text. It can open apps, point to buttons, click, scroll and type across windows. Sign in with ChatGPT, use your own API key, or [keep everything on your computer](docs/local.md). Voice works as soon as you install it on Mac and Windows.
 
-**[Download TB](#download)** · [33-second demo](https://saadkamal.github.io/tb/#demo) · [Quick start](#quick-start) · [Compare with Skydive](#tb-vs-openai-skydive) · [FAQ](#frequently-asked-questions) · [74 languages](docs/languages/README.md)
+**[Download TB](#download)** · [33-second demo](https://saadkamal.github.io/tb/#demo) · [Quick start](#quick-start) · [Compare with Skydive](#tb-vs-openai-skydive) · [FAQ](#frequently-asked-questions)
 
 **📣 [Thank you, and where I want to take TB](ANNOUNCEMENT.md).** A note from Saad to everyone who’s using TB or helping to build it.
 
@@ -27,13 +27,13 @@
 
 ## Download
 
-[TB 0.9.18](https://github.com/asifff113/The-Boss/releases/tag/v0.9.18) · [SHA-256 checksums](https://github.com/asifff113/The-Boss/releases/download/v0.9.18/SHA256SUMS) · [Build from source](#build-from-source)
+[TB 0.9.19](https://github.com/asifff113/The-Boss/releases/tag/v0.9.19) · [SHA-256 checksums](https://github.com/asifff113/The-Boss/releases/download/v0.9.19/SHA256SUMS) · [Build from source](#build-from-source)
 
 | Desktop               | Download                                                                                                                                                                                                                       | First launch                                                                                                             |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| macOS · Apple Silicon | [**Mac installer (.dmg)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.18/TB-0.9.18-mac-arm64.dmg) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.18/TB-0.9.18-mac-arm64.zip)       | Open the DMG and drag TB to Applications.                                                                           |
-| Windows · x64         | [**Windows installer (.exe)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.18/TB-0.9.18-win-x64-Setup.exe) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.18/TB-0.9.18-win-x64.zip) | Run Setup. For the ZIP, extract the whole folder and open `TB.exe`.                                                 |
-| Linux · x64           | [**AppImage**](https://github.com/asifff113/The-Boss/releases/download/v0.9.18/TB-0.9.18-linux-x64.AppImage) · [tar.gz](https://github.com/asifff113/The-Boss/releases/download/v0.9.18/TB-0.9.18-linux-x64.tar.gz)        | Install the [desktop tools](docs/linux.md) and make the AppImage executable. For tar.gz, extract it and run `./tb`. |
+| macOS · Apple Silicon | [**Mac installer (.dmg)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.19/TB-0.9.19-mac-arm64.dmg) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.19/TB-0.9.19-mac-arm64.zip)       | Open the DMG and drag TB to Applications.                                                                           |
+| Windows · x64         | [**Windows installer (.exe)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.19/TB-0.9.19-win-x64-Setup.exe) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.19/TB-0.9.19-win-x64.zip) | Run Setup. For the ZIP, extract the whole folder and open `TB.exe`.                                                 |
+| Linux · x64           | [**AppImage**](https://github.com/asifff113/The-Boss/releases/download/v0.9.19/TB-0.9.19-linux-x64.AppImage) · [tar.gz](https://github.com/asifff113/The-Boss/releases/download/v0.9.19/TB-0.9.19-linux-x64.tar.gz)        | Install the [desktop tools](docs/linux.md) and make the AppImage executable. For tar.gz, extract it and run `./tb`. |
 
 **The Mac and Windows downloads are signed.** Apple also notarized the Mac app and disk image.
 
@@ -105,36 +105,11 @@ Where global shortcuts work, press <kbd>Esc</kbd> during a task to stop. Press i
 
 **Want to use your mouse while it works?** Go ahead. On Mac and Windows, TB shows its own blue pointer, and moving your mouse doesn’t stop it. Typing does, and so does **Stop**. [How it shares the mouse](docs/commands.md#your-mouse-and-tb)
 
-### Use your language
+### English only
 
-<p align="center">
-  <a href="docs/languages/es.md">Español</a> ·
-  <a href="docs/languages/fr.md">Français</a> ·
-  <a href="docs/languages/de.md">Deutsch</a> ·
-  <a href="docs/languages/pt-BR.md">Português</a> ·
-  <a href="docs/languages/ar.md">العربية</a> ·
-  <a href="docs/languages/sw.md">Kiswahili</a> ·
-  <a href="docs/languages/hi.md">हिन्दी</a> ·
-  <a href="docs/languages/bn.md">বাংলা</a> ·
-  <a href="docs/languages/zh.md">简体中文</a> ·
-  <a href="docs/languages/ja.md">日本語</a> ·
-  <a href="docs/languages/ko.md">한국어</a> ·
-  <a href="docs/languages/README.md"><strong>All languages →</strong></a>
-</p>
+TB listens in English, answers in English and shows only English. It always reads speech as English, so a short request is never taken for another language. You can still ask it to write or translate text in another language.
 
-Onboarding, settings, and the main controls follow your operating system’s preferred language, with English as the fallback. The app includes English, Korean, Simplified Chinese and Traditional Chinese.
-
-For Chinese, an explicit script (`zh-Hans` or `zh-Hant`) takes priority. Otherwise Taiwan, Hong Kong, and Macao use Traditional Chinese and other Chinese locales use Simplified Chinese.
-
-**Settings → Voice → Language** controls commands and replies independently. Changing the interface language does not change built-in command syntax or which languages a model understands.
-
-[Read TB’s README in 74 languages](docs/languages/README.md). Each guide covers installation, permissions, choosing a model, local voice control, latency, costs and troubleshooting. I kept the setting names in English so you can find them in the app.
-
-Does a sentence sound awkward in your language? [Suggest a correction in a comment](https://github.com/asifff113/The-Boss/discussions/176). You can reply in your own language.
-
-Open **Settings → Voice → Language**. Leave it on **Automatic** to switch languages, or pick one for short voice commands and replies.
-
-Try typing `Desplázate hacia abajo`, `مرر للأسفل`, `Sogeza chini` or `向下滚动` in Automatic mode. All four scroll down locally. More complex requests depend on your model. The speech model in the Mac and Windows apps understands many languages. [See which commands it recognized and how long they took](docs/benchmarks/whisper.md).
+[See how well the speech models recognize short commands](docs/benchmarks/whisper.md).
 
 ## TB vs. OpenAI Skydive
 

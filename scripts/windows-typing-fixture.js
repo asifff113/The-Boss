@@ -18,7 +18,7 @@ async function typeInField({
   assert(["editor", "address", "switch", "stop"].includes(mode));
   const text =
     mode === "address" ? "https://example.invalid/" : "A harmless sentence.";
-  const step = local("type " + text, "en", "win32");
+  const step = local("type " + text, "win32");
   validate([step]);
   assert(step.action === "type" && step.text === text);
   const { signal } = guard;

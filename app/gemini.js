@@ -390,7 +390,7 @@ class Gemini {
       .trim()
       .replace(/[.!?]+$/, "")
       .trim();
-    const step = local(text, this.language);
+    const step = local(text);
     const newTab = step?.action === "press" && step.text === "primary+t";
     turn.builtin =
       step?.action === "scroll" || newTab || /^press space$/i.test(text)

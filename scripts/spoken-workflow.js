@@ -21,7 +21,6 @@ module.exports = async function spokenWorkflow(server, run, request = fetch) {
     null,
     {
       provider: "ollama",
-      language: "en",
       arm() {},
       cancel() {},
       status() {},

@@ -7,6 +7,7 @@ const {
   verifyManifest,
 } = require("../app/updates");
 const { translate } = require("../app/i18n");
+const { marked } = require("./fixtures/marked");
 const release = (version, ...names) => ({
   tag_name: "v" + version,
   assets: names.map((name) => ({
@@ -128,26 +129,22 @@ test("download and restart are separate user choices", async () => {
   assert.equal(events.filter((e) => e === "download").length, 1);
   assert.deepEqual(events.slice(-2), ["stop", "install"]);
 });
-test("Chinese update prompts preserve version numbers and the choice to defer", async () => {
-  for (const [locale, download] of [
-    ["zh-Hans", "下载更新"],
-    ["zh-Hant", "下載更新"],
-  ]) {
-    let prompt;
-    const { client, events } = fixture([], {
-      tr: (text, values) => translate(locale, text, values),
-      ask: async (options) => {
-        prompt = options;
-        return false;
-      },
-    });
-    await client.check();
-    assert.equal(prompt.action, download);
-    assert.match(prompt.title, /TB 0\.10\.1/);
-    assert.match(prompt.text, /0\.6\.2/);
-    assert.deepEqual(events, []);
-  }
+test("update prompts keep version numbers and the choice to defer", async () => {
+  let prompt;
+  const { client, events } = fixture([], {
+    tr: marked,
+    ask: async (options) => {
+      prompt = options;
+      return false;
+    },
+  });
+  await client.check();
+  assert.equal(prompt.action, marked("Download update"));
+  assert.match(prompt.title, /TB 0\.10\.1/);
+  assert.match(prompt.text, /0\.6\.2/);
+  assert.deepEqual(events, []);
 });
+
 test("an active task blocks installation even if it starts inside the confirmation dialog", async () => {
   let n = 0;
   const { client, events } = fixture([true, true], { busy: () => ++n > 1 });

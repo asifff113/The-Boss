@@ -1,4 +1,3 @@
-const { whisperLanguage } = require("./languages");
 const { cleanTranscript } = require("./commands");
 const { translate } = require("./i18n");
 // The only configurable part of a local endpoint is its TCP port. Never follow
@@ -25,7 +24,7 @@ class WhisperUnavailable extends Error {
   constructor(
     text = "The service at {url} did not report ready. Check the whisper-server port and model.",
   ) {
-    super(translate("en", text, { url: endpoint("whisper") }));
+    super(translate(text, { url: endpoint("whisper") }));
     this.text = text;
   }
 }
@@ -215,22 +214,16 @@ async function discover(provider, request = fetch, checkSpeech = true) {
     speech: provider === "minicpm" ? !result.error : await speech,
   };
 }
-// Short utterances in these scripts are prone to homophones and romanization.
-// Use nouns only. An echoed hint must never be an executable command. Words of
-// one language pull a clip towards it, so they only go with that language.
-const vocabulary = {
-  en: "Chrome, Gmail, Google Docs, Excel, Slack, YouTube, Spotify, browser, tab, window, folder, desktop, spreadsheet, document, calendar, settings, button, workflow.",
-  ar: "الحاسوب، الآلة الحاسبة، المتصفح، البريد، الإعدادات، التقويم.",
-  hi: "डेस्कटॉप, कैलकुलेटर, ब्राउज़र, ईमेल, सेटिंग्स, कैलेंडर।",
-  ja: "デスクトップ、電卓、ブラウザ、メール、設定、カレンダー。",
-  ko: "데스크톱, 계산기, 브라우저, 메일, 설정, 달력.",
-};
+// Names of apps and things that short requests are about. An echoed hint must
+// never be an executable command.
+const hint =
+  "Chrome, Gmail, Google Docs, Excel, Slack, YouTube, Spotify, browser, tab, window, folder, desktop, spreadsheet, document, calendar, settings, button, workflow.";
 // A request that hit its own deadline, not a turn the person cancelled.
 // The message reports the limit, so it can't drift from the timer.
 function timeoutError(error, signal, ms, text, tr) {
   if (error?.name !== "TimeoutError" || signal?.aborted) return error;
   const values = { seconds: ms / 1000 };
-  return Error(tr ? tr(text, values) : translate("en", text, values), {
+  return Error(tr ? tr(text, values) : translate(text, values), {
     cause: error,
   });
 }
@@ -262,35 +255,9 @@ function speechWindow(audio) {
   const positions = Math.max(1024, Math.ceil((audio.length - 44) / 640) + 512);
   if (positions < fullWindow) return positions;
 }
-// The languages this computer is set to, as Whisper names them.
-let own = [];
-function expectLanguages(tags) {
-  const known = tags.map((tag) => whisperLanguage(tag.split("-")[0]));
-  own = [...new Set(known)].filter((token) => token && token !== "auto");
-}
-// The small model easily takes a short request for another language: it hears
-// Polish in "Abre Chrome". So this computer's own languages count for ten times
-// as much, and English for three times, since most apps have English names. On
-// an English computer that would drown out every other language.
-function likeliest(odds) {
-  const weighed = own.some((token) => token !== "en");
-  const weight = (token) =>
-    !weighed ? 1 : token === "en" ? 3 : own.includes(token) ? 10 : 1;
-  let best = null,
-    most = 0;
-  for (const [token, odd] of Object.entries(odds ?? {}))
-    if (odd * weight(token) > most) {
-      best = token;
-      most = odd * weight(token);
-    }
-  return best;
-}
-async function transcribe(wav, request, signal, language, tr) {
-  const token = whisperLanguage(language);
-  if (!token)
-    throw Error(
-      "Whisper has no speech model for this language. Type a command or choose another connection.",
-    );
+// Always in English. Left to guess, the small model easily takes a short request
+// for another language.
+async function transcribe(wav, request, signal, tr) {
   // Start the server before the time limit for this clip begins.
   const server = packaged;
   const url = server
@@ -299,7 +266,7 @@ async function transcribe(wav, request, signal, language, tr) {
   const audio = Buffer.from(wav.split(",")[1], "base64");
   const limit = whisperTimeout * parts(audio);
   const window = server?.inferenceMs >= 300 && speechWindow(audio);
-  async function read(spoken, report) {
+  async function read() {
     const form = new FormData();
     form.append(
       "file",
@@ -307,12 +274,11 @@ async function transcribe(wav, request, signal, language, tr) {
       "command.wav",
     );
     if (window) form.append("audio_ctx", window);
-    form.append("response_format", report ? "verbose_json" : "json");
+    form.append("response_format", "json");
     form.append("temperature", "0");
-    form.append("language", spoken);
+    form.append("language", "en");
     form.append("translate", "false");
-    const hint = vocabulary[spoken];
-    if (hint) form.append("prompt", hint);
+    form.append("prompt", hint);
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
     const timeout = (error) => {
       if (server && !signal.aborted && error?.name === "TimeoutError")
@@ -352,29 +318,16 @@ async function transcribe(wav, request, signal, language, tr) {
       throw Error("Missing local transcript.");
     // A longer request can come back in several lines.
     const line = data.text.replace(/\s+/g, " ");
-    const trimmed = cleanTranscript(line, language);
+    const trimmed = cleanTranscript(line);
     const empty =
-      (hint && hint.replace(/[.。]+$/u, "") === trimmed) ||
+      hint.slice(0, -1) === trimmed ||
       /^(?:\[.*\]|\(.*\)|♪.*|you|thank you|thanks for watching)$/i.test(
         trimmed,
       );
-    return { text: empty ? "" : trimmed, odds: data.language_probabilities };
+    return empty ? "" : trimmed;
   }
   const started = performance.now();
-  let text;
-  if (server && token === "auto") {
-    // Whisper can write one language and say how likely each one is, for the
-    // same work as finding the language first. Start with the one that was
-    // spoken last, and read again only if it was another.
-    const guess = server.spoken ?? own[0] ?? "en";
-    const first = await read(guess, true);
-    const spoken = likeliest(first.odds);
-    text =
-      spoken === guess
-        ? first.text
-        : (await read(spoken ?? "auto", false)).text;
-    if (text && spoken) server.spoken = spoken;
-  } else ({ text } = await read(token, false));
+  const text = await read();
   if (server) {
     // Estimate the cost of the next full window. Otherwise a 290 ms read
     // with less padding can queue a much slower preview ahead of the command.
@@ -386,7 +339,6 @@ async function transcribe(wav, request, signal, language, tr) {
 module.exports = {
   WhisperUnavailable,
   usePackagedWhisper,
-  expectLanguages,
   canPreviewSpeech,
   studioId,
   endpoint,

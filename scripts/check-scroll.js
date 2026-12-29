@@ -71,7 +71,6 @@ async function run(web) {
     provider: chat ? "chatgpt" : "ollama",
     model: chat ? model : "unused",
     localVoice: true,
-    language: "en",
     request,
     arm() {},
     prepare() {},

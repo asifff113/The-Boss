@@ -7,6 +7,7 @@ const {
 } = require("../app/browser-commands");
 const { question } = require("../app/controls/question");
 const { translate } = require("../app/i18n");
+const { marked } = require("./fixtures/marked");
 
 test("browser commands keep the older app launcher and unrelated requests intact", () => {
   for (const phrase of [
@@ -16,9 +17,7 @@ test("browser commands keep the older app launcher and unrelated requests intact
     "open browser, please",
     "open my browser",
     "open browser！",
-    "Browser öffnen",
-    "Browser öffnen.",
-    "TB, Browser öffnen!",
+    "open browser.",
     "find Browser in the menu",
     "type browser type Search = hi",
   ])
@@ -114,8 +113,7 @@ test("a scope is explicit and never changes the meaning of an old label or typed
 });
 
 test("a scoped review names the site and group even for a risky button or menu choice", () => {
-  for (const locale of ["en", "ko", "zh-Hans", "zh-Hant"]) {
-    const tr = (s, v) => translate(locale, s, v);
+  for (const tr of [translate, marked]) {
     for (const command of [
       "click Delete",
       "type City = Seoul",
@@ -132,16 +130,12 @@ test("a scoped review names the site and group even for a risky button or menu c
       assert.ok(result.details.includes("Flights"));
       assert.ok((result.title + result.details).includes(step.name));
       if (step.text) assert.ok(result.details.includes("Seoul"));
-      if (locale !== "en") {
-        assert.doesNotMatch(result.title, /Choose an option/);
-        assert.doesNotMatch(result.details, /Inside /);
+      if (tr === marked) {
+        // Every sentence goes through the app's own text function.
+        assert.match(result.title, /«/);
+        assert.match(result.details, /«/);
       }
     }
-    if (locale !== "en")
-      assert.notEqual(
-        tr(browserMessage("unconfirmed")),
-        browserMessage("unconfirmed"),
-      );
   }
 });
 
@@ -151,7 +145,7 @@ test("review shows hidden characters in browser labels, groups and option names"
     ...step,
     origin: "https://sample.invalid",
   });
-  const result = question(proposal, (s, v) => translate("en", s, v));
+  const result = question(proposal, translate);
   assert.ok(result.title.includes("C[U+3164]D"));
   assert.ok(result.details.includes("A[U+3164]B"));
   assert.ok(result.details.includes("E[U+3164]F"));
@@ -165,14 +159,12 @@ test("browser questions identify the site, a replacement, and risky controls wit
     name: "Search",
     text: "🍓\n\u202etest",
   });
-  for (const locale of ["en", "ko", "zh-Hans", "zh-Hant"]) {
-    const tr = (s, v) => translate(locale, s, v);
+  for (const tr of [translate, marked]) {
     const words = question(proposal, tr, { voice: true });
     assert.equal(words.spoken, false);
     assert.ok(words.title.includes("Search"));
     assert.ok(words.details.includes(origin));
     assert.match(words.details, /🍓↵\n\[U\+202E\]test/);
-    if (locale !== "en") assert.doesNotMatch(words.title, /Replace text/);
     for (const name of ["Pay", "Delete", "Send", "Accept", "Find"]) {
       const q = browserProposal({
         origin,

@@ -309,17 +309,13 @@ class Subscription {
       this.shortcuts ??= new LocalCommands();
       this.request ??= fetch;
       this.speech.useLocalTranscription(
-        (audio, signal) =>
-          transcribe(audio, this.request, signal, this.language, this.tr),
+        (audio, signal) => transcribe(audio, this.request, signal, this.tr),
         this.partial && ((text) => this.partial(text)),
         (text) => {
           // A screenshot may still have a qualifier. Only navigation and
           // numbered controls can skip the longer pause.
-          const step = this.shortcuts.peek(text, this.language);
-          return (
-            (!step || navigation(step)) &&
-            complete(text, this.shortcuts, this.language)
-          );
+          const step = this.shortcuts.peek(text);
+          return (!step || navigation(step)) && complete(text, this.shortcuts);
         },
       );
     }
@@ -439,7 +435,7 @@ class Subscription {
         if (!this.closed && g === this.generation) this.done(result);
         return;
       }
-      const step = this.shortcuts.match(text, this.language);
+      const step = this.shortcuts.match(text);
       const numbered = this.numbers?.(text);
       if (numbered) {
         const result = await numbered;
