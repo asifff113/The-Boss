@@ -110,11 +110,11 @@ async function check(signal, start) {
     throw cli.signedOut(service);
 }
 
-const flags = ({ model, rulesFile, format }) => [
+const flags = ({ model, effort = "low", rulesFile, format }) => [
   "--print",
   "--verbose",
   ...["--model", model],
-  ...["--effort", "low"],
+  ...["--effort", effort],
   ...["--input-format", "stream-json"],
   ...["--output-format", "stream-json"],
   ...["--tools", ""],
@@ -171,8 +171,8 @@ function reader(structured) {
 
 // One run that has started and waits for its only message.
 class Run {
-  constructor({ model, rules, format, start = spawn }) {
-    this.key = JSON.stringify([model, rules, format]);
+  constructor({ model, effort = "low", rules, format, start = spawn }) {
+    this.key = JSON.stringify([model, effort, rules, format]);
     const file = program();
     this.folder = mkdtempSync(join(tmpdir(), "tb-claude-"));
     this.events = reader(!!format);
@@ -186,7 +186,7 @@ class Run {
     try {
       const rulesFile = join(this.folder, "rules.txt");
       writeFileSync(rulesFile, rules, { mode: 0o600 });
-      this.child = start(file, flags({ model, rulesFile, format }), {
+      this.child = start(file, flags({ model, effort, rulesFile, format }), {
         cwd: this.folder,
         env: cli.environment(),
         windowsHide: true,
@@ -269,20 +269,23 @@ class Run {
   }
 }
 
-const shape = ({ model, messages, tool, start }) => ({
+const shape = ({ model, effort, messages, tool, start }) => ({
   model,
+  effort: effort || "low",
   rules: cli.rules(messages, tool),
   format: tool && cli.schema(tool),
   start,
 });
 // `standby` is a run that started early. It counts only if it got the very same
 // model, rules and format.
-async function reply({ model, messages, tool, signal, start, standby }) {
+async function reply(request) {
+  const { messages, signal, standby } = request;
   signal.throwIfAborted();
-  const options = shape({ model, messages, tool, start });
-  const { rules, format } = options;
+  const options = shape(request);
+  const { model, effort, rules, format } = options;
   const fits =
-    standby?.usable && standby.key === JSON.stringify([model, rules, format]);
+    standby?.usable &&
+    standby.key === JSON.stringify([model, effort, rules, format]);
   if (!fits) standby?.end();
   const run = fits ? standby : new Run(options);
   const content = cli.turns(messages).map(({ text, image }) =>
@@ -323,6 +326,7 @@ class ClaudeCode extends cli.OfficialClient {
       this.standby = new Run(
         shape({
           model: this.model,
+          effort: this.effort,
           messages,
           tool: desktopTool(this),
           start: this.start,
@@ -335,7 +339,12 @@ class ClaudeCode extends cli.OfficialClient {
   async reply(request) {
     const { standby } = this;
     this.standby = null;
-    const answer = reply({ ...request, start: this.start, standby });
+    const answer = reply({
+      ...request,
+      effort: this.effort,
+      start: this.start,
+      standby,
+    });
     // Most requests need another look, and the next one starts sooner too.
     if (request.tool) this.standBy();
     return answer;

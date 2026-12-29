@@ -1,6 +1,7 @@
 const ChatCompletions = require("./chat-completions");
 const { WhisperGateway } = require("./vercel");
 const { routerModels } = require("./providers");
+const { usualEffort } = require("./ai");
 
 async function catalog(request = fetch) {
   const response = await request("https://openrouter.ai/api/v1/models", {
@@ -11,12 +12,10 @@ async function catalog(request = fetch) {
   return routerModels((await response.json()).data);
 }
 
-// Short answers matter more than long thinking for one click at a time.
-const quick = (model) =>
-  ["google/gemini-3.5-flash", "google/gemini-4-neon"].includes(model) ||
-  model.startsWith("openai/gpt-6")
-    ? { reasoning: { effort: "low" } }
-    : {};
+const thinking = ({ model, effort }) => {
+  const wanted = effort || usualEffort("openrouter", model);
+  return wanted ? { reasoning: { effort: wanted } } : {};
+};
 
 class OpenRouter extends ChatCompletions {
   static stream = true;
@@ -25,7 +24,7 @@ class OpenRouter extends ChatCompletions {
   static headers = { "X-Title": "TB" };
   static rate = 24000;
   options() {
-    return quick(this.model);
+    return thinking(this);
   }
   async voiceReady() {
     if (!this.audioEnabled)
@@ -40,7 +39,7 @@ class OpenRouterText extends WhisperGateway {
   static endpoint = OpenRouter.endpoint;
   static headers = OpenRouter.headers;
   options() {
-    return quick(this.model);
+    return thinking(this);
   }
 }
 module.exports = { OpenRouter, OpenRouterText, catalog };

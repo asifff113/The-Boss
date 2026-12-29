@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.19**.
+This guide describes **TB 0.9.20**.
 
 **On this page**
 
@@ -271,7 +271,8 @@ TB doesn’t have an AI of its own. You choose one, and you can change it whenev
 | **AI-12** | A slow or busy internet connection can still download the private model and reach the online services. TB gives each address of a server up to a second to answer before it tries the next one. |
 | **AI-13** | If the private AI needs more than 30 seconds for a picture of your screen, it gets smaller ones until you restart TB. That takes less than half the time, but small print is harder for it to read. |
 | **AI-14** | Downloads and online services use the proxy that’s set on your computer, as your browser does. That includes programs such as V2Ray in “system proxy” mode. TB notices when you turn them on or off. A server on this computer is always reached directly, and so is one on your network without a secure connection. |
-| **AI-15** | Claude and Gemini plans work through the maker’s own program, Claude Code or the Antigravity CLI, which you install and sign in to yourself. On Windows, a button in setup opens a terminal with the maker’s install or sign-in command. You answer everything there, and TB only checks afterwards if it worked. TB never signs you in there or reads that sign-in. The program can only answer or propose steps, which TB checks like any other AI’s. If it tries to use a tool of its own, TB ends it and nothing from that reply runs. For Antigravity, **Your AI** lists every model your account has, with a choice of effort. |
+| **AI-15** | Claude and Gemini plans work through the maker’s own program, Claude Code or the Antigravity CLI, which you install and sign in to yourself. On Windows, a button in setup opens a terminal with the maker’s install or sign-in command. You answer everything there, and TB only checks afterwards if it worked. TB never signs you in there or reads that sign-in. The program can only answer or propose steps, which TB checks like any other AI’s. If it tries to use a tool of its own, TB ends it and nothing from that reply runs. |
+| **AI-16** | **Your AI** shows the models your account or key has. A short list is shown whole, and a long one is behind **More models**. If the model can think for a shorter or longer time, you also choose its **Effort**, with only the levels that model has. Until you choose, TB asks for a quick answer where it knows that this works, and otherwise leaves it to the service. An effort stays with its model: another model keeps it only if it has the same level. Live conversations and models on this computer have no such choice. Looking at your own server’s models here reads only its list and sends it no picture. |
 
 ### Screens
 

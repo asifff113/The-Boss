@@ -140,7 +140,14 @@ const services = [
   },
 ];
 // Services whose whole catalogue can be browsed one level down.
-const browsable = ["openrouter", "vercel", "deepseek", "trustedrouter"];
+const browsable = [
+  "openai",
+  "google",
+  "openrouter",
+  "vercel",
+  "deepseek",
+  "trustedrouter",
+];
 const chatModels = [
   {
     id: "gpt-6.1-terra",
@@ -182,6 +189,11 @@ const plans = {
         id: "opus",
         name: "Claude Opus",
         detail: "Better at long tasks. Uses more of your plan.",
+      },
+      {
+        id: "fable",
+        name: "Claude Fable",
+        detail: "The most capable. Uses the most of your plan.",
       },
     ],
   },
@@ -234,14 +246,58 @@ const known = [
   ...Object.values(plans).flatMap((p) => p.models),
   { id: "qwen3-vl-2b", name: "Qwen3-VL 2B" },
 ];
-// Antigravity offers each model several times, once for every effort. The effort
-// is the end of its name.
+// How long a model thinks before it answers, from quick to slow.
 const efforts = {
+  none: "Off",
+  minimal: "Minimal",
   low: "Low",
   medium: "Medium",
   high: "High",
   xhigh: "Extra high",
+  max: "Max",
 };
+const upTo = (last, first = "low") => {
+  const names = Object.keys(efforts);
+  return names.slice(names.indexOf(first), names.indexOf(last) + 1);
+};
+// Only the efforts that TB knows, in their usual order.
+const inOrder = (list) =>
+  Object.keys(efforts).filter((name) => list.includes(name));
+// Some services list their models without their efforts. These come from the
+// services' own documentation. An unknown model gets the three that all have.
+function knownEfforts(connection, id) {
+  if (connection === "claude") return upTo("max");
+  if (connection === "deepseek") return ["none", "low", "high", "max"];
+  if (connection === "openai") {
+    const [, version, kind] =
+      /^gpt-(\d+(?:\.\d+)?)(?:-([a-z]+))?$/.exec(id ?? "") ?? [];
+    if (!version || version < 5.2) return upTo("high");
+    const list = upTo(version < 5.6 ? "xhigh" : "max");
+    const always = kind === "astra" || (kind === "sol" && version > 6);
+    return always ? list : ["none", ...list];
+  }
+  if (connection === "google")
+    return /^gemini-(?:4-neon|4-hydrogen|helium)$/.test(id)
+      ? upTo("xhigh")
+      : upTo("high");
+  return [];
+}
+// What TB asks for until somebody chooses. Quick answers matter more than long
+// thinking for one click at a time. Null leaves it to the service.
+function usualEffort(connection, id) {
+  if (["openai", "google", "chatgpt", "claude"].includes(connection))
+    return "low";
+  if (connection === "deepseek") return "none";
+  if (
+    connection === "openrouter" &&
+    (["google/gemini-3.5-flash", "google/gemini-4-neon"].includes(id) ||
+      id?.startsWith("openai/gpt-6"))
+  )
+    return "low";
+  return null;
+}
+// Antigravity offers each model several times, once for every effort. The effort
+// is the end of its name.
 function effortOf(id) {
   const [, maker, model, effort] =
     /^(gemini|claude)-(.+)-(low|medium|high|xhigh)$/.exec(id ?? "") ?? [];
@@ -279,8 +335,22 @@ function modelFamilies(ids, suggested = []) {
     family.efforts.sort((a, b) => order.indexOf(a) - order.indexOf(b));
   return [...families.values()].sort((a, b) => place(a) - place(b));
 }
+// “gpt-6.2-astra” is GPT-6.2 Astra, and “gemini-3.8-flash” Gemini 3.8 Flash.
+function spelledOut(id) {
+  if (!/^(?:gpt|gemini)-[a-z0-9.]+(?:-[a-z0-9.]+)*$/.test(id ?? "")) return "";
+  const [maker, ...words] = id
+    .split("-")
+    .map((word) => word[0].toUpperCase() + word.slice(1));
+  return maker === "Gpt"
+    ? "GPT-" + words.join(" ")
+    : [maker, ...words].join(" ");
+}
 const modelName = (id) =>
-  known.find((m) => m.id === id)?.name || effortOf(id)?.name || id || "";
+  known.find((m) => m.id === id)?.name ||
+  effortOf(id)?.name ||
+  spelledOut(id) ||
+  id ||
+  "";
 const isLive = (connection) =>
   ["api", "gemini", "routerlive", "minicpm"].includes(connection);
 // A live model next to one that keeps speech here, for the same key.
@@ -301,6 +371,9 @@ if (typeof module !== "undefined")
     serviceName,
     modelName,
     efforts,
+    inOrder,
+    knownEfforts,
+    usualEffort,
     effortOf,
     modelFamilies,
     isLive,

@@ -93,7 +93,11 @@ window.addEventListener("focus", () => {
 function aiLine() {
   if (!prefs.configured) return tr("Not set up yet");
   const name = modelName(prefs.model);
-  const effort = effortOf(prefs.model)?.effort;
+  const effort =
+    effortOf(prefs.model)?.effort ||
+    (isLive(prefs.provider)
+      ? ""
+      : prefs.effort || usualEffort(prefs.provider, prefs.model));
   return [tr(serviceName(prefs.provider)), name, effort && tr(efforts[effort])]
     .filter(Boolean)
     .join(", ");
@@ -138,23 +142,46 @@ function hearing() {
     )
   );
 }
-// Antigravity says itself which models and efforts the account has. Asking takes
-// a few seconds, so the page shows the usual ones until then.
-let planOffer = null;
-function antigravityModels() {
-  if (planOffer) return planOffer.ids;
-  const asked = (planOffer = { ids: null });
-  sky.invoke("models").then(
-    (models) => {
-      asked.ids = models.map((m) => m.id);
-      if (page === "ai") applyPrefs(prefs);
-    },
-    () => {
-      if (planOffer === asked) planOffer = null;
+// The service says itself which models and efforts there are. Asking can take a
+// few seconds, so the page shows the usual ones until then. The answer belongs
+// to one connection and, for a server, to one address.
+const listsModels = () =>
+  browsable.includes(prefs.provider) ||
+  ["chatgpt", "antigravity", "custom", "ollama"].includes(prefs.provider);
+let modelOffer = null;
+function askForModels() {
+  const from = prefs.provider + " " + prefs.customBaseUrl;
+  if (modelOffer?.from === from) return modelOffer.asked;
+  const offer = (modelOffer = { from, models: null });
+  offer.asked = sky.invoke("models", true).then(
+    (models) => (offer.models = models),
+    (error) => {
+      // Ask again next time.
+      if (modelOffer === offer) modelOffer = null;
+      throw error;
     },
   );
-  return null;
+  return offer.asked;
 }
+function offeredModels() {
+  if (!listsModels() || !prefs.configured) return null;
+  const from = prefs.provider + " " + prefs.customBaseUrl;
+  if (modelOffer?.from !== from)
+    askForModels().then(
+      () => page === "ai" && applyPrefs(prefs),
+      () => {},
+    );
+  return modelOffer?.from === from ? modelOffer.models : null;
+}
+// The efforts of a model. The service's own list comes first.
+const effortsFor = (id) =>
+  modelOffer?.models?.find((m) => m.id === id)?.efforts ??
+  knownEfforts(prefs.provider, id);
+// Keep the effort when the model changes, if the new one has it too.
+const keptEffort = (id) =>
+  effortsFor(id).includes(prefs.effort) ? prefs.effort : "";
+// The page lists everything if that's little enough to read at a glance.
+const atAGlance = 10;
 function antigravityChoices(ids) {
   const { models } = plans.antigravity;
   const now = effortOf(prefs.model);
@@ -172,8 +199,30 @@ function antigravityChoices(ids) {
     };
   });
 }
-const connect = async (connection, model) => {
-  const saved = await sky.invoke("connect", { connection, model });
+function effortRow(has, current, change) {
+  return [
+    h(".lab", null, tr("Effort")),
+    h(
+      ".wide",
+      null,
+      segments(
+        tr("Effort"),
+        has.map((effort) => [effort, tr(efforts[effort])]),
+        current,
+        attempt(change),
+      ),
+    ),
+    tip(
+      tr(
+        current
+          ? "Higher thinks longer before each step, so it’s slower."
+          : "The service decides until you choose one. Higher is slower.",
+      ),
+    ),
+  ];
+}
+const connect = async (connection, model, effort) => {
+  const saved = await sky.invoke("connect", { connection, model, effort });
   if (saved) applyPrefs(saved);
   return saved;
 };
@@ -272,14 +321,33 @@ const pages = {
   ai() {
     const service = serviceFor(prefs.provider);
     const chat = prefs.provider === "chatgpt";
-    const ids = prefs.provider === "antigravity" && antigravityModels();
-    const list = ids?.length
-      ? antigravityChoices(ids)
-      : chat
-        ? chatModels.map((m) => ({ ...m, connection: "chatgpt" }))
-        : (plans[prefs.provider]?.models || service?.models || [])
-            .filter((m) => !m.live || m.id === prefs.model)
-            .map((m) => ({ connection: prefs.provider, ...m }));
+    const offered = offeredModels();
+    const agy = prefs.provider === "antigravity" && offered?.length > 0;
+    const usual = chat
+      ? chatModels
+      : plans[prefs.provider]?.models || service?.models || [];
+    const list = agy
+      ? antigravityChoices(offered.map((m) => m.id))
+      : usual
+          .filter((m) => !m.live || m.id === prefs.model)
+          .map((m) => ({ connection: prefs.provider, ...m }));
+    const all =
+      offered?.length > 0 &&
+      offered.length <= atAGlance &&
+      prefs.provider !== "custom";
+    if (all && !agy) {
+      // An account can lack a suggested model.
+      const has = (m) => m.live || offered.some((o) => o.id === m.id);
+      list.splice(0, list.length, ...list.filter(has));
+      for (const m of offered)
+        if (!list.some((l) => l.id === m.id))
+          list.push({
+            connection: prefs.provider,
+            id: m.id,
+            name: modelName(m.id),
+            detail: "",
+          });
+    }
     const current = prefs.provider + " " + prefs.model;
     const key = (m) => m.connection + " " + m.id;
     if (prefs.model && !list.some((m) => key(m) === current))
@@ -289,7 +357,15 @@ const pages = {
         name: modelName(prefs.model),
         detail: tr("The one you chose"),
       });
-    const has = list.find((m) => key(m) === current)?.efforts ?? [];
+    const found = list.find((m) => key(m) === current)?.efforts;
+    const has = isLive(prefs.provider)
+      ? []
+      : (found ?? effortsFor(prefs.model));
+    const effort = found
+      ? effortOf(prefs.model).effort
+      : prefs.effort ||
+        usualEffort(prefs.provider, prefs.model) ||
+        offered?.find((m) => m.id === prefs.model)?.effort;
     const pair = livePair(prefs.provider);
     const live = isLive(prefs.provider);
     const name = tr(serviceName(prefs.provider));
@@ -313,30 +389,18 @@ const pages = {
           current,
           attempt((value) => {
             const at = value.indexOf(" ");
-            return connect(value.slice(0, at), value.slice(at + 1));
+            const id = value.slice(at + 1);
+            return connect(value.slice(0, at), id, keptEffort(id));
           }),
         ),
-      has.length > 1 &&
-        row(
-          tr("Effort"),
-          tr("Higher is slower"),
-          segments(
-            tr("Effort"),
-            has.map((effort) => [effort, tr(efforts[effort])]),
-            effortOf(prefs.model).effort,
-            attempt((effort) =>
-              connect(
-                prefs.provider,
-                effortOf(prefs.model).base + "-" + effort,
-              ),
-            ),
-          ),
-        ),
-      !ids?.length &&
-        (chat ||
-          browsable.includes(prefs.provider) ||
-          ["custom", "ollama", "antigravity"].includes(prefs.provider)) &&
-        section("models", tr("More models"), ""),
+      ...(has.length > 1
+        ? effortRow(has, effort, (next) =>
+            found
+              ? connect(prefs.provider, effortOf(prefs.model).base + "-" + next)
+              : connect(prefs.provider, prefs.model, next),
+          )
+        : []),
+      !agy && !all && listsModels() && section("models", tr("More models"), ""),
       chat &&
         row(
           tr("Speed"),
@@ -378,7 +442,10 @@ const pages = {
       placeholder: tr("Search models"),
       "aria-label": tr("Search models"),
     });
-    sky.invoke("models").then(
+    // Another server's models are tested first, because not all of them see.
+    const asked =
+      prefs.provider === "custom" ? sky.invoke("models") : askForModels();
+    asked.then(
       (models) => {
         find.oninput = () => {
           const query = find.value.trim().toLowerCase();
@@ -396,7 +463,8 @@ const pages = {
                   })),
                   prefs.model,
                   attempt(async (id) => {
-                    if (await connect(prefs.provider, id)) go("ai");
+                    if (await connect(prefs.provider, id, keptEffort(id)))
+                      go("ai");
                   }),
                 )
               : tip(
@@ -921,6 +989,8 @@ function settingsBack() {
 // is being typed and the focused control.
 function applyPrefs(next) {
   prefs = next;
+  // Another key can offer other models.
+  if (!prefs.configured) modelOffer = null;
   refresh();
   if (!page || recording || ["instructions", "models"].includes(page)) return;
   const top = $("settings").scrollTop;

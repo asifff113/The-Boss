@@ -1,5 +1,6 @@
 const { serviceName } = require("./ai");
 const { untrusted } = require("./certificates");
+const { withEfforts } = require("./providers");
 const { googleLocationError } = require("./trouble");
 const { wholeMessage } = require("./chat-stream");
 const {
@@ -237,7 +238,13 @@ function localServer(root) {
 // Find out what a server has and which models can see.
 // Azure lists its base models, not the names people gave their own copies, so
 // a typed name is tested by itself.
-async function inspectServer(address, key, request = fetch, name = "") {
+async function inspectServer(
+  address,
+  key,
+  request = fetch,
+  name = "",
+  listOnly = false,
+) {
   const root = normalizeBaseUrl(address);
   const { hostname } = new URL(root);
   const open = root.startsWith("http:") && !isLoopback(hostname);
@@ -286,6 +293,8 @@ async function inspectServer(address, key, request = fetch, name = "") {
     .filter((id) => !deferred || id === id.trim())
     .filter((id) => !unlikely(id));
   const ids = [...new Set(listed)];
+  // Most servers say nothing about effort. Then there's nothing to choose.
+  const offers = (id) => withEfforts(list.data.find((m) => m?.id === id));
   if (!ids.length)
     throw new Refused(
       "This server didn’t list any models. Load one, or type its name.",
@@ -293,12 +302,14 @@ async function inspectServer(address, key, request = fetch, name = "") {
   ids.sort((a, b) => Number(likelySighted(b)) - Number(likelySighted(a)));
   // A completion can load gigabytes of weights and displace the running
   // model. Let people choose from the catalogue before asking for a picture.
-  if (deferred)
+  if (deferred || listOnly)
     return {
       root,
       open,
       deferred,
-      models: ids.slice(0, 200).map((id) => ({ id, sees: null })),
+      models: ids
+        .slice(0, 200)
+        .map((id) => ({ id, sees: null, ...offers(id) })),
     };
   // A hosted catalogue can have hundreds. Test a few and leave the rest open.
   const test = ids.slice(0, 4);
@@ -314,11 +325,12 @@ async function inspectServer(address, key, request = fetch, name = "") {
         return { sees: false };
       },
     );
-    models.push({ id, ...result });
+    models.push({ id, ...result, ...offers(id) });
   }
   // One model can need another plan. If all of them refuse, it's the key.
   if (refused.length === test.length) throw refused[0];
-  for (const id of ids.slice(4, 200)) models.push({ id, sees: null });
+  for (const id of ids.slice(4, 200))
+    models.push({ id, sees: null, ...offers(id) });
   models.sort(
     (a, b) =>
       Number(b.sees ?? 0.5) - Number(a.sees ?? 0.5) || a.id.localeCompare(b.id),

@@ -76,7 +76,7 @@ const { Agenda, corrects, taskCommand } = require("./agenda");
 const { openTerminal } = require("./plan-terminal");
 const antigravity = require("./antigravity");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
-const { OpenAI, Google } = require("./openai");
+const { OpenAI, Google, openaiModels, googleModels } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
 const {
   takeProviderEnvironment,
@@ -87,6 +87,7 @@ const {
   saveConfig,
   forgetKey,
   codexModels,
+  chosenEffort,
   liveModels,
   sharesNames,
   slots,
@@ -974,6 +975,7 @@ function settings() {
     configured: configured(),
     model: modelSettings(config, providerEnv)[connection] || chosen,
     models: modelSettings(config, providerEnv),
+    effort: chosenEffort(config, connection),
     credentials: credentials(config, providerEnv),
     customBaseUrl: config.customBaseUrl || "",
     // Who turns speech into text: this computer or the AI itself.
@@ -1202,8 +1204,12 @@ handle("shortcut", async (action, value) => {
 let connectionRequest = 0;
 handle("connect", async (choice) => {
   const request = ++connectionRequest;
-  const { connection, model, key = "", address } = choice || {};
-  if (typeof key !== "string" || typeof model !== "string")
+  const { connection, model, key = "", address, effort = "" } = choice || {};
+  if (
+    typeof key !== "string" ||
+    typeof model !== "string" ||
+    typeof effort !== "string"
+  )
     throw Error("Choose a model first.");
   const same = connection === provider() && config.provider;
   const prepare = () =>
@@ -1213,6 +1219,7 @@ handle("connect", async (choice) => {
         ...config,
         provider: connection,
         model,
+        effort,
         key: key.trim(),
         baseUrl: address ?? config.customBaseUrl,
         preferences: config.preferences || "",
@@ -1237,11 +1244,19 @@ handle("connect", async (choice) => {
     localServer(next.customBaseUrl) &&
     model !== config.models?.custom;
   const program = planProgram(connection);
+  // Another effort for the model that's already in use needs no new check.
+  const onlyEffort =
+    same &&
+    effort &&
+    !key &&
+    address === undefined &&
+    model === config.models?.[connection];
   if (
-    program ||
-    checkModel ||
-    checkLocal ||
-    (slots[connection] && connection !== "custom" && (key || !same))
+    !onlyEffort &&
+    (program ||
+      checkModel ||
+      checkLocal ||
+      (slots[connection] && connection !== "custom" && (key || !same)))
   ) {
     try {
       if (program) await program.check();
@@ -1325,9 +1340,13 @@ function readSavedServerKey(address) {
 }
 let routerList;
 // Everything the current service offers, for people who want another model.
-handle("models", async () => {
+// A quick look only reads the list of a server and tests none of its models.
+handle("models", async (quick) => {
   const id = provider();
+  const savedKey = () => readKey(id, config, safeStorage, providerEnv);
   const list = {
+    openai: () => openaiModels(savedKey()),
+    google: () => googleModels(savedKey()),
     openrouter: async () => (routerList = await catalog()),
     trustedrouter: trustedRouterModels,
     vercel: gatewayModels,
@@ -1342,10 +1361,20 @@ handle("models", async () => {
         await inspectServer(
           config.customBaseUrl,
           readSavedServerKey(config.customBaseUrl),
+          fetch,
+          "",
+          quick === true,
         )
       ).models.filter((m) => m.sees !== false && !m.busy),
   }[id];
-  return list ? (await list()).map((m) => ({ id: m.id })) : [];
+  return list
+    ? (await list()).map(({ id, name, efforts, effort }) => ({
+        id,
+        name,
+        efforts,
+        effort,
+      }))
+    : [];
 });
 const openMicrophone = () =>
   shell.openExternal(
@@ -3397,6 +3426,7 @@ function connect() {
     tr: trace,
     provider: mode,
     model: modelSettings(config, providerEnv)[mode],
+    effort: chosenEffort(config, mode),
     ...(mode === "custom" ? { baseUrl: config.customBaseUrl } : {}),
     ...(mode === "here"
       ? {

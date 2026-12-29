@@ -473,7 +473,7 @@ class Subscription {
     const { turn } = await this.server.request("turn/start", {
       threadId: this.threadId,
       input,
-      effort: "low",
+      effort: this.effort || "low",
       // Without this, Codex would use the speed in the person's own settings.
       serviceTierForTurn: this.tier ?? "default",
     });

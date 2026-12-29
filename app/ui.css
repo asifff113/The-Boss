@@ -318,6 +318,14 @@ button.ln:disabled {
 .seg button:focus-visible {
   outline-offset: 1px;
 }
+/* Up to seven choices, across the whole page */
+.wide .seg {
+  flex-wrap: wrap;
+}
+.wide .seg button {
+  flex: 1 0 auto;
+  padding: 0 6px;
+}
 
 /* Choice list */
 .md {

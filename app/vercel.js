@@ -2,7 +2,7 @@ const ChatCompletions = require("./chat-completions");
 const { complete } = require("./complete");
 const { ready, transcribe } = require("./local-services");
 const { normalizeBaseUrl, chatCompletionsPath } = require("./gateway-url");
-const { validModel, hasCapability } = require("./providers");
+const { validModel, hasCapability, withEfforts } = require("./providers");
 
 const base = "https://ai-gateway.vercel.sh/v1";
 async function gatewayModels(request = fetch) {
@@ -24,7 +24,7 @@ async function gatewayModels(request = fetch) {
           : hasCapability(m.supported_parameters, "tools")) &&
         !/(?:-|:|\/)batch$/.test(m.id),
     )
-    .map(({ id }) => ({ id }))
+    .map((m) => ({ id: m.id, ...withEfforts(m) }))
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -47,6 +47,9 @@ class Vercel extends WhisperGateway {
   static stream = true;
   static label = "Vercel AI Gateway";
   static endpoint = base + "/chat/completions";
+  options() {
+    return this.effort ? { reasoning: { effort: this.effort } } : {};
+  }
 }
 
 class CustomGateway extends WhisperGateway {
@@ -56,6 +59,10 @@ class CustomGateway extends WhisperGateway {
     super(key, options, request);
     const root = normalizeBaseUrl(options.baseUrl);
     this.endpoint = root + chatCompletionsPath(root);
+  }
+  // Only if the server's own list offers it, so others never see the field.
+  options() {
+    return this.effort ? { reasoning_effort: this.effort } : {};
   }
 }
 

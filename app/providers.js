@@ -1,5 +1,6 @@
 const { localModel, studioId } = require("./local-services");
 const { normalizeBaseUrl } = require("./gateway-url");
+const { efforts, inOrder } = require("./ai");
 // “clicks” is from earlier versions. Settings no longer offers it.
 const reviewModes = ["matters", "all", "never"];
 // Earlier versions also had “clicks”, or saved no answer at all. Both ask only
@@ -107,6 +108,13 @@ function availableKey(config, env = process.env) {
     "trustedrouter",
   ].find((id) => env[variables[id]] || config[slots[id]]);
 }
+// The effort somebody chose for the current model of this connection, if any.
+function chosenEffort(config, id) {
+  const effort = config.efforts?.[id];
+  return typeof effort === "string" && Object.hasOwn(efforts, effort)
+    ? effort
+    : "";
+}
 function modelSettings(config, env = process.env) {
   return {
     ...defaults,
@@ -178,7 +186,9 @@ function validModel(id, model) {
   return /^[~a-zA-Z0-9._:/-]{1,160}$/.test(model);
 }
 function saveConfig(config, prefs, storage, env = process.env) {
-  const { provider: id, model, key, remove } = prefs;
+  const { provider: id, model, key, remove, effort } = prefs;
+  if (effort && !Object.hasOwn(efforts, effort))
+    throw Error("Choose an effort from the list.");
   if (!Object.hasOwn(defaults, id)) throw Error("Unknown connection.");
   if (!validModel(id, model)) throw Error("Choose a model first.");
   if (id === "ollama" && !localModel(model))
@@ -218,6 +228,12 @@ function saveConfig(config, prefs, storage, env = process.env) {
         ? prefs.autoListen
         : config.autoListen,
   };
+  // An effort belongs to the model it was chosen for.
+  if (effort || model !== config.models?.[id]) {
+    const { [id]: _, ...others } = config.efforts ?? {};
+    next.efforts = effort ? { ...others, [id]: effort } : others;
+    if (!Object.keys(next.efforts).length) delete next.efforts;
+  }
   if (connectionChanged && next.reviewMode === "never")
     next.reviewMode = "matters";
   if (id === "custom") {
@@ -283,6 +299,42 @@ function saveConfig(config, prefs, storage, env = process.env) {
   }
   return next;
 }
+// The efforts that a service's own list gives a model. Services write this in
+// three ways. An empty answer means that there's nothing to choose.
+function listedEfforts(m) {
+  const { reasoning } = m;
+  if (Array.isArray(m.supportedReasoningEfforts))
+    return inOrder(
+      m.supportedReasoningEfforts.map((e) => e?.reasoningEffort ?? e),
+    );
+  if (Array.isArray(reasoning?.supported_efforts))
+    return inOrder(reasoning.supported_efforts);
+  // Null says that every effort works.
+  if (reasoning?.supported_efforts === null)
+    return ["low", "medium", "high", "xhigh", "max"];
+  const option =
+    Array.isArray(m.reasoning_options) &&
+    m.reasoning_options.find(
+      (o) => o?.type === "effort" && Array.isArray(o.values),
+    );
+  return option ? inOrder(option.values) : [];
+}
+// What the service does if TB doesn't ask for an effort.
+function listedDefault({ reasoning: r }) {
+  if (!r) return null;
+  if (r.mandatory !== true && r.default_enabled !== true)
+    return hasCapability(r.supported_efforts, "none") ? "none" : null;
+  return Object.hasOwn(efforts, r.default_effort ?? "")
+    ? r.default_effort
+    : null;
+}
+const withEfforts = (m) => {
+  const list = listedEfforts(m);
+  const usual = listedDefault(m);
+  return list.length > 1
+    ? { efforts: list, ...(usual && { effort: usual }) }
+    : {};
+};
 function codexModels(data) {
   if (!Array.isArray(data)) return [];
   return data
@@ -294,6 +346,8 @@ function codexModels(data) {
     )
     .map((m) => ({
       id: m.model,
+      ...(typeof m.displayName === "string" && { name: m.displayName }),
+      ...withEfforts(m),
       audio: m.inputModalities.includes("audio"),
       preferred: m.isDefault === true,
       tiers: (Array.isArray(m.serviceTiers) ? m.serviceTiers : [])
@@ -326,6 +380,7 @@ function routerModels(data) {
     .map((m) => ({
       id: m.id,
       audio: m.architecture.input_modalities.includes("audio"),
+      ...withEfforts(m),
     }))
     .sort(
       (a, b) => Number(b.audio) - Number(a.audio) || a.id.localeCompare(b.id),
@@ -342,6 +397,8 @@ module.exports = {
   validModel,
   hasCapability,
   codexModels,
+  chosenEffort,
+  withEfforts,
   routerModels,
   liveModels,
   sharesNames,

@@ -80,6 +80,65 @@ async function readResponse(response, signal, onText) {
   throw Error("The model sent an invalid response.");
 }
 
+async function catalogue(url, headers, service, request) {
+  const response = await request(url, {
+    headers,
+    signal: AbortSignal.timeout(8000),
+    redirect: "error",
+  });
+  if (!response.ok) throw Error(service + " model list unavailable.");
+  return response.json();
+}
+const version = (id) => Number(/\d+(?:\.\d+)?/.exec(id)?.[0] ?? 0);
+const newestFirst = (a, b) =>
+  version(b.id) - version(a.id) || a.id.localeCompare(b.id);
+// OpenAI lists every model a key can use, with nothing about what it does. The
+// general ones since GPT-5.2 see pictures and work with this API. Pro models
+// take minutes for each step.
+async function openaiModels(key, request = fetch) {
+  if (!key) return [];
+  const { data } = await catalogue(
+    "https://api.openai.com/v1/models",
+    { Authorization: "Bearer " + key },
+    "OpenAI",
+    request,
+  );
+  return (Array.isArray(data) ? data : [])
+    .filter(
+      (m) =>
+        /^gpt-\d+(?:\.\d+)?(?:-(?:astra|sol|terra|luna|mini))?$/.test(m?.id) &&
+        version(m.id) >= 5.2,
+    )
+    .map(({ id }) => ({ id }))
+    .sort(newestFirst);
+}
+// Google also lists models for pictures, speech and robots under these names.
+async function googleModels(key, request = fetch) {
+  if (!key) return [];
+  const { models } = await catalogue(
+    "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+    { "x-goog-api-key": key },
+    "Google",
+    request,
+  );
+  return (Array.isArray(models) ? models : [])
+    .filter(
+      (m) =>
+        typeof m?.name === "string" &&
+        m.thinking === true &&
+        m.supportedGenerationMethods?.includes?.("generateContent"),
+    )
+    .map((m) => ({ id: m.name.replace(/^models\//, "") }))
+    .filter(
+      ({ id }) =>
+        /^gemini-[a-z0-9.-]{1,80}$/.test(id) &&
+        !/image|tts|live|audio|embed|robotics|computer|transcribe|omni|banana|decision|latest|-\d{2}-\d{4}$/.test(
+          id,
+        ),
+    )
+    .sort(newestFirst);
+}
+
 class OpenAI extends WhisperGateway {
   static label = "OpenAI";
   static endpoint = "https://api.openai.com/v1/responses";
@@ -90,7 +149,7 @@ class OpenAI extends WhisperGateway {
       stream: true,
       // Ask OpenAI not to keep the screenshots and replies.
       store: false,
-      reasoning: { effort: "low" },
+      reasoning: { effort: this.effort || "low" },
       parallel_tool_calls: false,
       instructions: messages.find(({ role }) => role === "system")?.content,
       input: input(messages),
@@ -111,7 +170,14 @@ class Google extends WhisperGateway {
   static endpoint =
     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
   options() {
-    return { reasoning_effort: "low" };
+    return { reasoning_effort: this.effort || "low" };
   }
 }
-module.exports = { OpenAI, Google, input, readResponse };
+module.exports = {
+  OpenAI,
+  Google,
+  openaiModels,
+  googleModels,
+  input,
+  readResponse,
+};
