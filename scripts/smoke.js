@@ -1394,10 +1394,10 @@ app
           const cursor = screen.getCursorScreenPoint;
           const transcript = Promise.withResolvers();
           const keys = [];
-          // The transcript stays pending, so send the full 1.2 seconds of
-          // silence in 20 ms blocks before checking the handoff.
+          // The transcript stays pending, so send more silence than
+          // TB waits for, in 20 ms blocks, before checking the handoff.
           const speak = () => {
-            for (let i = 0; i < 4 + 60; i++)
+            for (let i = 0; i < 4 + 120; i++)
               ipcMain.emit("audio", {}, Buffer.alloc(640, i < 4 ? 8 : 0));
           };
           try {
