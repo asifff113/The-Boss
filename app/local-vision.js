@@ -189,7 +189,8 @@ class LocalVision {
       this.working,
     );
     this.speech.useLocalTranscription(
-      (audio, signal) => transcribe(audio, this.request, signal, this.tr),
+      (audio, signal, options) =>
+        transcribe(audio, this.request, signal, this.tr, options),
       this.partial && ((text) => this.partial(text)),
       (text) => complete(text, this.shortcuts),
     );

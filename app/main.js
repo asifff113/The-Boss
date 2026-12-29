@@ -82,6 +82,13 @@ const {
 const { DownloadedWhisper, WhisperServer } = require("./whisper");
 const { VoiceModel } = require("./voice-model");
 const { Voices, small } = require("./voices");
+const {
+  CloudVoice,
+  services,
+  sharedKey,
+  voiceKey,
+  withVoiceKey,
+} = require("./voice-cloud");
 const { Subscription, Server } = require("./codex");
 const claude = require("./claude");
 const { Agenda, corrects, taskCommand } = require("./agenda");
@@ -328,6 +335,16 @@ function packagedWhisper() {
         translated,
       }),
     },
+    cloud: Object.fromEntries(
+      Object.keys(services).map((id) => [
+        id,
+        new CloudVoice({
+          id,
+          key: () => voiceKey(id, config, safeStorage, providerEnv),
+          changed: () => refreshSettings(),
+        }),
+      ]),
+    ),
     folders: { whisper: programs, parakeet: folder, small: smallFolder },
     installed: app.isPackaged,
     config: () => config,
@@ -821,7 +838,7 @@ let answer, answered;
 async function canHearAnswer(signal) {
   if (!voice) return false;
   return Promise.race([
-    ready("whisper", fetch, signal).then(
+    ready("whisper", fetch, signal, { local: true }).then(
       () => true,
       () => false,
     ),
@@ -834,7 +851,8 @@ function listenForAnswer({ words, answer: reply, level }) {
     words,
     level,
     answer: reply,
-    transcribe: (audio, signal) => transcribe(audio, fetch, signal, tr),
+    transcribe: (audio, signal) =>
+      transcribe(audio, fetch, signal, tr, { local: true }),
   });
   answer = heard;
   return {
@@ -992,7 +1010,14 @@ function change(name, value) {
     return settings();
   }
   if (name === "voiceModel") voices?.check(value);
-  const next = setOption(config, name, value);
+  let next = setOption(config, name, value);
+  // The model on this computer that was in use stays behind the service.
+  if (
+    name === "voiceModel" &&
+    Object.hasOwn(services, value) &&
+    !Object.hasOwn(services, config.voiceModel ?? "")
+  )
+    next = { ...next, voiceBackup: config.voiceModel || "whisper" };
   if (name === "autoListen" && value && config.voice === false)
     throw Error("Turn on Voice first.");
   write(next);
@@ -1062,7 +1087,7 @@ function settings() {
     voice: config.voice !== false,
     autoListen: listensOnOpen(config, {
       voiceHere: !!whisper,
-      direct: hearsDirectly(),
+      direct: hearsDirectly() || !!voices?.service,
     }),
     packagedVoice: !!whisper,
     voices: voices?.state() ?? null,
@@ -1151,7 +1176,7 @@ handle("setup", async (action, value) => {
     return setup.showHelper(value);
   if (action === "listen") {
     return setup.startTrial(
-      (signal) => ready("whisper", fetch, signal),
+      (signal) => ready("whisper", fetch, signal, { local: true }),
       (trialId) => {
         bar.showInactive();
         ui("listen", trialId);
@@ -1249,8 +1274,29 @@ handle("onDevice", async (action) => {
   }
   return onDevice.state();
 });
-handle("voiceModel", async (action, id) => {
+handle("voiceModel", async (action, id, key) => {
   if (!voices?.state()) throw Error("This voice isn’t available here.");
+  if (Object.hasOwn(services, id)) {
+    if (action === "key") {
+      // Check it first, so a mistake doesn't replace a key that works.
+      withVoiceKey(config, id, key, safeStorage, providerEnv);
+      await voices.cloud[id].check(key.trim());
+      write(withVoiceKey(config, id, key, safeStorage, providerEnv));
+      return change("voiceModel", id).voices;
+    }
+    if (action !== "forget") throw Error("Unknown voice model.");
+    if (sharedKey(id, provider()))
+      throw Error("Your AI uses this key too. Change the AI first.");
+    write(forgetKey(config, slots[id]));
+    if (config.voiceModel === id && !voices.cloud[id].ready()) {
+      const behind = voices.behind() ?? "whisper";
+      write({ ...config, voiceModel: behind === "whisper" ? "" : behind });
+      voices.choose();
+      stop();
+    }
+    refreshSettings();
+    return voices.state();
+  }
   if (action === "remove" && (busy || voice))
     throw Error("Stop TB first, then delete the model.");
   return voices.act(action, id);
@@ -3811,6 +3857,7 @@ const links = {
   antigravity: "https://antigravity.google/docs/cli",
   puku: "https://puku.sh/docs/puku-cli/installation",
   pukukey: "https://puku.sh/user-keys",
+  groq: "https://console.groq.com/keys",
   voiceGuide:
     "https://github.com/asifff113/The-Boss/blob/main/docs/local.md#add-voice-with-whisper",
 };
@@ -4643,7 +4690,8 @@ else
       });
       setup = new Setup({
         permissions: permissionState,
-        transcribe: (audio, signal) => transcribe(audio, fetch, signal, tr),
+        transcribe: (audio, signal) =>
+          transcribe(audio, fetch, signal, tr, { local: true }),
         isScroll: (text) => shortcuts.match(text)?.action === "scroll",
         stopListening: () => {
           ui("reset");

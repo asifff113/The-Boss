@@ -1,5 +1,6 @@
 const { cleanTranscript } = require("./commands");
 const { translate } = require("./i18n");
+const { hintNames } = require("./voice-model");
 // The only configurable part of a local endpoint is its TCP port. Never follow
 // redirects, send API credentials or route local requests through a hosted fallback.
 const ports = { studio: 8080, whisper: 8178, minicpm: 9060, ollama: 11434 };
@@ -15,10 +16,15 @@ let packaged = null;
 function usePackagedWhisper(server) {
   packaged = server;
 }
+// A service gets the finished clip only. Everything else that listens uses the
+// model behind it, or nothing: words while somebody still talks, the answers to
+// TB's own questions, and practice in setup.
+const onThisComputer = () => (packaged?.cloud ? packaged.spare : packaged);
 function canPreviewSpeech(intervalMs) {
+  if (packaged?.cloud && !packaged.spare) return false;
   // The packaged server transcribes silence at startup. Use its time until
   // a real clip gives us a better estimate. Keep neither clip.
-  return (packaged?.inferenceMs ?? 0) < intervalMs;
+  return (onThisComputer()?.inferenceMs ?? 0) < intervalMs;
 }
 class WhisperUnavailable extends Error {
   constructor(
@@ -99,8 +105,23 @@ async function verifyOllama(model, request = fetch, signal) {
   )
     throw Error("Choose an installed Ollama model with vision support.");
 }
-async function ready(name, request = fetch, signal) {
+// The model on this computer that stands behind a service.
+async function readyBehind(service, signal) {
+  const server = service.spare;
+  try {
+    // One that reads clips itself has no address.
+    if (server) return await server.start();
+  } catch {
+    signal?.throwIfAborted();
+  }
+  throw new WhisperUnavailable(
+    "TB has no voice model on this computer. Download one in Settings, Voice. You can still type.",
+  );
+}
+async function ready(name, request = fetch, signal, { local } = {}) {
   if (name === "whisper" && packaged) {
+    const service = local && packaged.cloud ? packaged : null;
+    if (service) return readyBehind(service, signal);
     // Never look for another speech server when this installation is damaged.
     if (packaged.incomplete)
       throw new WhisperUnavailable(
@@ -267,14 +288,41 @@ function speechWindow(audio) {
 }
 // Always in English. Left to guess, the small model easily takes a short request
 // for another language.
-async function transcribe(wav, request, signal, tr) {
+// Whisper writes these for a clip without words.
+function onlyWords(text) {
+  // A longer request can come back in several lines.
+  const line = cleanTranscript(text.replace(/\s+/g, " "));
+  const empty =
+    [hint.slice(0, -1), hintNames.join(", ")].includes(line) ||
+    /^(?:\[.*\]|\(.*\)|♪.*|you|thank you|thanks for watching)$/i.test(line);
+  return empty ? "" : line;
+}
+async function transcribe(
+  wav,
+  request,
+  signal,
+  tr,
+  { local = false, preview = false } = {},
+) {
+  if (preview && packaged?.cloud && !packaged.spare) return "";
+  const behind = !!packaged?.cloud && (local || preview);
   // Start the server before the time limit for this clip begins.
   const url = packaged
-    ? await ready("whisper", request, signal)
+    ? await ready("whisper", request, signal, { local: behind })
     : endpoint("whisper");
-  const server = packaged;
+  const server = behind ? packaged.spare : packaged;
   const audio = Buffer.from(wav.split(",")[1], "base64");
   const limit = whisperTimeout * parts(audio);
+  if (server?.cloud) {
+    try {
+      if (server.resting() && server.spare) throw Error(server.problem);
+      return onlyWords(await server.read(audio, signal));
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!server.spare || packaged !== server) throw error;
+      return transcribe(wav, request, signal, tr, { local: true });
+    }
+  }
   if (server?.read) {
     const time = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
     const text = await server.read(audio, time).catch((error) => {
@@ -339,15 +387,7 @@ async function transcribe(wav, request, signal, tr) {
     if (requestSignal.aborted) throw timeout(requestSignal.reason);
     if (typeof data?.text !== "string")
       throw Error("Missing local transcript.");
-    // A longer request can come back in several lines.
-    const line = data.text.replace(/\s+/g, " ");
-    const trimmed = cleanTranscript(line);
-    const empty =
-      hint.slice(0, -1) === trimmed ||
-      /^(?:\[.*\]|\(.*\)|♪.*|you|thank you|thanks for watching)$/i.test(
-        trimmed,
-      );
-    return empty ? "" : trimmed;
+    return onlyWords(data.text);
   }
   const started = performance.now();
   const text = await read();

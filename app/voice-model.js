@@ -228,4 +228,4 @@ class VoiceModel {
     this.stop();
   }
 }
-module.exports = { VoiceModel, freeVoice, names, parakeet };
+module.exports = { VoiceModel, freeVoice, hintNames: known, names, parakeet };

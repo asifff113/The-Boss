@@ -35,6 +35,8 @@ class Voices {
   constructor({
     // One server for each of the models above.
     servers,
+    // Models at a service, which need a key. See voice-cloud.js.
+    cloud = {},
     folders,
     config,
     save,
@@ -44,7 +46,8 @@ class Voices {
     installed = true,
     ...options
   }) {
-    Object.assign(this, { servers, config, save, use, changed, installed });
+    Object.assign(this, { servers, cloud, config, save, use, changed });
+    this.installed = installed;
     this.files = {};
     for (const id of order)
       this.files[id] = new OnDevice({
@@ -63,12 +66,22 @@ class Voices {
   other(except) {
     return order.find((id) => id !== except && this.ready(id));
   }
+  // The model on this computer that was in use before a service was chosen.
+  behind() {
+    const { voiceBackup: id } = this.config();
+    return Object.hasOwn(sets, id ?? "") && this.ready(id) ? id : this.other();
+  }
   // Tells which model reads speech from now on. Only that one stays in memory.
   choose() {
     const { whisper } = this.servers;
     const { voiceModel, whisperDeleted } = this.config();
     const wanted = voiceModel || "whisper";
-    const chosen = this.ready(wanted) ? wanted : (this.other() ?? "whisper");
+    // A model on this computer stands behind one at a service: the one that
+    // was in use before, if it's still here.
+    const online = Object.hasOwn(this.cloud, wanted) && this.cloud[wanted];
+    const behind = online ? this.behind() : this.other();
+    const chosen =
+      !online && this.ready(wanted) ? wanted : (behind ?? "whisper");
     whisper.incomplete = !this.ready("whisper");
     whisper.deleted = whisper.incomplete && !!whisperDeleted;
     this.chosen = chosen;
@@ -76,7 +89,11 @@ class Voices {
     // Whisper is what the others fall back on, so it has nothing behind it.
     if (chosen !== "whisper")
       this.servers[chosen].spare = this.servers[this.other(chosen)] ?? null;
-    this.use(this.servers[chosen]);
+    this.service = online && online.ready() ? wanted : "";
+    if (this.service) {
+      online.spare = behind ? this.servers[behind] : null;
+      this.use(online);
+    } else this.use(this.servers[chosen]);
     for (const id of order) if (id !== chosen) this.servers[id].stop();
   }
   // An update brings back every file of TB. Delete Whisper again if somebody
@@ -97,13 +114,25 @@ class Voices {
     this.changed();
   }
   check(value) {
+    const online = Object.hasOwn(this.cloud, value) && this.cloud[value];
+    if (online) {
+      if (!online.ready())
+        throw Error(`Add your ${online.name} API key first.`);
+      return online.fresh();
+    }
     if (!this.ready(value || "whisper"))
       throw Error("Download this voice model first.");
   }
   state() {
     // Choosing is only offered where TB brings the programs for all of them.
     if (!this.servers.parakeet.available()) return null;
-    const found = { chosen: this.chosen };
+    const found = { chosen: this.service || this.chosen, cloud: {} };
+    for (const [id, voice] of Object.entries(this.cloud))
+      found.cloud[id] = {
+        name: voice.name,
+        ready: voice.ready(),
+        problem: voice.problem,
+      };
     for (const id of order) {
       const { state, done, total, storage, needs } = this.files[id].state();
       const here = this.ready(id);
@@ -140,7 +169,7 @@ class Voices {
       if (id === "whisper") this.save({ whisperDeleted: true });
       // Speech goes to another one before this one is gone.
       const next = this.chosen === id && this.other(id);
-      if (next) this.use(this.servers[next]);
+      if (next && !this.service) this.use(this.servers[next]);
       try {
         await files.remove();
         if (this.config().voiceModel === id && !this.ready(id))

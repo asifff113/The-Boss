@@ -135,14 +135,14 @@ class Speech {
     this.partialRequest = null;
   }
   // Turn what was said so far into text, and note how long that took.
-  async read(signal, blocks = Infinity) {
+  async read(signal, blocks = Infinity, options) {
     // Whisper can make up words for a clip that is only the room.
     if (!this.sound) return "";
     const started = performance.now();
     const cut = this.parts.length > blocks;
     const parts = cut ? this.parts.slice(-blocks) : this.parts;
     const audio = wave(Buffer.concat(parts), this.rate);
-    const text = (await this.recognize(audio, signal))?.trim();
+    const text = (await this.recognize(audio, signal, options))?.trim();
     this.took = performance.now() - started;
     return cut && text ? "… " + text : text;
   }
@@ -166,7 +166,7 @@ class Speech {
     const request = { controller, live };
     const { blocks } = this;
     this.partialRequest = request;
-    this.read(controller.signal, liveWindow)
+    this.read(controller.signal, liveWindow, { preview: true })
       .then((text) => {
         if (this.partialRequest !== request) return;
         this.heard(text, blocks);

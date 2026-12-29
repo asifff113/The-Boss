@@ -8,7 +8,7 @@ When I say “scroll down”, my computer already knows which window has focus. 
 
 ## Choose a setup
 
-[TB 0.9.27](../README.md#download) turns speech into text on your Mac or Windows PC, with nothing to install. If you have an older version, choose **Check for updates** in the menu bar or tray.
+[TB 0.9.28](../README.md#download) turns speech into text on your Mac or Windows PC, with nothing to install. If you have an older version, choose **Check for updates** in the menu bar or tray.
 
 <p align="center">
   <img src="screenshots/setup-ai.png" width="60%" alt="Choose your AI: ChatGPT, this computer, an API key or your own server">
@@ -28,7 +28,7 @@ In my [changing-screen test](latency.md), Gemini 4 Live took a median **1.31 sec
 2. Check the model under **Settings → Your AI**. I used [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra). If it’s missing, use another one from your account’s list.
 3. With a long page open, try “scroll down” and “a little more”. For something it has to see, try “what does this warning mean?”
 
-Audio stays on your computer while **Settings → Voice → Turn speech into text on this computer** is on. If it’s off, ChatGPT gets a voice clip and even a scroll takes a model call. With it on, a built-in scroll uses none of your plan. For the warning, ChatGPT gets the text and a screenshot. Plan limits apply. Choosing **Fast** can affect requests to ChatGPT. You can always type instead.
+Audio stays on your computer while **Settings → Voice → Turn speech into text on this computer** is on, unless you choose a voice model online below it. If it’s off, ChatGPT gets a voice clip and even a scroll takes a model call. With it on, a built-in scroll uses none of your plan. For the warning, ChatGPT gets the text and a screenshot. Plan limits apply. Choosing **Fast** can affect requests to ChatGPT. You can always type instead.
 
 ### I want speech and vision to stay on my computer
 

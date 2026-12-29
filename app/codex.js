@@ -309,7 +309,8 @@ class Subscription {
       this.shortcuts ??= new LocalCommands();
       this.request ??= fetch;
       this.speech.useLocalTranscription(
-        (audio, signal) => transcribe(audio, this.request, signal, this.tr),
+        (audio, signal, options) =>
+          transcribe(audio, this.request, signal, this.tr, options),
         this.partial && ((text) => this.partial(text)),
         (text) => {
           // A screenshot may still have a qualifier. Only navigation and

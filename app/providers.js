@@ -30,6 +30,8 @@ const names = {
   pukukey: "Puku",
   routerlive: "OpenRouter",
   gemini: "Google",
+  // Only turns speech into text.
+  groq: "Groq",
 };
 // Two ways to use one service share its key.
 const slots = {
@@ -44,6 +46,7 @@ const slots = {
   pukukey: "pukuSecret",
   routerlive: "routerSecret",
   gemini: "geminiSecret",
+  groq: "groqSecret",
 };
 const variables = {
   openai: "OPENAI_API_KEY",
@@ -57,6 +60,7 @@ const variables = {
   pukukey: "PUKU_API_KEY",
   routerlive: "OPENROUTER_API_KEY",
   gemini: "GEMINI_API_KEY",
+  groq: "GROQ_API_KEY",
 };
 // Read only the provider settings we use. Keep credentials out of the
 // environment inherited by helpers, browsers and other apps we start.
@@ -182,6 +186,30 @@ function readKey(id, config, storage, env = process.env) {
   return secret.startsWith(prefix) ? secret.slice(prefix.length) : "";
 }
 
+// Saves a key that somebody entered, encrypted by the system.
+function keepKey(config, id, key, storage, env = process.env) {
+  if (
+    !storage.isEncryptionAvailable() ||
+    (typeof storage.getSelectedStorageBackend === "function" &&
+      storage.getSelectedStorageBackend() === "basic_text")
+  )
+    throw Error(
+      id === "custom"
+        ? "Unlock the system key store or set both TB_CUSTOM_BASE_URL and TB_CUSTOM_API_KEY."
+        : "Unlock the system key store or set " + variables[id] + ".",
+    );
+  const slot = slots[id];
+  const secret = id === "custom" ? config.customBaseUrl + "\n" + key : key;
+  const next = {
+    ...config,
+    [slot]: storage.encryptString(secret).toString("base64"),
+  };
+  // Someone who enters a key wants that one, whatever is set already.
+  if (activeVariable(id, config, env))
+    next.enteredKeys = [...(next.enteredKeys ?? []), slot];
+  return next;
+}
+
 function validModel(id, model) {
   if (typeof model !== "string") return false;
   if (id === "studio") return studioId(model);
@@ -254,8 +282,6 @@ function saveConfig(config, prefs, storage, env = process.env) {
     const slot = slots[id];
     if (remove) next = forgetKey(next, slot);
     if (key) {
-      // Someone who enters a key wants that one, whatever is set already.
-      const replaces = activeVariable(id, next, env);
       if (
         id !== "trustedrouter" &&
         id !== "custom" &&
@@ -285,19 +311,7 @@ function saveConfig(config, prefs, storage, env = process.env) {
         /^(AIza|AQ\.)/.test(key)
       )
         throw Error("Choose Google for this key.");
-      if (
-        !storage.isEncryptionAvailable() ||
-        (typeof storage.getSelectedStorageBackend === "function" &&
-          storage.getSelectedStorageBackend() === "basic_text")
-      )
-        throw Error(
-          id === "custom"
-            ? "Unlock the system key store or set both TB_CUSTOM_BASE_URL and TB_CUSTOM_API_KEY."
-            : "Unlock the system key store or set " + variables[id] + ".",
-        );
-      const secret = id === "custom" ? next.customBaseUrl + "\n" + key : key;
-      next[slot] = storage.encryptString(secret).toString("base64");
-      if (replaces) next.enteredKeys = [...(next.enteredKeys ?? []), slot];
+      next = keepKey(next, id, key, storage, env);
     }
     if (id !== "custom" && !env[variables[id]] && !next[slot] && !remove)
       throw Error("Enter your " + names[id] + " API key.");
@@ -400,6 +414,7 @@ module.exports = {
   readKey,
   saveConfig,
   forgetKey,
+  keepKey,
   validModel,
   hasCapability,
   codexModels,

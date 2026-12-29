@@ -117,6 +117,16 @@ function aiStatus() {
 // conversation, so only there it's a choice.
 function hearing() {
   const computer = { computer: here() };
+  const service = prefs.hears === "here" && onlineVoice();
+  const online =
+    service &&
+    tip(
+      tr(
+        "What you say goes to {service}, which turns it into text. This can cost money. Your answers to TB’s questions stay on {computer}.",
+        { ...computer, service },
+      ),
+    );
+  if (online && prefs.provider !== "chatgpt") return online;
   if (prefs.provider !== "chatgpt")
     return tip(
       prefs.hears === "ai"
@@ -128,19 +138,24 @@ function hearing() {
             computer,
           ),
     );
-  return (
+  return [
     prefs.voice &&
-    toggles(
-      tr("Turn speech into text on {computer}", computer),
-      tr(
-        prefs.hears === "here"
-          ? "The sound is never saved or sent"
-          : "Off. ChatGPT hears you directly.",
+      toggles(
+        service
+          ? tr("Turn speech into text first")
+          : tr("Turn speech into text on {computer}", computer),
+        tr(
+          prefs.hears === "here"
+            ? service
+              ? "With the voice model you chose below. ChatGPT gets the text."
+              : "The sound is never saved or sent"
+            : "Off. ChatGPT hears you directly.",
+        ),
+        prefs.hears === "here",
+        attempt((on) => set("localVoice", on)),
       ),
-      prefs.hears === "here",
-      attempt((on) => set("localVoice", on)),
-    )
-  );
+    online,
+  ];
 }
 // Which model turns speech into text, where TB brings more than one.
 let voiceAsked = "",
@@ -226,11 +241,64 @@ const voiceDelete = (id, name, model) =>
       ? tr("Delete {name} and free {size}?", { name, size: amount(model.done) })
       : tr("Delete {name}", { name }),
   );
+// Models at a service need the person's own key. The field stays the same one
+// while the page is drawn again, so nothing typed in it gets lost.
+const onlineVoices = {
+  groq: { name: "Groq", model: "Whisper Large" },
+  openai: { name: "OpenAI", model: "GPT-Transcribe" },
+};
+let voiceKey = null;
+function askForVoiceKey(id) {
+  const { name } = onlineVoices[id];
+  const field = h("input.field", {
+    type: "password",
+    "aria-label": tr("{service} API key", { service: name }),
+    placeholder: tr("{service} API key", { service: name }),
+    autocomplete: "off",
+    spellcheck: "false",
+  });
+  const save = quietly(async () => {
+    const voices = await sky.invoke("voiceModel", "key", id, field.value);
+    field.value = "";
+    voiceKey = null;
+    applyPrefs({ ...(await sky.invoke("settings")), voices });
+  });
+  field.onkeydown = (event) => {
+    if (event.key === "Enter") save();
+  };
+  voiceKey = { id, field, save };
+}
+function voiceKeyForm() {
+  if (!voiceKey) return [];
+  const { id, field, save } = voiceKey;
+  const { name } = onlineVoices[id];
+  return [
+    field,
+    two(
+      btn("sec", tr("Cancel"), () => {
+        voiceKey = null;
+        applyPrefs(prefs);
+      }),
+      btn("sec", tr("Use {service}", { service: name }), save),
+    ),
+    h(
+      ".links",
+      null,
+      h(
+        "button.link",
+        { onclick: quietly(() => sky.invoke("getKey", id)) },
+        tr("No key yet? Get one from {service}", { service: name }),
+      ),
+    ),
+  ];
+}
+const onlineVoice = () => onlineVoices[prefs.voices?.chosen]?.name;
 function voiceModels() {
   clearTimeout(voiceTimer);
   const { voices } = prefs;
   if (!voices || prefs.hears === "ai") return [];
-  const { whisper, parakeet, small } = voices;
+  const { whisper, parakeet, small, cloud } = voices;
+  const problem = cloud[voices.chosen]?.problem;
   if ([whisper, parakeet, small].some(downloading))
     voiceTimer = setTimeout(async () => {
       const next = await sky.invoke("settings").catch(() => null);
@@ -267,10 +335,36 @@ function voiceModels() {
           ),
           disabled: !small.here,
         },
+        ...Object.entries(onlineVoices).map(([id, { name, model }]) => ({
+          value: id,
+          title: tr("{service}, online", { service: name }),
+          detail: tr(
+            cloud[id].ready
+              ? "{model}. Sends your voice to {service}."
+              : "{model}. Sends your voice to {service}. Needs your API key.",
+            { model, service: name },
+          ),
+        })),
       ],
       voices.chosen === "whisper" ? "" : voices.chosen,
-      attempt((value) => set("voiceModel", value)),
+      attempt(async (value) => {
+        voiceKey = null;
+        if (!cloud[value] || cloud[value].ready)
+          return set("voiceModel", value);
+        askForVoiceKey(value);
+        applyPrefs(prefs);
+        voiceKey.field.focus();
+      }),
     ),
+    ...voiceKeyForm(),
+    problem &&
+      tip(
+        tr("{problem} A model on {computer} takes over for now.", {
+          problem: tr(problem),
+          computer: here(),
+        }),
+        "warn",
+      ),
     ...voiceDownload("parakeet", "Parakeet", parakeet),
     ...voiceDownload("small", "Whisper Small", small),
     ...voiceDownload("whisper", "Whisper", whisper),
@@ -295,6 +389,15 @@ function voiceModels() {
       voiceDelete("parakeet", "Parakeet", parakeet),
       voiceDelete("small", "Whisper Small", small),
       voiceDelete("whisper", "Whisper", whisper),
+      ...Object.entries(onlineVoices).map(
+        ([id, { name }]) =>
+          prefs.credentials[id]?.saved &&
+          h(
+            "button.link",
+            { onclick: voiceAct("forget", id) },
+            tr("Remove {service} key", { service: name }),
+          ),
+      ),
     ),
   ];
 }
@@ -697,7 +800,7 @@ const pages = {
       prefs.voice &&
         toggles(
           tr("Start listening when TB opens"),
-          prefs.hears === "ai" &&
+          (prefs.hears === "ai" &&
             (followsWindow()
               ? tr(
                   "Your voice and the screen with the active window go to {service} until you stop. This can cost money.",
@@ -706,11 +809,16 @@ const pages = {
               : tr(
                   "Your voice and screen go to {service} until you stop. This can cost money.",
                   { service: tr(serviceName(prefs.provider)) },
-                )),
+                ))) ||
+            (onlineVoice() &&
+              tr(
+                "Everything TB hears goes to {service} until you stop. This can cost money.",
+                { service: onlineVoice() },
+              )),
           prefs.autoListen,
           attempt((on) => set("autoListen", on)),
         ),
-      hearing(),
+      ...[hearing()].flat(),
       ...voiceModels(),
     ];
   },
@@ -1164,9 +1272,12 @@ $("gear").onclick = () =>
 // Clicking anywhere else closes Settings, in the bar or in another app. Not
 // while that would lose something: text that isn't saved, keys being recorded
 // or a permission people are turning on in the system's own settings.
-function leaveSettings() {
+function leaveSettings(event) {
+  // They may be on their way to copy their key.
+  const key = page === "voice" && voiceKey;
   if (
     $("settings").hidden ||
+    (key && (key.field.value || event?.type === "blur")) ||
     recording ||
     (checking && ["access", "checks"].includes(page))
   )
