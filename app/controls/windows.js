@@ -1,5 +1,6 @@
 const { spawn } = require("node:child_process");
 const { win32: path } = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
 const { cleanName, focusData } = require("./map");
 const pauses = require("../pauses");
 
@@ -282,8 +283,26 @@ function createAdapter(
       }
     });
   }
+  // What is at this point now, in the same window. Chrome answers from memory
+  // first and looks properly after that, so ask twice. An empty list means that
+  // the app names nothing there, and null that nobody can tell.
+  async function at({ window, point, signal } = {}) {
+    const { x, y } = point ?? {};
+    if (![x, y].every(Number.isSafeInteger) || !token(window)) return null;
+    const request = { self: process.pid, window, x, y };
+    let reply;
+    for (let i = 0; i < 2; i++) {
+      if (i) await delay(60);
+      if (signal?.aborted) return null;
+      reply = await reader?.probe(request, signal);
+    }
+    if (signal?.aborted || reply?.window !== window) return null;
+    const found = snapshotData(reply);
+    return found && reply.controls.length < 2 ? found : null;
+  }
   return {
     close: () => names?.dispose(),
+    at,
     snapshot: (options) => run("snapshot", options),
     matches: (options) => run("matches", options),
     press: (options) => run("press", options),

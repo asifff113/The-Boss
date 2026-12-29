@@ -30,6 +30,7 @@ function setup({
   allow = true,
   press = () => true,
   matches = () => true,
+  at,
   reviewMode,
 } = {}) {
   const events = [];
@@ -46,6 +47,12 @@ function setup({
           events.push("matches");
           return matches(arg);
         },
+        ...(at && {
+          at: (arg) => {
+            events.push("at");
+            return at(arg);
+          },
+        }),
       },
       120,
     ),
@@ -906,6 +913,89 @@ test("an entry that the app drew anew can be clicked if only its hidden ID is ne
     else await assert.rejects(costly, /target changed/);
   }
   assert(rows.every(({ x, w }) => x === 0 && w === 1000) && rows.length >= 2);
+});
+test("a menu over a list is clicked by what is really there", async () => {
+  // Windows still names the chat below the menu, and that can never match.
+  const step = { ...click, effect: "none" };
+  const chat = { ...button, id: "chat", role: "link", name: "An earlier chat" };
+  const entry = { ...button, id: "entry", role: "menuitem", name: "Log out" };
+  const there = (...controls) => view(...controls);
+  const start = (options) =>
+    painted({
+      snapshot: () => view(chat),
+      matches: ({ control }) => control.id === "entry",
+      at: () => there(entry),
+      screen: ["before"],
+      ...options,
+    });
+  const go = async (desk) => {
+    const before = await desk.guard.before(step, noop);
+    await desk.guard.recheck(before, step);
+    return before;
+  };
+  const asked = [];
+  const desk = await start({ at: (arg) => (asked.push(arg), there(entry)) });
+  const before = await go(desk);
+  assert.equal(before.target.control.id, "entry");
+  assert(!before.pressed);
+  // It asks about the point of the click, not the middle of the chat.
+  const { window, point } = asked[0];
+  assert.deepEqual([window, point], ["private-window", { x: 600, y: 400 }]);
+  // A menu that the app doesn't name goes by its picture.
+  assert.equal(
+    (await go(await start({ at: () => there() }))).target,
+    undefined,
+  );
+  // The same for a button below, whose direct press says that it isn't there.
+  const below = { ...chat, role: "button" };
+  const press = () => "changed";
+  const pressed = await go(await start({ snapshot: () => view(below), press }));
+  assert.equal(pressed.target.control.id, "entry");
+  for (const options of [
+    // Another window, an app that doesn't answer or a click beside it.
+    { at: () => null },
+    { at: () => there({ ...entry, x: 0, y: 0 }) },
+    // It no longer looks as it did for the AI.
+    { screen: ["before", "different", "different", "different"] },
+    { at: () => there({ ...entry, role: "checkbox", state: true }) },
+  ])
+    await assert.rejects(go(await start(options)), /target changed/);
+});
+test("an answer about one button never counts for another one on top", async () => {
+  const desk = await painted({
+    reviewMode: () => "all",
+    matches: () => false,
+    at: () => assert.fail("It must not look for another one"),
+    snapshot: () => view({ ...button, role: "link" }),
+    screen: ["before"],
+  });
+  const before = await desk.guard.before(click, noop);
+  assert(desk.events.includes("ask"));
+  await assert.rejects(desk.guard.recheck(before, click), /target changed/);
+  assert(!desk.events.includes("at"));
+});
+test("what lies on top is never clicked unasked if it could cost something", async () => {
+  const step = { ...click, effect: "none" };
+  const chat = { ...button, id: "chat", role: "link", name: "An earlier chat" };
+  const entry = { ...button, id: "entry", role: "menuitem", name: "Delete" };
+  const desk = await painted({
+    snapshot: () => view(chat),
+    matches: ({ control }) => control.id === "entry",
+    at: () => view(entry),
+    screen: ["before"],
+  });
+  const before = await desk.guard.before(step, noop);
+  assert(!desk.events.includes("ask"));
+  await assert.rejects(desk.guard.recheck(before, step), /target changed/);
+  // The AI looks again. The map still names the chat, but the question is right.
+  desk.guard.skipped = false;
+  let question;
+  desk.guard.approve = async (proposal) => ((question = proposal), "click");
+  await desk.guard.observe("before");
+  const next = await desk.guard.before(step, noop);
+  assert.equal(question.item.name, "Delete");
+  assert.equal(question.kind, "delete");
+  await desk.guard.recheck(next, step);
 });
 test("a repaint does not retry an uncertain activation", async () => {
   const desk = await painted({ press: () => null });

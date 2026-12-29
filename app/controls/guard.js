@@ -283,7 +283,7 @@ class Guard {
     // A numbered selection spans two commands and needs the original AX references.
     if (!keepAccess) this.access.close(options);
     this.observation = this.retry = this.cached = this.attempt = null;
-    this.retryPoint = null;
+    this.retryPoint = this.found = null;
     this.stalled = [];
     this.blocked = false;
     this.reason = null;
@@ -851,6 +851,11 @@ class Guard {
       click && step.x != null && observation
         ? hit(await (observation.map ??= this.map()), step.x, step.y)
         : null;
+    // What Windows named at this point when the last try found something else.
+    const { found } = this;
+    this.found = null;
+    if (found && Math.hypot(found.x - step.x, found.y - step.y) < 5)
+      item = found.item;
     signal.throwIfAborted();
     const goal = capture?.goal;
     if (
@@ -1191,7 +1196,10 @@ class Guard {
         // If only its ID is new, the pointer can click it, with every check of
         // such a click still to come.
         const watch = before.watch ?? this.watchClick(check, step);
-        if (watch && (await this.alike(before)))
+        if (
+          watch &&
+          ((await this.alike(before)) || (await this.beneath(before, step)))
+        )
           return { ...before, verify: watch };
         redrawn(step);
       }
@@ -1233,23 +1241,64 @@ class Guard {
   // look. The rest of it counts then: its window, name, kind and place. The
   // caller still compares its picture. Without the ID, nobody could tell later
   // whether a switch moved, so that stays strict, and so does a named reference.
-  async known(before) {
+  async known(before, step) {
     const { target } = before;
     const same = await this.access.run("matches", target);
     this.signal.throwIfAborted();
     if (same === true || same === "late") return same;
-    return this.alike(before);
+    return (await this.alike(before)) || this.beneath(before, step);
+  }
+  // A menu can open over a list, and the app can take a while to say so. Then the
+  // map still names what lies below, which can never match. Ask what is there
+  // now. The picture still has to be the one that the AI saw, as for a control
+  // that the app doesn't name. If a mistake could cost something, nothing is
+  // clicked: the AI looks again, and the next try goes by the right name.
+  async beneath(before, step) {
+    const { target, place } = before;
+    const bounds = this.bounds();
+    if (!this.replaceable(before) || !bounds || step.x == null) return false;
+    // Someone allowed exactly what they saw.
+    if (this.answered) return false;
+    const seen = await this.access.run("at", {
+      window: target.window,
+      point: {
+        x: Math.floor(bounds.x + (step.x * bounds.width) / 1000),
+        y: Math.floor(bounds.y + (step.y * bounds.height) / 1000),
+      },
+    });
+    this.signal.throwIfAborted();
+    if (!seen) return false;
+    const item = hit(controlMap(seen, bounds), step.x, step.y);
+    // Something is there, but not where or what anybody could tell.
+    if (!item && seen.controls.length) return false;
+    const costs = cost(step, { item, app: this.front() }) !== null;
+    if (
+      !place.ordinary ||
+      costs ||
+      typeof item?.target.control.state === "boolean"
+    ) {
+      if (item) this.found = { x: step.x, y: step.y, item };
+      return false;
+    }
+    before.target = item?.target;
+    place.box = item && { x: item.left, y: item.top, w: item.w, h: item.h };
+    this.attempt = signature(step, item);
+    return true;
+  }
+  // Whether this click stands for a place in the picture, not for one exact
+  // control.
+  replaceable({ place, confirm }) {
+    return (
+      !!place &&
+      !place.exact &&
+      !place.background &&
+      !confirm &&
+      !this.capture?.goal
+    );
   }
   async alike(before) {
-    const { target, place, confirm } = before;
-    if (
-      !place ||
-      place.exact ||
-      place.background ||
-      confirm ||
-      this.capture?.goal ||
-      typeof target.control.state === "boolean"
-    )
+    const { target } = before;
+    if (!this.replaceable(before) || typeof target.control.state === "boolean")
       return false;
     const same = await this.access.run("matches", { ...target, alike: true });
     this.signal.throwIfAborted();
@@ -1273,7 +1322,7 @@ class Guard {
     await watch();
     await this.delay(100 + this.lag);
     await watch();
-    if ((await this.known(before)) !== true) redrawn(step);
+    if ((await this.known(before, step)) !== true) redrawn(step);
     await watch();
     const now = await this.read();
     await watch();
@@ -1514,7 +1563,8 @@ class Guard {
     const { target, frame, unanswered } = before;
     const { signal } = this;
     if (before.verify) await before.verify();
-    const same = target && (unanswered ? "late" : await this.known(before));
+    const same =
+      target && (unanswered ? "late" : await this.known(before, step));
     signal.throwIfAborted();
     if (same === "late") {
       // Pixels alone can't confirm a control after a redraw or tell whether

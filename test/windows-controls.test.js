@@ -206,6 +206,47 @@ test("Windows reads control state locally and rejects a missing or different ans
   }
 });
 
+test("Windows says what is at a point, and asks twice", async () => {
+  const point = { x: 20, y: 40 };
+  const entry = { ...control, role: "menuitem" };
+  const ask = async (replies, where = { window, point }) => {
+    const asked = [];
+    const reader = {
+      probe: async (request) => (
+        asked.push(request),
+        replies[asked.length - 1]
+      ),
+    };
+    const adapter = createAdapter(() => assert.fail("No new helper"), {
+      reader,
+    });
+    return { found: await adapter.at(where), asked };
+  };
+  const old = { window, controls: [control] };
+  // Chrome can answer from memory at first.
+  const { found, asked } = await ask([old, { window, controls: [entry] }]);
+  assert.deepEqual(found.controls, [entry]);
+  assert.equal(asked.length, 2);
+  assert.deepEqual(
+    [asked[0].x, asked[0].y, asked[0].press],
+    [20, 40, undefined],
+  );
+  assert.deepEqual(
+    (await ask([old, { window, controls: [] }])).found.controls,
+    [],
+  );
+  for (const reply of [
+    undefined,
+    null,
+    { window: "e".repeat(64), controls: [] },
+  ])
+    assert.equal((await ask([old, reply])).found, null);
+  assert.equal(
+    (await ask([old, old], { window, point: { x: 0.5 } })).found,
+    null,
+  );
+  assert.equal((await ask([old, old], { window: "x", point })).found, null);
+});
 test("Windows can find a control that was drawn anew, but never press it", async () => {
   const entry = { ...control, role: "menuitem" };
   const id = "f".repeat(64);
