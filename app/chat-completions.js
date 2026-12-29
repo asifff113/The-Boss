@@ -2,6 +2,8 @@ const { conversation } = require("./conversation");
 const { untrusted } = require("./certificates");
 const { failed, interrupted } = require("./memory");
 const goingOn = require("./going-on");
+const pauses = require("./pauses");
+const { code } = require("./trouble");
 const { Speech, noTranscript } = require("./speech");
 const {
   readMessage,
@@ -325,6 +327,7 @@ class ChatCompletions {
           // Discard even a string that looks like steps. Only a fresh
           // tool call can supply actions, within the same round limit.
           correctionRound = i + 1;
+          pauses.note("corrected", { code: code(error.message) });
           const size = box ? "one step" : `1 to ${maxSteps} steps`;
           const reason = error.hint
             ? ` ${error.message.replace(/\.$/, "")}. ${error.hint}`

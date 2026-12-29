@@ -59,6 +59,10 @@ test("Windows offers keep and paste, and other systems don't", () => {
   for (const name of ["keep", "paste"])
     assert.equal(action.enum.includes(name), windows);
   assert.equal(quickInstructions.includes("end that call with keep"), windows);
+  assert.equal(
+    quickInstructions.includes("start a new chat there with its New chat"),
+    windows,
+  );
   assert.match(quickInstructions, /left sidebar is a column along the left/);
   if (!windows)
     assert.throws(

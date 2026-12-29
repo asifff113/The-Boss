@@ -8,11 +8,12 @@ const {
 } = require("./commands");
 
 const { linesOf } = require("./drawing");
+const pauses = require("./pauses");
 
 const zoomInstructions =
   ' If a small target is unclear, inspect it first. Use zoom alone in steps, for example [{"action":"zoom","x":400,"y":300,"w":200,"h":150,"effect":"none"}]. Give the top left and size as whole numbers on the 0–1000 full screen. Keep w and h between 10 and 500 and the rectangle inside the screen. This only reads the screen. At most three close-ups per request.';
 const detailPrompt =
-  "Close-up only. Use 0 to 1000 across this image, starting at its top left. Ignore earlier coordinates. Answer, give ONE action at a point in this image, or wait to return to the full screen. Never guess.";
+  "Close-up only. Use 0 to 1000 across this image, starting at its top left. Ignore earlier coordinates. Answer, give ONE action at a point in this image, or wait to return to the full screen. If you click a Copy button here, end the same call with keep and a short name. For a key, a scroll or anything else, wait first. Never guess.";
 const fullPrompt = "Full screen again. Use full-screen coordinates.";
 const outdatedPrompt =
   "That part of the screen changed in the meantime, so there is no close-up. This is the full screen now. Decide again from it without the same close-up. Use full-screen coordinates.";
@@ -21,6 +22,8 @@ const wrongCloseup = {
     "A zoom comes alone in steps, with effect none and whole numbers for x, y, w and h. Keep w and h between 10 and 500, and x + w and y + h at most 1000. To enlarge something in the app itself, use the app's own button or shortcut.",
   nested:
     "This already is a close-up. Act at one point in it, or wait to return to the full screen.",
+  first:
+    "This is a close-up, so nothing but one action at a point in it can run, or a click on a Copy button and then keep. Use wait alone to return to the full screen, and do the rest from there.",
   used: "There are no close-ups left for this request. Decide from the full screen.",
 };
 const desktopTool = (client) =>
@@ -103,12 +106,7 @@ function translate(step, crop, bounds) {
         .join(" | "),
     };
   const mark = ["box", "line", "circle"].includes(step.action);
-  if (
-    !mark &&
-    !["move", "click", "double_click", "right_click", "label"].includes(
-      step.action,
-    )
-  )
+  if (!mark && !pointed.includes(step.action))
     throw Error("Unsupported action");
   if (![step.x, step.y].every(Number.isFinite)) throw Error("Invalid position");
   const point = {
@@ -127,6 +125,18 @@ function translate(step, crop, bounds) {
   }
   return point;
 }
+
+const pointed = ["move", "click", "double_click", "right_click", "label"];
+const placed = [
+  ...pointed,
+  ...["box", "line", "circle", "arrow", "sketch", "wait", "choose"],
+];
+// What a close-up can answer: one action at a point in it. Keeping what a Copy
+// button copied belongs to that click and needs no place.
+const fits = ([step, next, ...rest]) =>
+  placed.includes(step.action) &&
+  (!next ||
+    (step.action === "click" && next.action === "keep" && !rest.length));
 
 class View {
   #client;
@@ -181,6 +191,7 @@ class View {
       if ((client.bind && !frame) || (client.zoom && !inline(frame)))
         throw Error("Missing screen image.");
     }
+    pauses.note("look", { closeup: !!box });
     const hint = client.observe && (await client.observe(frame, !box));
     if (!current()) return;
     this.#run = client.bind ? client.bind(frame) : (steps) => client.act(steps);
@@ -224,9 +235,10 @@ class View {
       this.region ? null : this.#run,
     );
     if (!this.region) return { steps: checked };
-    if (checked.length !== 1) throw Error("Unsupported action");
+    if (!fits(checked)) throw new InvalidCloseup(wrongCloseup.first);
+    const [step, ...keep] = checked;
     return {
-      steps: validate([translate(checked[0], this.region, this.#bounds)]),
+      steps: validate([translate(step, this.region, this.#bounds), ...keep]),
     };
   }
 

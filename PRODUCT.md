@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.41**.
+This guide describes **TB 0.9.42**.
 
 **On this page**
 
@@ -143,7 +143,7 @@ An AI has one tool, called `desktop`, and these are the only things it can do wi
 
 With every step, the AI must also say what the step causes: pay, delete, send, move, run, agree or nothing. That can only make TB ask more often, never less.
 
-An AI gets one chance to correct a plan that TB can’t run, such as one with an app that isn’t on the list, a position outside the screen, a click that names a button but not where it is, a missing effect, too many steps or a close-up that isn’t possible. TB discards the entire plan before any action runs and tells the AI what was wrong. After a plan that can run, the AI gets a new chance for a later mistake. Two mistakes in a row end the request. The correction uses the same screen and counts toward the 20 rounds. Stop and the usual target checks still apply. In a live conversation, the AI gets a new picture with the reason, as after every step. Two mistakes in a row end the conversation. If the AI stays silent after a plan that didn’t run, TB pauses and never calls it done.
+An AI gets one chance to correct a plan that TB can’t run, such as one with an app that isn’t on the list, a position outside the screen, a click that names a button but not where it is, a missing effect, too many steps or a close-up that isn’t possible. TB discards the entire plan before any action runs and tells the AI what was wrong. After a plan that can run, the AI gets a new chance for a later mistake. On Windows, the AI is told to start a new chat before it gives an AI chat a new task, unless you say to use the open one or the text continues it. Two mistakes in a row end the request. The correction uses the same screen and counts toward the 20 rounds. Stop and the usual target checks still apply. In a live conversation, the AI gets a new picture with the reason, as after every step. Two mistakes in a row end the conversation. If the AI stays silent after a plan that didn’t run, TB pauses and never calls it done.
 
 An AI behind an API key or your own server can also correct a reply that was cut off, is empty or has a broken or unknown call. If a step worked and the AI then sends an empty reply twice, TB says that it can’t tell if the task is finished. It never calls that done. A call that TB has seen before and a reply that the AI’s safety filter blocked always end the request.
 
@@ -591,7 +591,7 @@ On Windows, the first command after choosing a screen or pressing **Carry on** c
 | **SEE-5** | While a question is open, no new picture goes to the AI. |
 | **SEE-6** | TB’s own pointer isn’t in the pictures. On Windows, TB checks that before each one. If Windows can’t leave the pointer out, as on Windows 10, it fades until the picture is taken. |
 | **SEE-7** | TB can read the names of visible buttons in the target window on the shared screen. The names stay on your computer unless you turn on **Share button names**. Gemini Live from Google AI Studio never gets them, whatever you chose before, because it finds buttons better without them. Neither does MiniCPM Live, which can’t click. Settings doesn’t show the switch for these two. Which box has the keyboard, where it is and whether a control is checked, selected or expanded stay on your computer even with sharing on. On Windows, entries of a list count as buttons here. Their names never decide whether TB asks. TB never reads what’s inside text or password fields. |
-| **SEE-8** | A close-up is a read-only step. Up to three per request, each between 1% and 50% of each display dimension. Only the crop goes to the same connection for that step. If that part of the screen has changed since the AI saw it, the crop is discarded and the AI gets the whole screen again instead. No extra labels, files or clipboard writes. |
+| **SEE-8** | A close-up is a read-only step. Up to three per request, each between 1% and 50% of each display dimension. Only the crop goes to the same connection for that step. If that part of the screen has changed since the AI saw it, the crop is discarded and the AI gets the whole screen again instead. From a close-up, the AI can do one thing at a point in it, and keep the text if that was a click on a Copy button. For anything else, TB sends nothing and tells the AI once to go back to the full screen first. No extra labels, files or clipboard writes. |
 | **SEE-9** | The full image used for safety checks and the crop come from one capture. Map the next point back to the shared screen, check the target and ask as usual. No input if the display changes or the point falls outside the crop. |
 | **SEE-10** | Windows can refuse live video of the screen even if its settings allow pictures. Then TB takes a single picture each time it needs one, of the same screen. It never does that if a Windows setting or whoever manages the computer turned pictures off. Recording and **One window only** still need live video. |
 
@@ -1201,7 +1201,7 @@ TB keeps these in its own folder.
 | File | What’s in it |
 | --- | --- |
 | `preferences.json` | Your settings and instructions as plain text, and your keys, encrypted. Changes are written to a private temporary file in the same folder, and flushed to the disk, before replacing the saved copy. A failed write or a power cut leaves the previous or the new settings intact. |
-| `pauses.json` | Why TB paused or failed the last five times, to find a problem on your own computer: the kind of step, which checks said no, how much of the picture differed and which program was in front. For a failure, TB’s own short reason. No names, words, pictures or addresses. It’s never sent anywhere, and you can delete it. |
+| `pauses.json` | Why TB paused or failed the last five times, to find a problem on your own computer: the kind of step, which checks said no, how much of the picture differed and which program was in front. It also has when the AI looked or took a close-up and when it had to correct a plan. For a failure, TB’s own short reason. No names, words, pictures or addresses. It’s never sent anywhere, and you can delete it. |
 | `workflows.json` | Your workflows, as plain text |
 | `models/` | The private AI, if you downloaded it |
 | `connector/` | Codex and its desktop tool host for ChatGPT. If an older copy lacks the host, choose ChatGPT in setup to add it from the verified package. |
