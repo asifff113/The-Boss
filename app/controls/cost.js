@@ -144,12 +144,24 @@ const terminals =
 const messengers =
   /mobilesms|whatsapp|telegram|signal|slack|discord|teams|messenger|wechat|xinwechat|line\b|kakao|viber|skype|zoom|lark|feishu|dingtalk/i;
 const mail = /apple\.mail|outlook|thunderbird|spark|airmail|olk(?:\.exe)?$/i;
+const browsers =
+  /^(?:chrome|msedge|firefox|brave|opera|vivaldi|arc|zen|chromium|librewolf|waterfox)(?:\.exe)?$|google\.chrome|apple\.safari|mozilla\.firefox|microsoft\.edgemac|brave\.browser|company\.thebrowser|operasoftware|vivaldi\.vivaldi/i;
 const files = /apple\.finder|^explorer(?:\.exe)?$/i;
 
 const editing =
   /^(?:shift\+)?(?:tab|escape|left|right|up|down|home|end|pageup|pagedown|backspace|[a-z0-9,./=[\]-])$/i;
 const commands =
   /^(?:primary|ctrl|alt|shift)(?:\+(?:primary|ctrl|alt|shift))?\+(?:tab|left|right|up|down|home|end|pageup|pagedown|[a-z0-9,./=[\]-])$/i;
+
+// In a browser these only open or change tabs, find, copy or paste. Nothing on the
+// page can give them another meaning that costs something, so an AI that says so
+// is mistaken. Closing a tab isn't one of them.
+const browsing =
+  /^(?:(?:primary|ctrl)\+(?:shift\+)?(?:t|tab)|(?:primary|ctrl)\+(?:[acflnrv]|[0-9=-]|pageup|pagedown)|(?:primary|ctrl)\+shift\+v|alt\+(?:left|right)|(?:shift\+)?tab|escape|left|right|up|down|home|end|pageup|pagedown)$/i;
+const plainKey = (step, app) =>
+  step.action === "press" &&
+  browsers.test(app?.id ?? "") &&
+  browsing.test(step.text.trim());
 
 // Return and Space press whatever is focused, so they need to know where.
 function submits(step, app) {
@@ -205,6 +217,7 @@ const command = (item) => (item?.role === "listitem" ? null : item);
 
 // Returns why this step could cost something, or null if it couldn't.
 function cost(step, { item: target, app, platform = process.platform } = {}) {
+  if (plainKey(step, app)) return null;
   const found = [];
   const item = command(target);
   const { action } = step;

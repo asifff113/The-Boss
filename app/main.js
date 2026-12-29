@@ -2616,6 +2616,9 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
       const ai = !localOnly && !resolveStep && checkCapture;
       const again = ai && token === epoch && !reviewing();
       const ran = steps.slice(0, progress.index);
+      // A finger or button was down just when TB wanted to click. It didn't.
+      if (error.touching)
+        error.redrawn = { step: steps[progress.index], tapped: true };
       const said = again && (await guard.lookAgain(error, ran));
       if (!said || token !== epoch) throw error;
       // What it learned about the steps before still counts.
@@ -2977,7 +2980,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       driver.clicks?.();
     };
     starts({ strokes: mac && a === "press" ? 1 : 0 });
-    const stays = !localOnly && target ? guard.stays() : null;
+    const stays = !localOnly && target ? guard.stays(s) : null;
     const verify = async () => {
       if (localOnly) return;
       if (token !== epoch) throw Error("Cancelled");

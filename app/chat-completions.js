@@ -102,6 +102,20 @@ function callsIn(message, seen, label) {
     throw wrongCall("Invalid tool arguments from " + label + ".");
   return calls;
 }
+// A small model can give up and ask the person to scroll, paste or press a key.
+// TB can do that, so it goes back to the model once. An explanation someone asked
+// for doesn't admit a failure, and signing in is theirs to do.
+const handsBack = (answer) =>
+  /\b(?:could(?:n['’]t| not)|can(?:['’]t|not| not)|unable to|(?:wasn|isn|am not|m not)['’]?t? able to|didn['’]t find)\b/i.test(
+    answer,
+  ) &&
+  /\b(?:please|you(?:['’]ll)? (?:need|have) to|(?:can|could|would) you|if you)\b[^.?!]*\b(?:scroll|press|paste|copy|point|click|open|switch|navigate|go to|show me|bring)\b/i.test(
+    answer,
+  ) &&
+  !/\b(?:pass(?:word|code|key)|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+|permission|allow)\b/i.test(
+    answer,
+  );
+
 class ChatCompletions {
   constructor(key, callbacks, request = fetch) {
     Object.assign(this, callbacks);
@@ -188,6 +202,7 @@ class ChatCompletions {
       const past = [];
       let box,
         correctionRound,
+        insisted = false,
         acted = false;
       const cannotTell = () => {
         this.unfinished = null;
@@ -294,6 +309,18 @@ class ChatCompletions {
           messages.at(-1).content.push({
             type: "text",
             text: `Nothing ran in your last call.${reason} Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,
+          });
+          continue;
+        }
+        if (answer && !dialogue && !insisted && handsBack(answer)) {
+          insisted = true;
+          correctionRound = i + 1;
+          messages.at(-1).content.push({
+            type: "text",
+            text:
+              "You answered: " +
+              answer +
+              "\nDon’t ask the person to do that. You can scroll, press keys, open tabs, paste and click yourself, so do it now with desktop. Try another way if one didn’t work. Answer in text only if it really can’t be done, and say why.",
           });
           continue;
         }

@@ -203,6 +203,21 @@ test("pointing takes the same polite words as other built-in commands", async ()
     assert.deepEqual(events, []);
   }
 });
+test("a paste doesn't ask because Windows can't name the app for a moment", async () => {
+  const paste = { action: "press", text: "ctrl+v", effect: "none" };
+  for (const [id, after, asks] of [
+    ["chrome.exe", 2, false],
+    ["WindowsTerminal.exe", 2, true],
+    ["chrome.exe", Infinity, true],
+  ]) {
+    const { guard, events } = setup({ reviewMode: () => "matters" });
+    let looks = 0;
+    guard.front = () => (++looks > after ? { id, name: id } : null);
+    await guard.observe("before");
+    await guard.before(paste, noop).catch(() => {});
+    assert.equal(events.includes("ask"), asks, id + after);
+  }
+});
 test("pointing marks a unique button locally and checks its identity", async () => {
   for (const [input, name] of [
     ["Point to the Mute button", "Mute"],

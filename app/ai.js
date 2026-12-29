@@ -234,7 +234,53 @@ const known = [
   ...Object.values(plans).flatMap((p) => p.models),
   { id: "qwen3-vl-2b", name: "Qwen3-VL 2B" },
 ];
-const modelName = (id) => known.find((m) => m.id === id)?.name || id || "";
+// Antigravity offers each model several times, once for every effort. The effort
+// is the end of its name.
+const efforts = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+};
+function effortOf(id) {
+  const [, maker, model, effort] =
+    /^(gemini|claude)-(.+)-(low|medium|high|xhigh)$/.exec(id ?? "") ?? [];
+  if (!effort) return null;
+  const parts = model.split("-");
+  const words = parts.filter((part) => !/^\d+$/.test(part));
+  // “claude-opus-5-5” is Claude Opus 5.5. Google leaves the number out.
+  const number =
+    maker === "claude"
+      ? parts.filter((part) => /^\d+$/.test(part)).join(".")
+      : "";
+  return {
+    base: maker + "-" + model,
+    effort,
+    name: [maker, ...words, number]
+      .filter(Boolean)
+      .map((word) => word[0].toUpperCase() + word.slice(1))
+      .join(" "),
+  };
+}
+// One entry for each model with the efforts it has, from low to high. The
+// suggested ones come first.
+function modelFamilies(ids, suggested = []) {
+  const families = new Map();
+  for (const id of ids) {
+    const found = effortOf(id);
+    const { base, name, effort } = found ?? { base: id, name: id };
+    if (!families.has(base)) families.set(base, { base, name, efforts: [] });
+    if (effort) families.get(base).efforts.push(effort);
+  }
+  const order = Object.keys(efforts);
+  const first = suggested.map((id) => effortOf(id)?.base ?? id);
+  const place = ({ base }) => first.indexOf(base) + 1 || first.length + 1;
+  for (const family of families.values())
+    family.efforts.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return [...families.values()].sort((a, b) => place(a) - place(b));
+}
+const modelName = (id) =>
+  known.find((m) => m.id === id)?.name || effortOf(id)?.name || id || "";
 const isLive = (connection) =>
   ["api", "gemini", "routerlive", "minicpm"].includes(connection);
 // A live model next to one that keeps speech here, for the same key.
@@ -254,6 +300,9 @@ if (typeof module !== "undefined")
     serviceFor,
     serviceName,
     modelName,
+    efforts,
+    effortOf,
+    modelFamilies,
     isLive,
     livePair,
   };

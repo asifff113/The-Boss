@@ -93,7 +93,10 @@ window.addEventListener("focus", () => {
 function aiLine() {
   if (!prefs.configured) return tr("Not set up yet");
   const name = modelName(prefs.model);
-  return tr(serviceName(prefs.provider)) + (name ? ", " + name : "");
+  const effort = effortOf(prefs.model)?.effort;
+  return [tr(serviceName(prefs.provider)), name, effort && tr(efforts[effort])]
+    .filter(Boolean)
+    .join(", ");
 }
 function aiStatus() {
   const id = prefs.provider;
@@ -134,6 +137,40 @@ function hearing() {
       attempt((on) => set("localVoice", on)),
     )
   );
+}
+// Antigravity says itself which models and efforts the account has. Asking takes
+// a few seconds, so the page shows the usual ones until then.
+let planOffer = null;
+function antigravityModels() {
+  if (planOffer) return planOffer.ids;
+  const asked = (planOffer = { ids: null });
+  sky.invoke("models").then(
+    (models) => {
+      asked.ids = models.map((m) => m.id);
+      if (page === "ai") applyPrefs(prefs);
+    },
+    () => {
+      if (planOffer === asked) planOffer = null;
+    },
+  );
+  return null;
+}
+function antigravityChoices(ids) {
+  const { models } = plans.antigravity;
+  const now = effortOf(prefs.model);
+  return modelFamilies(
+    ids,
+    models.map((m) => m.id),
+  ).map(({ base, name, efforts: has }) => {
+    const effort = has.includes(now?.effort) ? now.effort : has[0];
+    return {
+      connection: "antigravity",
+      id: effort ? base + "-" + effort : base,
+      name,
+      detail: models.find((m) => effortOf(m.id).base === base)?.detail ?? "",
+      efforts: has,
+    };
+  });
 }
 const connect = async (connection, model) => {
   const saved = await sky.invoke("connect", { connection, model });
@@ -235,11 +272,14 @@ const pages = {
   ai() {
     const service = serviceFor(prefs.provider);
     const chat = prefs.provider === "chatgpt";
-    const list = chat
-      ? chatModels.map((m) => ({ ...m, connection: "chatgpt" }))
-      : (plans[prefs.provider]?.models || service?.models || [])
-          .filter((m) => !m.live || m.id === prefs.model)
-          .map((m) => ({ connection: prefs.provider, ...m }));
+    const ids = prefs.provider === "antigravity" && antigravityModels();
+    const list = ids?.length
+      ? antigravityChoices(ids)
+      : chat
+        ? chatModels.map((m) => ({ ...m, connection: "chatgpt" }))
+        : (plans[prefs.provider]?.models || service?.models || [])
+            .filter((m) => !m.live || m.id === prefs.model)
+            .map((m) => ({ connection: prefs.provider, ...m }));
     const current = prefs.provider + " " + prefs.model;
     const key = (m) => m.connection + " " + m.id;
     if (prefs.model && !list.some((m) => key(m) === current))
@@ -249,6 +289,7 @@ const pages = {
         name: modelName(prefs.model),
         detail: tr("The one you chose"),
       });
+    const has = list.find((m) => key(m) === current)?.efforts ?? [];
     const pair = livePair(prefs.provider);
     const live = isLive(prefs.provider);
     const name = tr(serviceName(prefs.provider));
@@ -275,9 +316,26 @@ const pages = {
             return connect(value.slice(0, at), value.slice(at + 1));
           }),
         ),
-      (chat ||
-        browsable.includes(prefs.provider) ||
-        ["custom", "ollama", "antigravity"].includes(prefs.provider)) &&
+      has.length > 1 &&
+        row(
+          tr("Effort"),
+          tr("Higher thinks longer before each step"),
+          segments(
+            tr("Effort"),
+            has.map((effort) => [effort, tr(efforts[effort])]),
+            effortOf(prefs.model).effort,
+            attempt((effort) =>
+              connect(
+                prefs.provider,
+                effortOf(prefs.model).base + "-" + effort,
+              ),
+            ),
+          ),
+        ),
+      !ids?.length &&
+        (chat ||
+          browsable.includes(prefs.provider) ||
+          ["custom", "ollama", "antigravity"].includes(prefs.provider)) &&
         section("models", tr("More models"), ""),
       chat &&
         row(

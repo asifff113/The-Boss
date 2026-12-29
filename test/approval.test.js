@@ -84,6 +84,37 @@ test("a model can add a question but never remove one", () => {
   assert.equal(cost(click("made up"), { item: item("Continue") }), null);
 });
 
+test("tabs, copying and pasting in a browser never ask, whatever the AI calls them", () => {
+  const chrome = { id: "chrome.exe", name: "chrome" };
+  const effects = ["none", "agree", "send", "run", "pay", "move", "delete"];
+  for (const app of [chrome, browser])
+    for (const key of [
+      "ctrl+t",
+      "primary+T",
+      "ctrl+tab",
+      "ctrl+shift+tab",
+      "primary+v",
+      "ctrl+c",
+      "primary+l",
+      "alt+left",
+      "pagedown",
+    ])
+      for (const effect of effects)
+        assert.equal(cost(press(key, effect), { app }), null, key + effect);
+  // Return can send or buy, and closing a tab can lose something.
+  for (const key of ["enter", "space", "ctrl+w", "ctrl+enter", "delete"])
+    assert(cost(press(key, "send"), { app: chrome }), key);
+  assert.equal(cost(click("send"), { app: chrome }), "send");
+  // Elsewhere the same keys can do something else.
+  const explorer = { id: "explorer.exe", name: "explorer" };
+  assert.equal(cost(press("ctrl+v", "move"), { app: explorer }), "move");
+  const terminal = { id: "WindowsTerminal.exe", name: "Terminal" };
+  assert.equal(cost(press("ctrl+v", "none"), { app: terminal }), "run");
+  assert.equal(cost(press("ctrl+v", "none"), { app: null }), "unknown");
+  for (const id of ["mychrome.exe", "chrome.exe.scr", "archive.exe"])
+    assert.equal(cost(press("ctrl+t", "run"), { app: { id } }), "run", id);
+});
+
 test("answering a cookie notice isn’t accepting terms", () => {
   for (const name of [
     "Accept All",

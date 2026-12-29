@@ -103,6 +103,13 @@ const redrawn = (step, area = null, lively = false, pressed = false) => {
   const error = Error("Paused · The target changed. Ask again.");
   throw Object.assign(error, { redrawn: { step, area, lively, pressed } });
 };
+// The person tapped the screen or clicked. In the same window that's no reason
+// to end the request, so the AI may look again. `partial` means that some of the
+// text was typed already.
+const tapped = (step, message, partial = false) =>
+  Object.assign(Error(message), {
+    redrawn: { step, area: null, lively: true, tapped: true, partial },
+  });
 const needsFocus =
   "Paused · Click the window on the shared screen, then carry on.";
 
@@ -803,7 +810,7 @@ class Guard {
     // The person clicked after TB's last input, and nobody has looked at
     // where the keys would go now.
     if (this.strayed && keys(step))
-      throw Error("Paused · Waiting for a new screen.");
+      throw tapped(step, "Paused · Waiting for a new screen.");
     this.answered = false;
     // The click that should have chosen where they go wasn't sent, or nobody
     // knows who has the keyboard and the screen changed.
@@ -892,8 +899,16 @@ class Guard {
       this.observation = { frame, map: null, focus: seen };
     // A saved sequence can outlive the connection for which someone
     // reduced model prompts. Always review its sensitive steps.
-    const app = review && !background ? this.front() : null;
-    const kind = review ? cost(step, { item, app }) : null;
+    let app = review && !background ? this.front() : null;
+    let kind = review ? cost(step, { item, app }) : null;
+    // While the keyboard moves between two apps, Windows names none for a moment.
+    // That's no reason to ask about a key.
+    for (let i = 0; i < 4 && kind === "unknown" && !app && keys(step); i++) {
+      await this.delay(40);
+      signal.throwIfAborted();
+      app = this.front();
+      kind = cost(step, { item, app });
+    }
     // Clicking Allow, or pressing its shortcut, is the person's doing too, but
     // it changes nothing else. A long text takes a few presses.
     let allowed;
@@ -960,7 +975,11 @@ class Guard {
           at[what] - seen[what] > (allowed?.[what] ?? 0);
         const touched = did("clicks") || did("strokes");
         area = keyArea(seen, at, touched);
-        if (area === false) stale();
+        if (area === false) {
+          if (did("clicks") && !did("strokes"))
+            throw tapped(step, "Paused · The target changed. Ask again.");
+          stale();
+        }
         // They can go on to another box that looks the same. If the app doesn't
         // name it, X11 can still tell that they pressed something after TB.
         const { placed } = this;
@@ -1212,7 +1231,8 @@ class Guard {
     const { signal, capture, observation } = this;
     // Earlier parts of the same call ran as well.
     if (capture?.ran) ran = [...capture.ran, ...ran];
-    const { step, area, lively, pressed } = error?.redrawn ?? {};
+    const { step, area, lively, pressed, partial } = error?.redrawn ?? {};
+    let tap = !!error?.redrawn?.tapped;
     if (
       !step ||
       !observation ||
@@ -1228,11 +1248,19 @@ class Guard {
     // After a key of theirs, the AI has to click the box again. That's fine as
     // long as they are still in that window and haven't moved the mouse either.
     const stayed = async () => {
-      if (!pressed) return this.stayed(step, seen, observation);
+      if (!pressed) {
+        if (await this.stayed(step, seen, observation)) return true;
+        // A tap in the same window. The AI has to click the box again first.
+        if (!keys(step) || !(await this.onlyTapped(seen))) return false;
+        return (tap = true);
+      }
       const now = await this.focused();
       if (!seen || !now || !sameWindow(seen, now)) return false;
       return this.pressed(this.placed.at);
     };
+    // A tap takes a moment to bring another window forward.
+    if (tap) await this.delay(150);
+    signal.throwIfAborted();
     // The first answer can take a while on X11. That's no time for the screen.
     if (!(await stayed())) return null;
     signal.throwIfAborted();
@@ -1257,7 +1285,7 @@ class Guard {
     if (keys(step)) this.held = kindOf(step);
     this.skipped = this.unfinished = this.unfollowed = true;
     this.unplaced ||=
-      pressed || step.action.includes("click") || (keys(step) && !area);
+      pressed || tap || step.action.includes("click") || (keys(step) && !area);
     // Then the AI has to click the box again, also if it was selected already and
     // that click showed nothing. A button that the app names is remembered by its
     // name, and stays refused.
@@ -1271,13 +1299,19 @@ class Guard {
     // The AI may answer with the same call. That's no repeat if nothing in it
     // ran, or only the click that it needs again.
     if (capture)
-      capture.unsent = ran.every(
-        (s) => !mutates(s) || (this.unplaced && s.action.includes("click")),
-      );
+      capture.unsent =
+        !partial &&
+        ran.every(
+          (s) => !mutates(s) || (this.unplaced && s.action.includes("click")),
+        );
     const count = ran.length;
     return [
       count && `Only the first ${count > 1 ? count + " steps" : "step"} ran.`,
-      "The screen changed before the next step, so it was not sent. Remaining actions were skipped. Inspect the new image and decide again.",
+      partial
+        ? "The person tapped or clicked while TB was typing, so the text may be there only in part. Remaining actions were skipped. That is no reason to stop. Inspect the new image, make sure it is still the right place, such as the same chat, and add only what is missing."
+        : tap
+          ? "The person tapped or clicked, so the next step was not sent. Remaining actions were skipped. That is no reason to stop. Inspect the new image, make sure it is still the right place, such as the same chat, and decide again."
+          : "The screen changed before the next step, so it was not sent. Remaining actions were skipped. Inspect the new image and decide again.",
       this.unplaced && clickFirst(step, this.oneStep()),
       count &&
         `${this.unplaced ? "Apart from that click, do" : "Do"} not repeat a step that ran.`,
@@ -1299,6 +1333,19 @@ class Guard {
     if (keyArea(seen, now) === false) return false;
     return this.idle({ ...seen, at: hands?.at }, now);
   }
+  // Whether they only clicked or tapped in the window that was in use, and typed
+  // nothing. Where nobody counts, that isn't known.
+  async onlyTapped(seen) {
+    const now = await this.focused();
+    return (
+      !!seen &&
+      !!now &&
+      sameWindow(seen, now) &&
+      [seen, now].every((at) => at.clicks != null && at.strokes != null) &&
+      seen.strokes === now.strokes &&
+      seen.clicks !== now.clicks
+    );
+  }
   // Whether nobody clicked or pressed a key from one count to the next. Where
   // nobody counts, the system may still tell.
   idle(from, to) {
@@ -1309,11 +1356,11 @@ class Guard {
   // Typing takes a while, and by clicking the person can choose another box, or
   // another chat in the same one. Call this before each part of the text. A page
   // that moves on by itself, such as to the next box of a code, is fine.
-  stays() {
+  stays(step) {
     const seen = this.aimed?.clicks ?? this.clicks();
     return () => {
       if (seen != null && this.clicks() !== seen)
-        throw Error("Paused · You took control");
+        throw tapped(step, "Paused · You took control", true);
     };
   }
   // TB just brought the window at this place forward. That can uncover more

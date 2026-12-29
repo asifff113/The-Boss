@@ -1458,7 +1458,7 @@ test("text that never gets through isn't tried forever, even if the click works"
     await desk.guard.after(type, undefined, { settle: true });
   }
 });
-test("another window, the person's own click and an answered question still end it", async () => {
+test("another window, the person's own key and an answered question still end it", async () => {
   // Another window or box has the keyboard.
   for (const focus of [
     { window: "chat", frame: places.browser, field: search },
@@ -1469,11 +1469,12 @@ test("another window, the person's own click and an answered question still end 
     desk.focus = focus;
     assert.equal(await skip(desk, type), null);
   }
-  // The person chose another chat or pressed a key.
-  for (const what of ["clicks", "strokes"]) {
+  // The person pressed a key, also if they clicked as well.
+  for (const clicked of [0, 1]) {
     const desk = desktop();
     await desk.look();
-    desk[what]++;
+    desk.strokes++;
+    desk.clicks += clicked;
     desk.draw("video", 60);
     assert.equal(await skip(desk, type), null);
   }
@@ -1504,12 +1505,59 @@ test("another window, the person's own click and an answered question still end 
   await assert.rejects(stopped.guard.lookAgain(error), /abort/i);
   assert.equal(await stopped.guard.lookAgain(Error("Cancelled")), null);
 });
+test("a tap in the same window doesn't end the request, but the text waits for a new click", async () => {
+  // Before the text, and also in another box of that window.
+  for (const field of [undefined, address]) {
+    const desk = desktop();
+    await desk.look();
+    desk.clicks++;
+    if (field) desk.focus = { ...desk.focus, field };
+    desk.draw("words", 60);
+    const said = await skip(desk, type);
+    assert.match(said, /tapped or clicked.*no reason to stop.*same chat/);
+    assert.match(said, /Click the box where the text belongs/);
+    // Nothing is typed until the AI has seen that and chosen the box again.
+    await assert.rejects(desk.guard.before(type, fine), /new screen/);
+    await desk.look();
+    await assert.rejects(desk.guard.before(type, fine), changed);
+    await desk.look();
+    await desk.guard.before(click, fine);
+  }
+  // Halfway through the text.
+  const desk = desktop();
+  await desk.look();
+  await desk.guard.before(type, fine);
+  const stays = desk.guard.stays(type);
+  stays();
+  desk.clicks++;
+  const error = await (async () => stays())().catch((e) => e);
+  assert.match(error.message, /You took control/);
+  const said = await desk.guard.lookAgain(error);
+  assert.match(said, /only in part.*add only what is missing/);
+  assert.equal(desk.guard.capture?.unsent ?? false, false);
+  // Not forever, and never after a key of theirs or in another window.
+  for (const act of [
+    (desk) => desk.strokes++,
+    (desk) => (desk.focus = { ...desk.focus, window: "chat" }),
+  ]) {
+    const gone = desktop();
+    await gone.look();
+    await gone.guard.before(type, fine);
+    const check = gone.guard.stays(type);
+    gone.clicks++;
+    act(gone);
+    const error = await (async () => check())().catch((e) => e);
+    assert.equal(await gone.guard.lookAgain(error), null);
+  }
+});
 test("what the person does while TB waits for calm counts too", async () => {
   const chat = { window: "chat", frame: places.browser, field: search };
   for (const [step, act, ends] of [
-    [type, (desk) => desk.clicks++, true],
+    [type, (desk) => desk.clicks++, false],
     [type, (desk) => desk.strokes++, true],
     [type, (desk) => (desk.focus = chat), true],
+    // A tap that brought another window forward.
+    [type, (desk) => (desk.clicks++, (desk.focus = chat)), true],
     // Nobody knows where they are now.
     [type, (desk) => (desk.focus = null), true],
     // A click in another window goes with them, but not one in this window.

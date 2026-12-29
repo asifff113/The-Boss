@@ -71,6 +71,47 @@ test("a correction arrives with the request it interrupts", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("an AI that hands the work back is told once to do it itself", async () => {
+  const run = async (...replies) => {
+    const errors = [],
+      answers = [],
+      sent = [];
+    const client = makeClient(async (_, { body }) => {
+      sent.push(JSON.parse(body).messages);
+      return Response.json({
+        choices: [{ message: { content: replies[sent.length - 1] } }],
+      });
+    }, errors);
+    client.done = (text) => answers.push(text);
+    await client.ask("Download the other file");
+    assert.deepEqual(errors, []);
+    return { answers, sent };
+  };
+  const gaveUp =
+    "I couldn’t navigate to the other Markdown file. Please scroll to it or point it out, and I can download it.";
+  const again = await run(gaveUp, "Downloaded.");
+  assert.deepEqual(again.answers, ["Downloaded."]);
+  assert.match(
+    again.sent[1].at(-1).content.at(-1).text,
+    /You can scroll, press keys, open tabs, paste and click yourself/,
+  );
+  // Only once. Then the person gets the answer.
+  const twice = await run(gaveUp, gaveUp);
+  assert.deepEqual(twice.answers, [gaveUp]);
+  assert.equal(
+    (await run("I can't open it. Please press Ctrl+T.", "Ok")).sent.length,
+    2,
+  );
+  for (const answer of [
+    // An explanation, an ordinary answer, and what only the person can do.
+    "Press Ctrl+T to open a new tab.",
+    "The file isn’t there any more.",
+    "I can’t go on. Please sign in, then open the page again.",
+    "I couldn’t open it. Please enter your password and press Enter.",
+  ])
+    assert.equal((await run(answer)).sent.length, 1, answer);
+});
+
 test("a correction of an interrupted request can still act on the screen", async () => {
   const sent = [];
   const held = Promise.withResolvers();

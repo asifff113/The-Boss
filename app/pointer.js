@@ -31,7 +31,10 @@ class Pointer {
     // release here would keep the person's pointer pinned on Windows.
     const ready = async () => {
       await check();
-      if (this.driver.pressing?.()) throw Error("Paused · You took control");
+      if (this.driver.pressing?.())
+        throw Object.assign(Error("Paused · You took control"), {
+          touching: true,
+        });
     };
     await this.driver.move(place);
     try {

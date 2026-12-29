@@ -103,7 +103,8 @@ test("a drag starting while the pointer is borrowed releases it without clicking
   driver.unpin = () => d.log.push(["unpin"]);
   await assert.rejects(
     d.pointer.borrow(target, fine, () => assert.fail("clicked")),
-    /You took control/,
+    // Nothing was sent, so the AI may look again.
+    { message: "Paused · You took control", touching: true },
   );
   assert.equal(d.waits, 1);
   assert.deepEqual(d.log, [

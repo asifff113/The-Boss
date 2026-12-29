@@ -301,3 +301,35 @@ test("the sign-in and the models come from the program itself", async () => {
   assert(log.starts[0].child.gone);
   await gone(log.starts[0]);
 });
+
+test("each model is one choice with every effort it has", () => {
+  const { modelFamilies, modelName, plans } = require("../app/ai");
+  const families = modelFamilies(
+    [
+      "gemini-helium-high",
+      "gemini-helium-xhigh",
+      "gemini-helium-medium",
+      "gemini-helium-low",
+      "claude-opus-5-5-low",
+      "claude-opus-5-5-high",
+      "gemini-4-carbon-low",
+      "gemini-4-neon-xhigh",
+      "gemini-4-neon-low",
+      "something-new",
+    ],
+    plans.antigravity.models.map((m) => m.id),
+  );
+  assert.deepEqual(
+    families.map(({ name, efforts }) => [name, ...efforts]),
+    [
+      ["Gemini Neon", "low", "xhigh"],
+      ["Gemini Carbon", "low"],
+      ["Gemini Helium", "low", "medium", "high", "xhigh"],
+      ["Claude Opus 5.5", "low", "high"],
+      ["something-new"],
+    ],
+  );
+  assert.equal(families[2].base, "gemini-helium");
+  assert.equal(modelName("gemini-helium-medium"), "Gemini Helium");
+  assert.equal(modelName("google/gemini-new-low"), "google/gemini-new-low");
+});
