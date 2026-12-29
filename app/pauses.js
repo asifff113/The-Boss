@@ -1,5 +1,5 @@
-// Why TB paused, for finding a problem on somebody's own computer. It keeps the
-// last steps in memory and writes them down only when a request pauses. Never a
+// Why TB paused or failed, for finding a problem on somebody's own computer. It keeps the
+// last steps in memory and writes them down only when a request ends that way. Never a
 // name, a text, a picture or an address, only kinds, numbers and yes or no.
 const { readFileSync, writeFileSync } = require("node:fs");
 
@@ -64,6 +64,12 @@ function shown(data) {
   note("shown", { ...data, places: places(Error()).slice(1) });
   save();
 }
+// A request that failed for another reason, such as an AI's plan that can't run.
+function failed(data) {
+  if (!file) return;
+  note("failed", data);
+  save();
+}
 function save() {
   const pause = { version, when: new Date().toISOString(), steps };
   steps = [];
@@ -86,4 +92,4 @@ function open(options) {
   steps = [];
   unlike = null;
 }
-module.exports = { open, note, picture, stopped, shown };
+module.exports = { open, note, picture, stopped, shown, failed };

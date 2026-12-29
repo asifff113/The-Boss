@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.39**.
+This guide describes **TB 0.9.40**.
 
 **On this page**
 
@@ -738,7 +738,7 @@ This is how TB earns trust. It doesn’t ask about every click, because people s
 | **ASK-5a** | The question’s voice indicator measures only the current microphone block. Only complete 20 ms blocks count toward the quiet period before a spoken answer. Closing the question discards late answers. |
 | **ASK-6** | Paying, deleting, running a command and a shortcut TB doesn’t know need a click or the keys. A video playing on your computer could say “Allow” too. If TB can’t read a button, the question shows a picture of it, and you can answer by voice. |
 | **ASK-7** | Saying no is easier than saying yes. “No”, “Stop”, “Cancel” and the words on the other button all work. |
-| **ASK-8** | The effect the AI declares for a step can add a question. It can’t take away one that TB has its own reason for. In a web browser, keys that only open or change tabs, scroll, find, copy or paste never ask, whatever the AI declares. Changing the order of modifier keys or repeating one can’t skip a question. |
+| **ASK-8** | The effect the AI declares for a step can add a question. It can’t take away one that TB has its own reason for. If the AI calls logging out deleting, the question names the button instead, and still needs a click or the keys. In a web browser, keys that only open or change tabs, scroll, find, copy or paste never ask, whatever the AI declares. Changing the order of modifier keys or repeating one can’t skip a question. |
 | **ASK-9** | A click in the first 400 milliseconds is ignored, because it was probably meant for something else. Long text has to be scrolled to the end first. The keys that allow an action turn its pages, so this works without a mouse. Holding them down never allows anything. |
 | **ASK-10** | After “Allow”, TB checks the app and the target once more. For typing and keys, the target is the box that gets them. If they changed, it doesn’t act. Something moving elsewhere on the screen doesn’t count. On a Mac, a click on “Allow” brings TB forward, so it first gives the keyboard back to the app you were in. |
 | **ASK-11** | Clicking a number always asks, and so do the sensitive steps of a workflow, even with **Never**. |
@@ -1201,7 +1201,7 @@ TB keeps these in its own folder.
 | File | What’s in it |
 | --- | --- |
 | `preferences.json` | Your settings and instructions as plain text, and your keys, encrypted. Changes are written to a private temporary file in the same folder, and flushed to the disk, before replacing the saved copy. A failed write or a power cut leaves the previous or the new settings intact. |
-| `pauses.json` | Why TB paused the last five times, to find a problem on your own computer: the kind of step, which checks said no, how much of the picture differed and which program was in front. No names, words, pictures or addresses. It’s never sent anywhere, and you can delete it. |
+| `pauses.json` | Why TB paused or failed the last five times, to find a problem on your own computer: the kind of step, which checks said no, how much of the picture differed and which program was in front. For a failure, TB’s own short reason. No names, words, pictures or addresses. It’s never sent anywhere, and you can delete it. |
 | `workflows.json` | Your workflows, as plain text |
 | `models/` | The private AI, if you downloaded it |
 | `connector/` | Codex and its desktop tool host for ChatGPT. If an older copy lacks the host, choose ChatGPT in setup to add it from the verified package. |

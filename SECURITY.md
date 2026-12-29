@@ -264,7 +264,7 @@ The updater checks the file against the SHA-512 digest in the release metadata. 
 - Both OpenRouter connections use the same key. Removing it affects both. TrustedRouter, Vercel AI Gateway, DeepSeek, Google and OpenAI each have their own key.
 - TB also stores how far you got in setup, your shortcut, where its icon appears and whether voice is on.
 - TB stores custom instructions and connection preferences in plain text in Electron’s user data directory. Keep secrets out of custom instructions.
-- When a request pauses, TB writes the reason to `pauses.json` in the same directory and keeps the last five. It has the kind and declared effect of each step, the kind of control, the name of the program’s file, which checks failed and how many pixels differed. It has no names of controls, typed or spoken words, pictures, titles or addresses. TB never sends it. You can delete it at any time.
+- When a request pauses or fails, TB writes the reason to `pauses.json` in the same directory and keeps the last five. For a failure it has TB’s own reason or the status number, never the words of a service. It has the kind and declared effect of each step, the kind of control, the name of the program’s file, which checks failed and how many pixels differed. It has no names of controls, typed or spoken words, pictures, titles or addresses. TB never sends it. You can delete it at any time.
 - To save settings, TB creates a temporary file named `preferences.json.<random ID>` in that directory with the same key encryption and owner-only file mode. It replaces `preferences.json` only after flushing the new file to the disk and closing it. A failed save removes the temporary file. An abrupt process exit can leave a temporary copy behind.
 
 ## Linux permissions

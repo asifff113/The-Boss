@@ -33,6 +33,18 @@ const unseen =
 const silent =
   /^(?:Gemini Live (?:stopped|timed out|refused|is temporarily)|OpenAI Realtime (?:refused|is temporarily)|Codex (?:disconnected|timed out)|.+ returned 5\d\d\.$)/;
 
+// The start of a reason that TB wrote itself, as one word such as
+// "unsupported-action", or the number that a service answered with. Anything
+// else could hold words of a service, so it's left out.
+function code(message) {
+  const [known] = unusable.exec(message) ?? impossible.exec(message) ?? [];
+  if (known)
+    return known
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 40);
+  return / returned (\d{3})\./.exec(message)?.[1] ?? null;
+}
 function kind(message, connection) {
   if (unusable.test(message)) return "unusable";
   if (impossible.test(message)) return "impossible";
@@ -311,4 +323,11 @@ function unsure(tr, reason, canLook = true) {
       : { right: dismiss(tr("OK")) }),
   };
 }
-module.exports = { trouble, unanswered, unsure, kind, googleLocationError };
+module.exports = {
+  code,
+  trouble,
+  unanswered,
+  unsure,
+  kind,
+  googleLocationError,
+};

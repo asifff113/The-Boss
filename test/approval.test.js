@@ -146,6 +146,47 @@ test("answering a cookie notice isn’t accepting terms", () => {
   assert.match(effect.description, /Accepting cookies is none, not agree\./);
 });
 
+test("logging out is never called deleting", () => {
+  const { needsHand } = require("../app/controls/cost");
+  for (const name of [
+    "Log out",
+    "Logout",
+    "Sign out",
+    "Log out of all devices",
+  ]) {
+    assert.equal(cost(click("none"), { item: item(name) }), null, name);
+    // An AI that calls it deleting still adds a question that needs a hand.
+    const step = click("delete");
+    assert.equal(cost(step, { item: item(name) }), "unknown", name);
+    assert.equal(needsHand(step, "unknown"), true);
+  }
+  // The name must start with it, and other words still count.
+  for (const [name, kind] of [
+    ["Log out and delete account", "delete"],
+    ["Yes", "delete"],
+    ["Forget how to log out", "delete"],
+    ["Logo outline", "delete"],
+  ])
+    assert.equal(cost(click("delete"), { item: item(name) }), kind, name);
+  assert.equal(cost(click("pay"), { item: item("Log out") }), "pay");
+  const { question } = require("../app/controls/question");
+  const asked = question(
+    {
+      step: click("delete"),
+      item: item("Log out"),
+      kind: "unknown",
+      app: { id: "chrome.exe", name: "Google Chrome" },
+      hand: true,
+    },
+    (text, values = {}) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]),
+  );
+  assert.match(asked.title, /Log out/);
+  assert.doesNotMatch(JSON.stringify(asked), /delete|keep it/i);
+  const { tool } = require("../app/commands");
+  const { effect } = tool.parameters.properties.steps.items.properties;
+  assert.match(effect.description, /Logging out is none, not delete\./);
+});
+
 test("the AI hears what every effect means, and what has none", () => {
   const { effects } = require("../app/controls/cost");
   const { tool } = require("../app/commands");

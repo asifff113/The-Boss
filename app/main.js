@@ -140,7 +140,7 @@ const {
 const { computerCheck, desktopCommand } = require("./diagnostics");
 const { setOption } = require("./options");
 const { checkKey, inspectServer, localServer } = require("./connections");
-const { trouble, unanswered, unsure } = require("./trouble");
+const { code, trouble, unanswered, unsure } = require("./trouble");
 const { serviceName, isLive } = require("./ai");
 const { Hotkey, labels } = require("./hotkey");
 const { useConnectorFolder, installConnector } = require("./connector");
@@ -622,15 +622,14 @@ function problem(message) {
     });
   if (original.startsWith("Paused · ") || original === "Cancelled")
     return end("notice", paused(tr(message)));
-  end(
-    "notice",
-    trouble(message, {
-      original,
-      connection: provider(),
-      platform: process.platform,
-      tr,
-    }),
-  );
+  const page = trouble(message, {
+    original,
+    connection: provider(),
+    platform: process.platform,
+    tr,
+  });
+  pauses.failed({ kind: page.id, code: code(original) });
+  end("notice", page);
 }
 const primary = () => screen.getPrimaryDisplay();
 const workScreen = new WorkScreen(screen, { x11: driver.x11 });

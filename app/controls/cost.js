@@ -137,6 +137,9 @@ const harmless =
 // “Allow all cookies” gives a website nothing that another click can't take back.
 const cookies =
   /\ballow\b.*\bcookies\b|(?:允许|允許).*cookie|쿠키.*허용|(?:クッキー|cookie).*許可/i;
+// Logging out removes nothing, and logging in brings it back.
+const leaving =
+  /^(?:(?:log|sign) ?(?:out|off)|abmelden|ausloggen|cerrar sesión|se déconnecter|déconnexion|disconnetti|uitloggen|выйти|wyloguj)(?![\p{L}\p{N}])|^(?:退出登录|退出登錄|登出|ログアウト|サインアウト|로그아웃|تسجيل الخروج)/iu;
 function named(name) {
   if (!name || harmless.test(name)) return null;
   for (const [kind, pattern] of patterns)
@@ -229,7 +232,15 @@ function cost(step, { item: target, app, platform = process.platform } = {}) {
   const item = command(target);
   const { action } = step;
   if (action === "record" || startsRecording(step)) found.push("record");
-  if (declared.includes(step.effect)) found.push(step.effect);
+  if (declared.includes(step.effect))
+    // The question stays, but it must not say that something gets deleted.
+    found.push(
+      ["delete", "agree"].includes(step.effect) &&
+        action === "click" &&
+        leaving.test(item?.name ?? "")
+        ? "unknown"
+        : step.effect,
+    );
   if (action === "click" || action === "double_click") {
     const kind = named(item?.name);
     if (kind) found.push(kind);
@@ -251,6 +262,7 @@ function cost(step, { item: target, app, platform = process.platform } = {}) {
 function needsHand(step, kind) {
   return (
     ["pay", "delete", "run"].includes(kind) ||
+    (kind === "unknown" && step.effect === "delete") ||
     (kind === "unknown" && !step.action.includes("click"))
   );
 }
