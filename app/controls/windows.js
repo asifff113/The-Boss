@@ -105,7 +105,7 @@ function createAdapter(
   { timeout = 1850, reader, names, startup = { failures: 0 } } = {},
 ) {
   function run(method, options) {
-    const { window, control, signal, check } = options ?? {};
+    const { window, control, signal, check, alike } = options ?? {};
     const reading = method === "snapshot",
       press = method === "press";
     const failure = reading ? null : false;
@@ -133,6 +133,8 @@ function createAdapter(
       expected = item(control);
       if (!token(window) || !expected || (press && expected.role !== "button"))
         return Promise.resolve(false);
+      // An app can draw the same control anew. Then only its ID is another one.
+      if (alike === true && !press) delete expected.id;
       request.window = window;
       request.x = Math.floor(expected.x + expected.width / 2);
       request.y = Math.floor(expected.y + expected.height / 2);

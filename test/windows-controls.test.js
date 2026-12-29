@@ -206,6 +206,31 @@ test("Windows reads control state locally and rejects a missing or different ans
   }
 });
 
+test("Windows can find a control that was drawn anew, but never press it", async () => {
+  const entry = { ...control, role: "menuitem" };
+  const id = "f".repeat(64);
+  for (const [alike, change, expected] of [
+    [true, { id }, true],
+    [undefined, { id }, false],
+    [true, { id, name: "Delete" }, false],
+    [true, { id, y: entry.y + 1 }, false],
+    [true, { id, role: "link" }, false],
+    [true, { id, state: true }, false],
+  ]) {
+    const child = bridge();
+    const same = child.adapter.matches({ window, control: entry, alike });
+    child.send({ window, controls: [{ ...entry, ...change }] });
+    child.close();
+    assert.equal(await same, expected);
+  }
+  const child = bridge();
+  const pressed = child.adapter.press({ window, control, alike: true });
+  child.send({ window, controls: [{ ...control, id }] });
+  child.close();
+  assert.equal(await pressed, "changed");
+  assert.equal(child.lines.length, 1);
+});
+
 test("Windows never presses non-buttons or retries an uncertain invocation", async () => {
   for (const role of [
     "link",

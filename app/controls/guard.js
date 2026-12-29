@@ -999,6 +999,8 @@ class Guard {
       box: item && { x: item.left, y: item.top, w: item.w, h: item.h },
       ordinary: kind === null,
       background,
+      // A number or a workflow stands for one exact control.
+      exact: requireReview || item?.number != null,
     };
     if (!allowed && !background && item && step.action === "click")
       before.watch = this.watchClick(check, step);
@@ -1176,6 +1178,11 @@ class Guard {
       // changed. The AI decides again from a new picture, a few times at most.
       if (ok === "changed") {
         if (goal || background) stale();
+        // If only its ID is new, the pointer can click it, with every check of
+        // such a click still to come.
+        const watch = before.watch ?? this.watchClick(check, step);
+        if (watch && (await this.alike(before)))
+          return { ...before, verify: watch };
         redrawn(step);
       }
       // Never send a second click. If the app was asked but hasn't answered, the
@@ -1211,17 +1218,52 @@ class Guard {
         redrawn(step);
     };
   }
+  // Whether this is still the control that the AI saw. Some web apps rebuild
+  // their menus all the time, and then the same entry gets a new ID on every
+  // look. The rest of it counts then: its window, name, kind and place. The
+  // caller still compares its picture. Without the ID, nobody could tell later
+  // whether a switch moved, so that stays strict, and so does a named reference.
+  async known(before) {
+    const { target } = before;
+    const same = await this.access.run("matches", target);
+    this.signal.throwIfAborted();
+    if (same === true || same === "late") return same;
+    return this.alike(before);
+  }
+  async alike(before) {
+    const { target, place, confirm } = before;
+    if (
+      !place ||
+      place.exact ||
+      place.background ||
+      confirm ||
+      this.capture?.goal ||
+      typeof target.control.state === "boolean"
+    )
+      return false;
+    const same = await this.access.run("matches", { ...target, alike: true });
+    this.signal.throwIfAborted();
+    return (before.anew = same === true);
+  }
+  // The same button can now belong to another row, whose name is far beside it.
+  // If a mistake would cost something, the whole row has to look the same.
+  sameRow({ anew, frame, place }, now, step) {
+    if (!anew || (place.ordinary && !this.answered)) return true;
+    const h = 60;
+    const row = { x: 0, y: step.y - h / 2, w: 1000, h };
+    return this.patchMatches(frame, now, step, row);
+  }
   // An icon can briefly redraw while a typed or spoken request is pending.
   // Take at most one extra look across both pre-click checks. Never change the
   // reference picture or accept a late answer about the original control.
   async painted(before, step) {
-    const { watch, target, frame } = before;
+    const { watch, frame } = before;
     if (!watch || before.verify) return false;
     before.verify = watch;
     await watch();
     await this.delay(100 + this.lag);
     await watch();
-    if ((await this.access.run("matches", target)) !== true) redrawn(step);
+    if ((await this.known(before)) !== true) redrawn(step);
     await watch();
     const now = await this.read();
     await watch();
@@ -1462,9 +1504,7 @@ class Guard {
     const { target, frame, unanswered } = before;
     const { signal } = this;
     if (before.verify) await before.verify();
-    const same =
-      target &&
-      (unanswered ? "late" : await this.access.run("matches", target));
+    const same = target && (unanswered ? "late" : await this.known(before));
     signal.throwIfAborted();
     if (same === "late") {
       // Pixels alone can't confirm a control after a redraw or tell whether
@@ -1487,6 +1527,7 @@ class Guard {
     } else if (target && same !== true) redrawn(step);
     const now = await this.read();
     signal.throwIfAborted();
+    if (!this.sameRow(before, now, step)) redrawn(step);
     if (
       !this.patchMatches(frame, now, step, area) &&
       !(await this.lively(before, step, now))

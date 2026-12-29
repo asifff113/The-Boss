@@ -532,7 +532,9 @@ test("a pointer-only button requires a fresh foreground match and unchanged pixe
     assert.equal(result.pressed, undefined);
     if (allowed) await guard.recheck(result, click);
     else await assert.rejects(guard.recheck(result, click), /changed/);
-    assert.deepEqual(events, ["ask", "press", "matches"]);
+    // After a no, it also asks whether only the ID is new. That sends nothing.
+    const again = same === true || same === "late" ? [] : ["matches"];
+    assert.deepEqual(events, ["ask", "press", "matches", ...again]);
   }
 });
 
@@ -798,14 +800,17 @@ test("a button that was pressed but didn't answer is judged by the screen", asyn
   assert.deepEqual(desk.events, ["matches", "press"]);
 });
 test("a button that changed before the press lets the AI look again", async () => {
-  const desk = await painted({ press: () => "changed" });
+  const desk = await painted({
+    press: () => "changed",
+    matches: ({ alike }) => !alike,
+  });
   await assert.rejects(desk.guard.before(click, noop), (error) => {
     assert.match(error.message, /target changed/);
     assert.equal(error.redrawn.step, click);
     return true;
   });
   // Never with a second click of its own.
-  assert.deepEqual(desk.events, ["matches", "press"]);
+  assert.deepEqual(desk.events, ["matches", "press", "matches"]);
 });
 test("a click of the person or a slow helper lets the AI look again, never TB itself", async () => {
   const link = () => view({ ...button, role: "link" });
@@ -847,6 +852,60 @@ test("a click of the person or a slow helper lets the AI look again, never TB it
     return /target changed/.test(failed.message);
   });
   assert.equal(sent, 0);
+});
+test("an entry that the app drew anew can be clicked if only its hidden ID is new", async () => {
+  // Some web apps rebuild their menus all the time. Looking again never helps.
+  const effectless = { ...click, effect: "none" };
+  const entry = (role, more) => () => view({ ...button, role, ...more });
+  const start = (options) =>
+    painted({
+      snapshot: entry("menuitem"),
+      matches: ({ alike }) => alike === true,
+      screen: ["before"],
+      ...options,
+    });
+  const go = async (desk, step = effectless) => {
+    const before = await desk.guard.before(step, noop);
+    await desk.guard.recheck(before, step);
+    return before;
+  };
+  assert.equal((await go(await start())).pressed, undefined);
+  // An app that rebuilds a button refuses the direct press. Nothing was pressed,
+  // so the pointer may click it once.
+  const press = () => "changed";
+  const pressed = await start({ snapshot: entry("button"), press });
+  const before = await go(pressed);
+  assert.equal(before.pressed, undefined);
+  assert.equal(pressed.events.filter((e) => e === "press").length, 1);
+  // Everything else about it still has to be the same, and so has its picture.
+  for (const options of [
+    { matches: () => false },
+    { matches: () => null },
+    { screen: ["before", "different", "different", "different"] },
+    // Whether it was switched can't be told without the ID.
+    { snapshot: entry("menuitem", { state: false }) },
+    { snapshot: entry("button"), press, matches: () => false },
+  ])
+    await assert.rejects(go(await start(options)), /target changed/);
+  // A workflow stands for that exact control.
+  const exact = await start({ allow: true });
+  const chosen = await exact.guard.before(effectless, noop, {
+    requireReview: true,
+  });
+  await assert.rejects(exact.guard.recheck(chosen, effectless), /changed/);
+  // If a mistake would cost something, the whole row has to look the same.
+  const rows = [];
+  for (const same of [true, false]) {
+    const desk = await start({ reviewMode: () => "never" });
+    desk.guard.patchMatches = (a, b, step, area) => {
+      if (area) rows.push(area);
+      return !area || same;
+    };
+    const costly = go(desk, { ...click, effect: "delete" });
+    if (same) await costly;
+    else await assert.rejects(costly, /target changed/);
+  }
+  assert(rows.every(({ x, w }) => x === 0 && w === 1000) && rows.length >= 2);
 });
 test("a repaint does not retry an uncertain activation", async () => {
   const desk = await painted({ press: () => null });
