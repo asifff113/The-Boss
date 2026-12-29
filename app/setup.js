@@ -654,6 +654,15 @@ const screens = {
     );
     const bar = h("i");
     const next = primary(tr("Download"), null, { disabled: true });
+    // Deleting takes two presses, and the second one says how much it frees.
+    const remove = link(tr("Delete this model"), () => {
+      if (remove.sure) return change("remove");
+      remove.sure = true;
+      remove.textContent = tr("Delete it and free {size} GB?", {
+        size: gb(remove.size),
+      });
+    });
+    remove.hidden = true;
     const cancel = link(tr("Cancel"), () => change("cancel"));
     cancel.hidden = true;
     const description = tr(
@@ -666,12 +675,12 @@ const screens = {
         true,
       ),
       h(".card.in.d2", null, memory, storage, model, h(".prog", null, bar)),
-      foot(cancel, next),
+      foot(cancel, remove, next),
     );
     const mine = token;
     let busy = false;
     const working = (value) => {
-      busy = cancel.disabled = next.disabled = value;
+      busy = cancel.disabled = remove.disabled = next.disabled = value;
     };
     const change = async (action) => {
       if (busy || mine !== token) return;
@@ -711,6 +720,10 @@ const screens = {
       bar.style.width = (100 * state.done) / (state.total || 1) + "%";
       const active = state.state === "getting" || state.state === "checking";
       cancel.hidden = !active;
+      remove.hidden = active || !state.done;
+      remove.size = state.done;
+      remove.sure = false;
+      remove.textContent = tr("Delete this model");
       const amount = tr("{done} of {total} GB", {
         done: gb(state.done),
         total: gb(state.total),
@@ -782,6 +795,8 @@ const screens = {
   key() {
     let service,
       choice,
+      // The service somebody chose below, before there is a key.
+      wanted,
       attempt = 0,
       mine = token;
     const field = h("input.field", {
@@ -879,6 +894,12 @@ const screens = {
       const known = recognize(value);
       if (known.service)
         return pick(services.find((s) => s.name === known.service));
+      // Not every service says what its keys look like. Then the choice counts.
+      if (
+        wanted &&
+        (known.ask?.includes(wanted.name) || (known.unknown && wanted.anyKey))
+      )
+        return pick(wanted);
       if (known.ask)
         return below.replaceChildren(
           h(
@@ -926,18 +947,37 @@ const screens = {
           null,
           known.unknown
             ? tr("TB doesn’t recognize this key. It works with keys from")
-            : tr("Works with keys from these. Choose one to get a key."),
+            : wanted
+              ? tr("Paste your {service} key above.", {
+                  service: wanted.name,
+                })
+              : tr("Works with keys from these. Who is yours from?"),
           h(
             ".chips",
             null,
             ...services.map((s) =>
               h(
                 "button",
-                { onclick: () => sky.invoke("getKey", s.keyPage) },
+                {
+                  "aria-pressed": String(s === wanted),
+                  onclick: () => {
+                    wanted = s;
+                    read();
+                    field.focus();
+                  },
+                },
                 s.name,
               ),
             ),
           ),
+          // Only this one leaves TB.
+          wanted &&
+            link(
+              tr("No key yet? Get one from {service}", {
+                service: wanted.name,
+              }),
+              () => sky.invoke("getKey", wanted.keyPage),
+            ),
         ),
       );
     }

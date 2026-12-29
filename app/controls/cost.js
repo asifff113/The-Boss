@@ -95,6 +95,12 @@ const latin = {
     "опубликовать",
     "wyślij",
   ],
+  // Only the whole name, because “Runs” and “Run time” do nothing.
+  run: [
+    "^(?:always )?run(?: (?:it|this|now|anyway|all|command|commands|code|script|file|task|cell|in terminal|without debugging))?(?: ?[\\p{P}\\p{S}].*| (?:ctrl|alt|enter|shift).*)?$",
+    "^execute(?: (?:command|code|script))?$",
+    "^accept (?:&|and) run$",
+  ],
   move: ["move", "rename", "new folder with selection", "replace"],
   agree: [
     "allow",

@@ -176,6 +176,33 @@ class OnDevice {
     this.controller?.abort();
     return this.job;
   }
+  // Frees the space. It only ever touches the files of this download.
+  async remove() {
+    await this.cancel();
+    const { child } = this.server;
+    this.server.stop();
+    // Windows keeps a file that a program still has open.
+    if (child && child.exitCode == null && child.signalCode == null)
+      await Promise.race([
+        new Promise((resolve) => child.once("exit", resolve)),
+        new Promise((resolve) => setTimeout(resolve, 5000).unref()),
+      ]);
+    try {
+      for (const { name } of model.files)
+        for (const file of [name, name + ".part"])
+          await fs.promises.rm(this.file(file), {
+            force: true,
+            maxRetries: 5,
+            retryDelay: 200,
+          });
+    } catch {
+      throw Error(
+        "The model is still in use. Close TB, open it and try again.",
+      );
+    } finally {
+      this.report("idle");
+    }
+  }
   async start() {
     if (!this.server.available())
       throw Error("The local model isn’t part of this version of TB.");

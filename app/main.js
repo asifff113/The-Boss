@@ -156,6 +156,7 @@ const {
 } = require("./controls/front");
 const { bringForward } = require("./controls/forward-mac");
 const { Numbers, numberCommand } = require("./controls/numbers");
+const { commandBox, readCommand } = require("./controls/runs");
 const { platformAccess } = require("./controls/platform");
 const { clickPatch, pointTarget } = require("./controls/map");
 const { closeLabelWorker } = require("./pointing");
@@ -686,6 +687,8 @@ const guard = new Guard({
     return linux ? display.bounds : monitorPixels(display);
   },
   showLabel: mark,
+  readCommand: async (step, signal) =>
+    readCommand((await media("zoom", commandBox(step)))?.image, signal),
   read: () => media("frame"),
   front: frontApp,
   approve: async (proposal) => {
@@ -746,7 +749,13 @@ const guard = new Guard({
     // The click on Allow belongs to the review. Subsequent input still pauses.
     if (allowed && driver.gnome && !proposal.signal.aborted)
       await driver.reviewed();
-    return allowed && { clicks: +clicked, strokes: pressed };
+    return (
+      allowed && {
+        clicks: +clicked,
+        strokes: pressed,
+        again: allowed === "again",
+      }
+    );
   },
   clicks: () => driver.clicks?.(),
   strokes: () => driver.strokes?.(),
@@ -1183,6 +1192,11 @@ handle("planTerminal", async (id) => {
 handle("onDevice", async (action) => {
   if (action === "download") onDevice.download();
   else if (action === "cancel") await onDevice.cancel();
+  else if (action === "remove") {
+    if (busy && provider() === "here")
+      throw Error("TB is using this model right now. Stop it first.");
+    await onDevice.remove();
+  }
   return onDevice.state();
 });
 handle("shortcut", async (action, value) => {

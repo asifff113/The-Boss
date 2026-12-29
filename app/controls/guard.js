@@ -16,6 +16,7 @@ const {
 } = require("../commands");
 const { unsupported } = require("../window-only");
 const { cost, needsHand } = require("./cost");
+const { runsCommands, mayRepeat } = require("./runs");
 
 const uncertain =
   "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
@@ -208,6 +209,8 @@ class Guard {
     movement,
     scrollChanged,
     showLabel,
+    // The words around a Run button, read on this computer, or null.
+    readCommand = async () => null,
     delay = wait,
     reviewMode = () => "all",
     front = () => null,
@@ -237,6 +240,7 @@ class Guard {
       movement,
       scrollChanged,
       showLabel,
+      readCommand,
       delay,
       reviewMode,
       front,
@@ -255,12 +259,14 @@ class Guard {
     });
     this.reset();
   }
-  asks(step, item, kind) {
+  asks(step, item, kind, app) {
     // A numbered selection is chosen locally from a badge, so it always gets
     // the preview and one-time approval promised in SECURITY.md.
     if (item?.number != null) return true;
     const mode = this.reviewMode();
-    if (mode === "never") return false;
+    // An AI may run a command that somebody asked for, but nobody can take
+    // back what a wrong one does.
+    if (mode === "never") return kind === "run" && runsCommands(app);
     // Ask when a mistake would pay, send, delete, move or record something.
     if (mode === "matters") return !!kind;
     return true;
@@ -283,6 +289,8 @@ class Guard {
     this.unverifiedLaunch = false;
     // How to tell from a later picture that the last step worked after all.
     this.awaited = null;
+    // The app in which commands may run until this request is over.
+    this.runs = null;
     this.lost = this.unseen = this.strayed = false;
     this.skipped = this.unplaced = this.answered = this.unfinished = false;
     this.looks = this.unclear = 0;
@@ -912,7 +920,21 @@ class Guard {
     // Clicking Allow, or pressing its shortcut, is the person's doing too, but
     // it changes nothing else. A long text takes a few presses.
     let allowed;
-    if (review && (requireReview || this.asks(step, item, kind))) {
+    const again =
+      kind === "run" &&
+      click &&
+      !requireReview &&
+      item?.number == null &&
+      runsCommands(app);
+    let asking = review && (requireReview || this.asks(step, item, kind, app));
+    if (asking && again && this.runs === app.id) {
+      asking = !mayRepeat(
+        await this.readCommand(step, signal).catch(() => null),
+      );
+      signal.throwIfAborted();
+      if (this.front()?.id !== app.id) stale();
+    }
+    if (asking) {
       const typed = this.typed;
       const words = await this.written(app, item);
       signal.throwIfAborted();
@@ -925,10 +947,12 @@ class Guard {
         app,
         words,
         hand: needsHand(step, kind),
+        ...(again && { again }),
       };
       const answer = await this.approve(proposal);
       if (!answer) throw Error("Action cancelled");
       allowed = answer;
+      if (again && answer.again) this.runs = app.id;
       this.answered = true;
       signal.throwIfAborted();
       await this.delay(85);

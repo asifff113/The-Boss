@@ -57,7 +57,7 @@ const verbs = {
   right_click: "Right-click “{name}”?",
 };
 function question(
-  { step, item, kind, app, words = "", hand, browser },
+  { step, item, kind, app, words = "", hand, browser, again },
   tr,
   { voice = false, keys = "", platform = process.platform } = {},
 ) {
@@ -111,6 +111,12 @@ function question(
   } else if (kind === "run") {
     title = tr("Run this command?");
     details = action === "type" ? effect() : words ? visible(words) : effect();
+    if (again)
+      details +=
+        "\n" +
+        tr(
+          "If you allow this task, TB still asks before commands that look risky or that it can’t read.",
+        );
     no = "Don’t run";
   } else if (kind === "move") {
     title = tr("Move or rename this?");
@@ -153,11 +159,25 @@ function question(
   const spoken = voice && !hand;
   const how = hand
     ? keys
-      ? tr("Click Allow or press {keys}. Voice can’t approve this.", { keys })
+      ? tr(
+          again
+            ? "{keys} allows it once. Voice can’t approve this."
+            : "Click Allow or press {keys}. Voice can’t approve this.",
+          { keys },
+        )
       : tr("Click Allow to continue. Voice can’t approve this.")
     : spoken
       ? tr("Say “Allow” or “{no}”", { no })
       : keys && tr("{keys} allows. Esc cancels.", { keys });
-  return { title, details, no, yes: tr("Allow"), how, spoken, click };
+  return {
+    title,
+    details,
+    no,
+    yes: tr(again ? "Allow once" : "Allow"),
+    ...(again && { again: tr("Allow for this task") }),
+    how,
+    spoken,
+    click,
+  };
 }
 module.exports = { question, visible, keyNames };

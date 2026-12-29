@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.22**.
+This guide describes **TB 0.9.23**.
 
 **On this page**
 
@@ -230,7 +230,7 @@ TB doesn’t have an AI of its own. You choose one, and you can change it whenev
 | Way in | What it means | What it costs |
 | --- | --- | --- |
 | **Use ChatGPT** | Sign in with the account you have. Best for most people | Counts toward your plan |
-| **Keep it on this Mac** or **this PC** | A model called Qwen3-VL 2B runs on your computer. Nothing you say or show leaves it. Mac and Windows | Free, after one 1.9 GB download. Needs about 8 GB of memory and 3 GB of space |
+| **Keep it on this Mac** or **this PC** | A model called Qwen3-VL 2B runs on your computer. Nothing you say or show leaves it. Mac and Windows | Free, after one 1.9 GB download. Needs about 8 GB of memory and 3 GB of space. **Delete this model** on the same page frees it again |
 | **Use an API key** | Paste a key. TB recognizes whose it is | You pay that company |
 | **Connect your own server** | Ollama, MonstarX Studio, LM Studio, vLLM, Azure OpenAI or anything else that speaks the OpenAI API | Up to you |
 
@@ -704,7 +704,7 @@ This is how TB earns trust. It doesn’t ask about every click, because people s
 | --- | --- |
 | **Only when it matters** | The table above. This is what everyone starts with |
 | **Every click and keystroke** | Asks before nearly everything. Good for anything sensitive |
-| **Never** | Doesn’t ask. TB explains the risk first |
+| **Never** | Doesn’t ask, except before a command runs in a code editor or terminal. TB explains the risk first |
 
 ### Rules
 
@@ -712,7 +712,7 @@ This is how TB earns trust. It doesn’t ask about every click, because people s
 | --- | --- |
 | **ASK-1** | Only a person can approve. Time running out, an AI’s answer or something on a page never can. |
 | **ASK-2** | No answer within 24 seconds means no. The question comes up just as fast while another app keeps the computer busy. |
-| **ASK-3** | “Allow” covers one action. The next one asks again. |
+| **ASK-3** | “Allow” covers one action. The next one asks again. The only exception is **Allow for this task**, see ASK-13. |
 | **ASK-4** | The question names the button or key and the app, and shows the exact words with hidden characters made visible. Key names such as “Page Up” and “Page Down” keep both words, including after a modifier, and the Windows key is called “Super” on Linux. The question never shows the AI’s own description of its plan. |
 | **ASK-5** | Saying “Allow” counts only if it’s the whole sentence and was said after the question appeared. It’s always recognized on your computer, and never sent to an AI. |
 | **ASK-5a** | The question’s voice indicator measures only the current microphone block. Only complete 20 ms blocks count toward the quiet period before a spoken answer. Closing the question discards late answers. |
@@ -723,6 +723,7 @@ This is how TB earns trust. It doesn’t ask about every click, because people s
 | **ASK-10** | After “Allow”, TB checks the app and the target once more. For typing and keys, the target is the box that gets them. If they changed, it doesn’t act. Something moving elsewhere on the screen doesn’t count. On a Mac, a click on “Allow” brings TB forward, so it first gives the keyboard back to the app you were in. |
 | **ASK-11** | Clicking a number always asks, and so do the sensitive steps of a workflow, even with **Never**. |
 | **ASK-12** | If you say no or don’t answer, nothing is done, and you can ask for it again with one button. |
+| **ASK-13** | If you ask TB to press **Run** in a code editor or terminal, the first command always asks, even with **Never**. **Allow for this task** then covers further Run buttons in that app until your request ends. It needs a click, never the voice or the keys. Before each one, TB reads the text around the button on your computer. It asks again if that could delete, send, install, sign in or change the computer, or if it can’t read it for sure. No list of dangerous commands is complete, so allow it only for work you trust. |
 
 **It can still miss something.** A page can give a button a harmless name. [What it can miss](SECURITY.md#when-tb-asks-first)
 

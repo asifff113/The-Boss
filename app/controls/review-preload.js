@@ -25,6 +25,8 @@ ipcRenderer.once("proposal", async (_, data) => {
   get("details").hidden = !data.details;
   get("cancel").textContent = data.no;
   get("allow").textContent = data.yes;
+  get("again").textContent = data.again || "";
+  get("again").hidden = !data.again;
   get("stop").setAttribute("aria-label", data.stop);
   get("wave").hidden = !data.spoken;
   if (data.picture) {
@@ -46,7 +48,7 @@ ipcRenderer.once("proposal", async (_, data) => {
   const read = () => {
     if (text.scrollHeight - text.clientHeight - text.scrollTop > 2) return;
     text.onscroll = null;
-    get("allow").disabled = false;
+    get("allow").disabled = get("again").disabled = false;
     get("how").textContent = data.how || "";
     ipcRenderer.send("tb:read");
   };
@@ -54,6 +56,7 @@ ipcRenderer.once("proposal", async (_, data) => {
     ["allow", true],
     ["cancel", false],
     ["stop", "stop"],
+    ["again", "again"],
   ])
     get(id).onclick = (event) => {
       if (event.isTrusted) ipcRenderer.send("tb:review", answer);

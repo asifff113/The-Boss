@@ -141,6 +141,8 @@ const services = [
   {
     name: "Puku",
     key: /^(?:pk|puku)[_-]/,
+    // It doesn't say what its keys look like, so take any for it.
+    anyKey: true,
     keyPage: "pukukey",
     models: [
       {

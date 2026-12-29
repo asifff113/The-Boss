@@ -162,6 +162,10 @@ class PackagedServer {
   }
   close() {
     this.closed = true;
+    this.stop();
+  }
+  // It starts again when somebody needs it.
+  stop() {
     this.url = null;
     this.child?.stdin?.end();
     this.child?.kill();

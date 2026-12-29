@@ -45,11 +45,13 @@ function around({ width, height }, { x, y }, patch) {
     height: h,
   };
 }
-function region(frame, step, marker, area) {
+function region(frame, step, marker, area, patch) {
   const image = nativeImage.createFromDataURL(frame);
   const { width, height } = image.getSize();
   if (!width || !height) throw Error("Cannot check the current screen.");
-  const place = placeOf({ width, height }, step, area);
+  const place = patch
+    ? around({ width, height }, step, patch)
+    : placeOf({ width, height }, step, area);
   if (!place) return image;
   if (marker) {
     marker.x =
@@ -283,10 +285,17 @@ const wait = 24000;
 // A click that was already on its way shouldn't answer a new question.
 const settle = 400;
 
-function pictureOf(step, frame, item) {
+function pictureOf(step, frame, { item, again }) {
   if (step.action.includes("click")) {
     const marker = {};
-    const picture = region(frame, step, marker).toDataURL();
+    // Show the command as well, not only the button under it.
+    const picture = region(
+      frame,
+      step,
+      marker,
+      undefined,
+      again && { width: 480, height: 156 },
+    ).toDataURL();
     // Ring the whole control when its size is known.
     if (item) {
       const size = nativeImage.createFromDataURL(frame).getSize();
@@ -334,7 +343,7 @@ function approve(
   const mac = process.platform === "darwin";
   const keys = globalKeys ? (mac ? "⌘ ⇧ Return" : "Ctrl + Shift + Enter") : "";
   const words = question(proposal, tr, { voice: !!listen, keys });
-  const { picture, marker } = pictureOf(step, frame, proposal.item);
+  const { picture, marker } = pictureOf(step, frame, proposal);
   return new Promise((resolve) => {
     const { workArea } = display || screen.getPrimaryDisplay();
     const { x, y, height } = workArea;
@@ -375,13 +384,14 @@ function approve(
       event.senderFrame === panel.webContents.mainFrame;
     const respond = (event, answer) => {
       if (!trusted(event)) return;
-      onClick?.(answer === true);
+      const all = answer === "again" && !!proposal.again;
+      onClick?.(answer === true || all);
       if (answer === "stop") {
         finish(false, "stop");
         onStop?.();
-      } else if (answer !== true) finish(false, "no");
+      } else if (answer !== true && !all) finish(false, "no");
       else if (read && performance.now() - ready >= settle)
-        finish(true, "allow");
+        finish(true, "allow", all);
     };
     const reached = (event) => {
       if (trusted(event)) read = true;
@@ -428,7 +438,7 @@ function approve(
             panel.isDestroyed() || panel.webContents.send("level", value),
         });
     };
-    const finish = (answer = false, why = "gone") => {
+    const finish = (answer = false, why = "gone", again = false) => {
       if (pending !== panel) return;
       pending = null;
       clearTimeout(timer);
@@ -442,7 +452,7 @@ function approve(
       if (ready) onVisible?.(false);
       const allowed = answer && !!ready && !signal.aborted;
       onEnd?.(allowed ? "allow" : why, words);
-      resolve(allowed);
+      resolve(allowed && again ? "again" : allowed);
     };
     const cancel = () => finish(false);
     pending = panel;
