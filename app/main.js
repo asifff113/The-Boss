@@ -203,6 +203,8 @@ const {
   reviewCount,
 } = require("./controls/review");
 const { paste } = require("./paste");
+const { pieces } = require("./pieces");
+const { terminals } = require("./controls/cost");
 const { createShare, WorkScreen } = require("./share");
 const { capturesOff } = require("./windows-capture");
 const { Login, LOGIN_FLAG } = require("./login");
@@ -458,6 +460,7 @@ function rememberRequest(text) {
     (side || (lasting && (added || !corrects(text))))
   )
     agenda.pause(underway, workplace, came);
+  copyMark = driver.copies?.();
   came = [];
   underway = null;
   if (!side && !returning) agenda.note(text);
@@ -3037,6 +3040,7 @@ async function act(steps, localOnly = false, checkCapture) {
   validate(steps);
   if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
     acted = true;
+  steps = pieces.fill(steps);
   const current = lesson;
   if (!current || current.editor)
     return runBatch(steps, localOnly, undefined, checkCapture);
@@ -3066,6 +3070,7 @@ const memory = new Memory(() => {
 });
 function forgetConversation() {
   memory.forget();
+  pieces.clear();
   live?.forget?.();
   underway = null;
   agenda.clear();
@@ -3268,6 +3273,19 @@ async function soundsClear(signal) {
     signal.throwIfAborted();
   }
 }
+const pasteFrom = 80,
+  pasteRest = 700;
+// Whether something was copied since the request began or the last text was
+// kept. What the person had on the clipboard before is none of the AI's business.
+let copyMark;
+async function copied(signal) {
+  // A page can take a moment after the click on Copy.
+  for (let i = 0; i < 15; i++) {
+    if (driver.copies?.() !== copyMark) return true;
+    await delay(100, undefined, { signal });
+  }
+  return false;
+}
 async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
   checkCapture?.();
   if (windowOnly.active) scopedBatch(steps);
@@ -3428,6 +3446,14 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     )
       await check();
     status(doing(s));
+    if (a === "keep") {
+      const said = (await copied(signal))
+        ? pieces.keep(s.text, await clipboard.readText())
+        : "Nothing new was copied, so nothing was kept. Press the Copy button or select the text and press primary+c first.";
+      result = [result, said].filter(Boolean).join(" ");
+      copyMark = driver.copies?.();
+      continue;
+    }
     // Approval may move the pointer. Preserve the original destination for
     // model clicks that omitted a position. Explicit built-in commands keep
     // their existing behavior, including the local scroll shortcut.
@@ -3482,6 +3508,39 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
         throw Error(changed);
       await stays?.();
       checkCapture?.();
+    };
+    // One letter at a time, a long prompt takes more than a minute. A terminal
+    // would ask about a paste, or run each line of it.
+    const pasteLong = async (text) => {
+      if (
+        text.length < pasteFrom ||
+        windowOnly.active ||
+        terminals.test(guard.front()?.id ?? "")
+      )
+        return false;
+      try {
+        await paste(text.replace(/\r\n?|\n/g, "\r\n"), {
+          places: [clipboard],
+          ClipboardItem,
+          signal,
+          beforeSend: checkKeys,
+          send: async () => {
+            await checkKeys();
+            await driver.press("ctrl+v", signal, target);
+            // A busy page reads the clipboard late. It must not find what the
+            // person had there before.
+            await delay(pasteRest);
+          },
+        });
+      } catch (error) {
+        // Nothing was sent. What they copied stays, and typing works too.
+        if (error.unsaved) return false;
+        throw error;
+      } finally {
+        // Its own copies aren't new ones.
+        copyMark = driver.copies?.();
+      }
+      return true;
     };
     // It arrives while the target is checked, and before any question.
     const p =
@@ -3852,7 +3911,9 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
           await delay(250);
         },
       });
-    else if (a === "type" && process.platform === "win32")
+    else if (a === "type" && windows && (await pasteLong(s.text))) {
+      // It's there at once.
+    } else if (a === "type" && process.platform === "win32")
       await typeWindowsText(
         s.text,
         driver,

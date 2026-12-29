@@ -21,6 +21,7 @@ const {
   longPause,
 } = require("./commands");
 const { View, desktopTool } = require("./zoom");
+const { pieces } = require("./pieces");
 
 // This check only adds a hint to the displayed answer. Some gateways leave
 // a closing tool tag and an extra brace after the JSON. Never dispatch it.
@@ -77,7 +78,7 @@ const movesOn = ([step, key, ...more]) =>
   !more.length;
 const unsure =
   "TB did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.";
-const leavesTraces = ({ action }) => /click|^type$/.test(action);
+const leavesTraces = ({ action }) => /click|^(?:type|paste)$/.test(action);
 // How many questions and answers go along, as messages.
 const remembered = 20;
 
@@ -202,6 +203,7 @@ class ChatCompletions {
             instructions +
             "\n" +
             this.preferences +
+            (pieces.names.length ? "\n" + pieces.list() : "") +
             (goesOn ? "\n" + goingOn.hint : ""),
         },
         ...this.history,
@@ -227,8 +229,10 @@ class ChatCompletions {
         this.remember(text, unsure);
         this.done(this.tr?.(unsure) ?? unsure);
       };
-      const rounds = goingOn.roundsFor(text);
-      for (let i = 0; i < rounds; i++) {
+      // Which texts it pasted. A new one shows that a long task gets on.
+      const pasted = new Set();
+      let kept = false;
+      for (let i = 0; i < goingOn.roundsFor(text, kept); i++) {
         // A correction keeps the original screen binding and input baseline.
         if (i !== correctionRound) this.arm();
         if (!dialogue && i !== correctionRound) {
@@ -383,6 +387,13 @@ class ChatCompletions {
         if (!box && !view.unsent) acted = more = true;
         // Scrolling on is no sign of trouble. One more item in the cart is.
         if (!view.unsent && steps.some(leavesTraces)) past.push(steps);
+        for (const { action, text: name } of view.unsent ? [] : steps) {
+          if (!["keep", "paste"].includes(action)) continue;
+          kept = true;
+          // Sending each of 15 prompts takes a click in the same place.
+          if (!pasted.has(action + name)) past.length = 0;
+          pasted.add(action + name);
+        }
         messages.at(-1).content.splice(1);
         messages.push(
           message,

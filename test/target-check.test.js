@@ -1861,6 +1861,42 @@ test("the AI looks again if something else is there on a lively page", async () 
   assert.equal(await skip(asked, button), null);
 });
 
+test("a named button that the app drew anew lets the AI look again", async () => {
+  // Menus of web apps get new entries whenever they redraw. Nothing was clicked.
+  const start = async (answer = false) => {
+    const desk = await lively({ moves: [], matches: () => answer });
+    const before = await desk.guard.before(button, fine);
+    const said = async () => {
+      let failed;
+      await assert.rejects(
+        desk.guard.recheck(before, button),
+        (error) => changed.test(error.message) && !!(failed = error),
+      );
+      return desk.guard.lookAgain(failed, []);
+    };
+    return { desk, before, said };
+  };
+  for (const answer of [false, null]) {
+    const { said } = await start(answer);
+    assert.match(await said(), /was not sent.*decide again/);
+  }
+  // Its window moved a little, but it's the same one.
+  const moved = await lively({ known: false, moves: [] });
+  const before = await moved.guard.before(button, fine);
+  const { focus } = moved;
+  moved.focus = { ...focus, frame: { ...focus.frame, x: focus.frame.x + 40 } };
+  const failed = await moved.guard.recheck(before, button).catch((e) => e);
+  assert.match(await moved.guard.lookAgain(failed, []), /was not sent/);
+  // Not if another window is in front now, and not forever.
+  const other = await start();
+  other.desk.focus = { ...other.desk.focus, window: "chat" };
+  assert.equal(await other.said(), null);
+  const again = await start();
+  assert(await again.said());
+  again.desk.guard.looks = 2;
+  assert.equal(await again.said(), null);
+});
+
 test("something that only passes over the button doesn't stop the click", async () => {
   // Such as a snowflake, right when TB compares the button.
   const passing = async (over, options) => {

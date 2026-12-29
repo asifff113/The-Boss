@@ -24,7 +24,10 @@ function untilStopped(text) {
     .trim();
   return !dictated.test(words) && forms.some((form) => form.test(words));
 }
-const roundsFor = (text) => (untilStopped(text) ? mostRounds : maxRounds);
+// Whoever has texts kept is taking them to several places. That's a long task,
+// and it ends by itself.
+const roundsFor = (text, kept = false) =>
+  kept || untilStopped(text) ? mostRounds : maxRounds;
 
 const hint =
   "The person wants this to go on until they say stop. Repeat it with new content each time, such as the next page, and don’t answer in text in between. Answer only if there is nothing left to go on with or something is in the way, and say what. To scroll through a page, use one scroll with to: end.";

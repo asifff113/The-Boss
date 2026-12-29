@@ -544,6 +544,11 @@ class Subscription {
         throw Error("Paused · Duplicate tool request.");
       (active.seen ??= new Set()).add(id);
       if (p.tool !== "desktop") throw Error("Paused. Ask to continue.");
+      const kept = p.arguments?.steps?.some?.((step) =>
+        ["keep", "paste"].includes(step?.action),
+      );
+      // Taking texts to several places is a long task.
+      if (kept) active.most = goingOn.mostRounds;
       if (++active.rounds > active.most) throw Error(longPause);
       // Another one is still running, or it was invalid and ends the request.
       if (active.pending) {

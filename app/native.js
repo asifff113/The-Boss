@@ -139,6 +139,7 @@ function windows() {
   );
   const send = lib.func("uint32_t SendInput(uint32_t, const void *, int)");
   const active = lib.func("void *GetForegroundWindow()");
+  const copies = lib.func("uint32_t GetClipboardSequenceNumber()");
   const focus = lib.func("int SetForegroundWindow(void *)");
   const highest = lib.func("void *GetTopWindow(void *)");
   const below = lib.func("void *GetWindow(void *, uint32_t)");
@@ -347,6 +348,8 @@ function windows() {
     keyStuck: keyboard.stuck,
     pressing: () => [1, 2, 4].some((button) => held(button) < 0),
     clicks: () => held.clicks(),
+    // Goes up with everything that any app copies. It says nothing about what.
+    copies: () => copies(),
     strokes,
     enterHeld: () => held(13) < 0,
     heldKeys: () => [...windowsKeys(held)],

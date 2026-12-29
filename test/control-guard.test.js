@@ -797,6 +797,16 @@ test("a button that was pressed but didn't answer is judged by the screen", asyn
   assert.equal(before.pressed, true);
   assert.deepEqual(desk.events, ["matches", "press"]);
 });
+test("a button that changed before the press lets the AI look again", async () => {
+  const desk = await painted({ press: () => "changed" });
+  await assert.rejects(desk.guard.before(click, noop), (error) => {
+    assert.match(error.message, /target changed/);
+    assert.equal(error.redrawn.step, click);
+    return true;
+  });
+  // Never with a second click of its own.
+  assert.deepEqual(desk.events, ["matches", "press"]);
+});
 test("a repaint does not retry an uncertain activation", async () => {
   const desk = await painted({ press: () => null });
   await assert.rejects(desk.guard.before(click, noop), /No second click/);

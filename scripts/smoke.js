@@ -116,7 +116,7 @@ const thinking = { turn: null };
       turn.looked.resolve();
       await turn.answer.promise;
       try {
-        await this.act([{ action: "wait" }]);
+        turn.said = await this.act(turn.steps ?? [{ action: "wait" }]);
         turn.acted.resolve(turn.visible());
         this.done("Waited");
       } catch (error) {
@@ -1613,6 +1613,8 @@ app
         thinking.turn = null;
         await run('sky.send("stop")');
       }
+      if (process.platform === "win32")
+        await require("./smoke-paste")({ bar, driver, send, check, thinking });
     } finally {
       thinking.turn = null;
       await run(

@@ -157,6 +157,10 @@ function createAdapter(
         done = false;
       const finish = (value, failed = false) => {
         if (done) return;
+        // Once the app has the press, only the screen can tell how it went. The
+        // button can be gone with the sidebar that it closed, and then the
+        // helper ends with an error.
+        if (handed && value === false && !signal?.aborted) value = "sent";
         done = true;
         // The same failure can close both pipes and the process. Count it
         // once. Cancelling a request or reaching its deadline doesn't count.
@@ -173,6 +177,9 @@ function createAdapter(
         resolve(value);
       };
       const cancel = () => finish(failure);
+      // It isn't the button that the AI saw any more, or its window isn't in
+      // front. Nothing was pressed, so the AI may look again.
+      const other = () => finish(press ? "changed" : failure);
       const broken = () => finish(failure, true);
       // Starting takes a moment, and longer on a slow computer. If it wasn't
       // ready in time, that doesn't mean the control changed, so
@@ -185,6 +192,7 @@ function createAdapter(
         if (error?.code === "EACCES" || error?.code === "EPERM")
           return broken();
         if (handed) return finish("sent");
+        if (stuck && !confirmed && !checking) return other();
         finish(confirmed || checking || stuck ? failure : unknown, !!error);
       };
       const deadline = performance.now() + timeout;
@@ -196,6 +204,9 @@ function createAdapter(
         child.stdin.once("error", broken);
         child.stdout.once("error", broken);
         child.once("close", (code) => {
+          // It leaves like this when another window is in front.
+          if (code !== 0 && ready && !confirmed && !checking && !buffer)
+            return other();
           if (code !== 0 || result === undefined || buffer) return broken();
           finish(signal?.aborted ? failure : result);
         });
@@ -224,9 +235,11 @@ function createAdapter(
             const reply = JSON.parse(buffer);
             buffer = "";
             if (reading) return (result = snapshotData(reply, request.named));
-            if (confirmed) return (result = reply === true);
-            if (signal?.aborted || !sameTarget(reply, window, expected))
-              return cancel();
+            if (confirmed)
+              return (result =
+                reply === false && !handed ? "changed" : reply === true);
+            if (signal?.aborted) return cancel();
+            if (!sameTarget(reply, window, expected)) return other();
             if (!press) return (result = true);
             if (
               reply.pointerOnly !== undefined &&

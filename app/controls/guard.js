@@ -72,7 +72,7 @@ function upToNextLook(steps) {
 // app that opens can put a lookalike in the same place.
 const staysPut = ({ action, text, effect }) =>
   effect === "none" &&
-  (["click", "type", "wait"].includes(action) ||
+  (["click", "type", "paste", "wait"].includes(action) ||
     (action === "press" &&
       /^(?:(?:shift\+)?tab|(?:primary|ctrl)\+a)$/i.test(String(text).trim())));
 function signature({ action, x, y, dy, text }, item) {
@@ -1159,8 +1159,14 @@ class Guard {
         if (!watch) stale();
         return { ...before, verify: watch };
       }
-      if (ok === "unsent" && before.verify) stale();
+      if (ok === "unsent" && before.verify) redrawn(step);
       if (ok === "unsent") return { ...before, unanswered: true };
+      // It confirmed that nothing was pressed, because the button or its window
+      // changed. The AI decides again from a new picture, a few times at most.
+      if (ok === "changed") {
+        if (goal || background) stale();
+        redrawn(step);
+      }
       // Never send a second click. If the app was asked but hasn't answered, the
       // screen tells whether it worked, as after a click with the pointer.
       if (ok !== true && ok !== "sent")
@@ -1202,7 +1208,7 @@ class Guard {
     await watch();
     await this.delay(100 + this.lag);
     await watch();
-    if ((await this.access.run("matches", target)) !== true) stale();
+    if ((await this.access.run("matches", target)) !== true) redrawn(step);
     await watch();
     const now = await this.read();
     await watch();
@@ -1455,7 +1461,10 @@ class Guard {
       const at = await this.focused();
       signal.throwIfAborted();
       if (at?.window !== target.window) stale();
-    } else if (target && same !== true) stale();
+      // Apps draw their menus anew all the time, and then the same entry is another
+      // control. Nothing was clicked, so the AI may decide again. lookAgain makes
+      // sure that they are still in this window.
+    } else if (target && same !== true) redrawn(step);
     const now = await this.read();
     signal.throwIfAborted();
     if (
@@ -1481,13 +1490,12 @@ class Guard {
     if (before.focus) {
       const current = await this.focused();
       signal.throwIfAborted();
+      if (!current || !sameWindow(current, before.focus)) stale();
       if (
-        !current ||
-        !sameWindow(current, before.focus) ||
-        ((current.frame || before.focus.frame) &&
-          !still(current.frame, before.focus.frame))
+        (current.frame || before.focus.frame) &&
+        !still(current.frame, before.focus.frame)
       )
-        stale();
+        redrawn(step);
     }
     if (before.verify) await before.verify();
   }

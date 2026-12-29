@@ -151,7 +151,10 @@ test("a background Windows button is looked up on the same display for each oper
         : { ...snapshot, window: "f".repeat(64) },
     );
     child.close();
-    assert.deepEqual(await result, method === "snapshot" ? snapshot : false);
+    assert.deepEqual(
+      await result,
+      { snapshot, matches: false, press: "changed" }[method],
+    );
     assert.equal(child.lines.length, 1);
   }
 });
@@ -175,7 +178,8 @@ test("Windows rejects stale, missing and ambiguous hits before invoking", async 
     const result = child.adapter.press(target);
     child.send(response);
     child.close();
-    assert.equal(await result, false);
+    // Nothing was pressed, so the AI may look again.
+    assert.equal(await result, "changed");
     assert.equal(child.lines.length, 1);
   }
 });
@@ -220,8 +224,9 @@ test("Windows never presses non-buttons or retries an uncertain invocation", asy
     );
     assert.equal(child.command, undefined);
   }
-  for (const [reply, code] of [
-    [false, 0],
+  for (const [reply, code, expected = false] of [
+    // It checked once more and didn't press.
+    [false, 0, "changed"],
     ["true", 0],
     [true, 1],
     [undefined, 0],
@@ -231,7 +236,7 @@ test("Windows never presses non-buttons or retries an uncertain invocation", asy
     child.send(snapshot);
     if (reply !== undefined) child.send(reply);
     child.close(code);
-    assert.equal(await result, false);
+    assert.equal(await result, expected);
     assert.deepEqual(child.lines.slice(1), ["invoke"]);
   }
 });
@@ -267,9 +272,9 @@ test("a Windows button that opens a dialog counts as pressed without an answer",
   // An answer in time counts, also if both come at once.
   for (const [reply, code, expected] of [
     ["true", 0, true],
-    ["false", 0, false],
-    ["true", 1, false],
-    ['"pressing"', 0, false],
+    ["false", 0, "sent"],
+    ["true", 1, "sent"],
+    ['"pressing"', 0, "sent"],
   ]) {
     const { child, result } = await start();
     child.stdout.write(`"pressing"\r\n${reply}\r\n`);
@@ -277,6 +282,14 @@ test("a Windows button that opens a dialog counts as pressed without an answer",
     child.close(code);
     assert.equal(await result, expected);
   }
+  // A button that closes a sidebar is gone with it. Windows reports an error
+  // then, but the app had the press.
+  const gone = await start();
+  gone.child.send("pressing");
+  await new Promise(setImmediate);
+  gone.child.close(1);
+  assert.equal(await gone.result, "sent");
+  assert.deepEqual(gone.child.lines.slice(1), ["invoke"]);
   // The app got it just before the time was up.
   const last = await start();
   t.mock.timers.tick(1800);
@@ -301,9 +314,9 @@ test("a matching Windows button without InvokePattern needs a pointer, never an 
   const reply = { ...snapshot, pointerOnly: true };
   for (const [view, expected] of [
     [reply, "pointer"],
-    [{ ...reply, window: "f".repeat(64) }, false],
-    [{ ...reply, controls: [{ ...control, x: control.x + 1 }] }, false],
-    [{ ...reply, controls: [] }, false],
+    [{ ...reply, window: "f".repeat(64) }, "changed"],
+    [{ ...reply, controls: [{ ...control, x: control.x + 1 }] }, "changed"],
+    [{ ...reply, controls: [] }, "changed"],
     [{ ...reply, pointerOnly: "true" }, false],
   ]) {
     const child = bridge();
@@ -391,7 +404,11 @@ test("Windows bounds unresponsive helpers and doesn't take silence for a no", as
     stuck.stdout.write('"ready"\r\n');
     await new Promise(setImmediate);
     t.mock.timers.tick(1999);
-    assert.equal(await silent, method === "snapshot" ? null : false);
+    // Nothing was pressed either.
+    assert.equal(
+      await silent,
+      { snapshot: null, matches: false, press: "changed" }[method],
+    );
     // It started with too little time left to tell.
     const slow = bridge();
     const tardy = slow.adapter[method](target);

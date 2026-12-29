@@ -75,8 +75,11 @@ async function paste(
     }
   } catch {
     signal?.throwIfAborted();
-    throw Error(
-      "Couldn’t save your clipboard, so nothing was pasted. Copy something else and try again.",
+    throw Object.assign(
+      Error(
+        "Couldn’t save your clipboard, so nothing was pasted. Copy something else and try again.",
+      ),
+      { unsaved: true },
     );
   }
   const token = randomUUID();

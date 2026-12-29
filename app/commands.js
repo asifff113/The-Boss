@@ -5,6 +5,7 @@ const { whichTab, written: tabText } = require("./which-tab");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
 const { findAppWindow, findStartApp, refresh } = require("./start-apps");
+const { nameable, pieces } = require("./pieces");
 const folders = ["desktop", "downloads", "documents", "pictures", "videos"];
 const programs = {
   calendar: ["Calendar", "outlookcal:"],
@@ -396,8 +397,15 @@ const actions = [
   "line",
   "copy_region",
   "record",
+  "keep",
+  "paste",
   "wait",
 ];
+// Only Windows tells whether something new was copied.
+const keepsTexts = process.platform === "win32";
+const offered = (name) =>
+  (ownRecorder || name !== "record") &&
+  (keepsTexts || !["keep", "paste"].includes(name));
 const { effects } = require("./controls/cost");
 const number = { type: "number", minimum: 0, maximum: 1000 };
 const maxSteps = 8;
@@ -424,7 +432,7 @@ const tool = {
           properties: {
             action: {
               type: "string",
-              enum: actions.filter((name) => ownRecorder || name !== "record"),
+              enum: actions.filter(offered),
             },
             x: number,
             y: number,
@@ -434,7 +442,10 @@ const tool = {
               type: "string",
               description:
                 "Literal typing, label, shortcut or app name: " +
-                appNames.join(", "),
+                appNames.join(", ") +
+                (keepsTexts
+                  ? ". For keep, a short name for the copied text. For paste, one kept name, or several joined by +"
+                  : ""),
             },
             dy: {
               type: "integer",
@@ -599,9 +610,9 @@ function modelTool(client, zoomInstructions = "") {
 function validate(steps) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
     throw new InvalidStepCount(`Expected 1–${maxSteps} actions`);
-  for (const s of steps) {
+  for (const [i, s] of steps.entries()) {
     if (usesReference(s)) throw Error("Unsupported action");
-    if (!s || !actions.includes(s.action))
+    if (!s || !actions.includes(s.action) || !offered(s.action))
       throw new InvalidPlan(
         "Unsupported action",
         "Use only the actions that the tool lists.",
@@ -615,6 +626,23 @@ function validate(steps) {
         "Invalid text",
         "open, type, press and label need text, up to 5000 characters.",
       );
+    if (a === "keep" && (!nameable(s.text) || i < steps.length - 1))
+      throw new InvalidPlan(
+        "Invalid keep",
+        "keep needs a short name in text, without +, and comes last in a call, right after the step that copies.",
+      );
+    if (a === "paste") {
+      const missing = nameable(s.text?.replaceAll?.("+", " "))
+        ? pieces.missing(s.text)
+        : [""];
+      if (missing.length)
+        throw new InvalidPlan(
+          "Nothing is kept under that name",
+          "paste needs the names of kept texts, joined by +. " +
+            (pieces.list() || "Nothing is kept yet. Copy a text and keep it.") +
+            " To paste what’s on the clipboard, press primary+v.",
+        );
+    }
     if (a === "open") {
       const tab = process.platform === "win32" && whichTab(s.text);
       if (tab) {
@@ -684,7 +712,7 @@ function validate(steps) {
 }
 const mutates = (s) =>
   s.action.includes("click") ||
-  ["type", "press", "scroll", "open"].includes(s.action);
+  ["type", "paste", "press", "scroll", "open"].includes(s.action);
 // The result of a click, scroll or app change cannot be the picture used to
 // choose a subsequent point. So a plan runs up to that click, and the AI looks
 // again before it decides about the rest, unless the guard can show that the
@@ -699,7 +727,7 @@ function nextLook(steps) {
   return end < 0 ? steps.length : end;
 }
 // These cause nothing by themselves.
-const harmless = ["open", "move", "scroll", "wait"];
+const harmless = ["open", "move", "scroll", "wait", "keep"];
 // Only model tool calls must declare an effect. TB's own commands
 // are checked locally without a model supplying their consequences.
 function validateModel(steps) {
