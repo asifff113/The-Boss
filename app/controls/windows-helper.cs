@@ -1,6 +1,7 @@
 // Reads the buttons of the window in front through Windows UI Automation.
 // It runs in its own process, because a single app that doesn't answer can block
-// it for good. Requests carry only a process ID, flags, a window token and a point.
+// it for good. Requests carry only a process ID, flags, a window token and a point,
+// or the app whose icon in the taskbar gets the keyboard.
 //
 // Releases contain it already built and signed, so nothing is compiled on
 // people's computers. Build it with "npm run windows-helper".
@@ -332,6 +333,44 @@ public sealed class ActiveWindow {
   }
 }
 
+// The icons in the taskbar. One that has the keyboard shows small pictures of the
+// app's windows. Nothing is pressed, so none of them opens.
+public static class Taskbar {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string type, IntPtr title);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+
+  // "found", "closed" if the app has no window, or null if there's no such icon.
+  public static string Show(string id, string name) {
+    var bar = FindWindowExW(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", IntPtr.Zero);
+    // TB brings up the taskbar first. Never take the keyboard from another app.
+    if (bar == IntPtr.Zero || GetForegroundWindow() != bar) return null;
+    var inside = FindWindowExW(bar, IntPtr.Zero,
+      "Windows.UI.Composition.DesktopWindowContentBridge", IntPtr.Zero);
+    if (inside != IntPtr.Zero)
+      inside = FindWindowExW(inside, IntPtr.Zero, "Windows.UI.Input.InputSite.WindowClass", IntPtr.Zero);
+    if (inside == IntPtr.Zero) return null;
+    var icons = AutomationElement.FromHandle(inside).FindAll(TreeScope.Descendants,
+      new PropertyCondition(AutomationElement.ClassNameProperty, "Taskbar.TaskListButtonAutomationPeer"));
+    AutomationElement match = null;
+    string label = null;
+    foreach (AutomationElement icon in icons) {
+      string text = icon.Current.Name ?? "";
+      bool same = id.Length > 0 && icon.Current.AutomationId == "Appid: " + id;
+      // “ChatGPT - 2 running windows”. The app can use another ID when it runs.
+      if (!same && (match != null || !(text.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+          text.StartsWith(name + " - ", StringComparison.OrdinalIgnoreCase)))) continue;
+      match = icon;
+      label = text;
+      if (same) break;
+    }
+    if (match == null) return null;
+    if (!System.Text.RegularExpressions.Regex.IsMatch(label, @" - \d+ ")) return "closed";
+    match.SetFocus();
+    return match.Current.HasKeyboardFocus ? "found" : null;
+  }
+}
+
 // Reads one request per line from TB and answers on its own output. It has
 // no window, opens no files and no connections, and ends with its input.
 public static class Helper {
@@ -369,7 +408,8 @@ public static class Helper {
   }
 
   // Starting takes a moment, so this one stays and answers until its input
-  // closes. It only reads, and looks again every time.
+  // closes. It looks again every time, and changes nothing but which icon in the
+  // taskbar has the keyboard.
   static int Follow(TextReader reader, string line) {
     for (; line != null; line = reader.ReadLine()) {
       var request = json.Deserialize<Dictionary<string, object>>(line);
@@ -377,7 +417,10 @@ public static class Helper {
       var window = Get(request, "window") as string;
       var reply = new Dictionary<string, object> { { "id", Get(request, "id") }, { "focus", null } };
       try {
-        if (Flag(request, "named") && self != 0) {
+        var icon = Get(request, "icon") as IDictionary<string, object>;
+        if (icon != null) {
+          reply["icon"] = Taskbar.Show(Get(icon, "id") as string ?? "", Get(icon, "name") as string ?? "");
+        } else if (Flag(request, "named") && self != 0) {
           // Never cache a previous walk. Only the process is reused.
           var view = new ActiveWindow(self);
           view.Walk(true);

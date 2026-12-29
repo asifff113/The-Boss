@@ -1051,3 +1051,31 @@ test("Windows cancels a named walk without replaying it or accepting a late resu
   assert.equal(child.lines.length, 0);
   child.adapter.close();
 });
+
+test("Windows gives the keyboard to one app's icon in the taskbar", async () => {
+  const child = bridge();
+  const keys = createKeys(() => child);
+  const access = new Access(null, 50, new Access(keys, 50));
+  const { signal } = new AbortController();
+  for (const [answer, result] of [
+    ["found", "found"],
+    ["closed", "closed"],
+    [null, null],
+    ["anything else", null],
+  ]) {
+    const asked = access.icon(
+      { id: "OpenAI.Codex!App", name: "ChatGPT" },
+      signal,
+    );
+    await new Promise(setImmediate);
+    const { id, icon } = JSON.parse(child.lines.at(-1));
+    assert.deepEqual(icon, { id: "OpenAI.Codex!App", name: "ChatGPT" });
+    child.stdout.write(
+      JSON.stringify({ id, focus: null, icon: answer }) + "\n",
+    );
+    assert.equal(await asked, result);
+  }
+  keys.dispose();
+  // Other systems have no such icons.
+  assert.equal(await new Access(null).icon({}, signal), null);
+});

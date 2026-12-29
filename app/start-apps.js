@@ -4,7 +4,13 @@
 const { execFile, spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { win32: path } = require("node:path");
-const { choose, listed, whichWindow, written } = require("./which-window");
+const {
+  beside,
+  choose,
+  listed,
+  whichWindow,
+  written,
+} = require("./which-window");
 
 // These run commands, change Windows itself or remove programs.
 const barred =
@@ -136,6 +142,7 @@ async function openAppWindow(
 ) {
   const { app, pick } = findAppWindow(text, { exact: true }) ?? {};
   if (!app) throw Error("Unsupported app");
+  if (pick === "all") throw Error("Unsupported app");
   const open = Object.hasOwn(listed, app)
     ? listWindows().filter(({ file }) => file.toLowerCase() === listed[app])
     : windowsOf(findStartApp(app, { exact: true }));
@@ -156,6 +163,34 @@ async function openAppWindow(
   if (!(await bring(found.window)))
     throw Error("Could not switch to that " + name + " window.");
   return found.file;
+}
+// These have a longer name in the Start menu and the taskbar than people say.
+const fullNames = {
+  chrome: "Google Chrome",
+  edge: "Microsoft Edge",
+  vscode: "Visual Studio Code",
+  teams: "Microsoft Teams",
+  notes: "Notepad",
+  textedit: "Notepad",
+};
+// Which icon shows all windows of an app. Nothing if the text isn't about that.
+function windowsIcon(text) {
+  const { app, pick } = findAppWindow(text, { exact: true }) ?? {};
+  if (pick !== "all") return;
+  const name = fullNames[app] ?? app.replace(/^\w/, (c) => c.toUpperCase());
+  const { id = "" } = findStartApp(name, { exact: true }) ?? {};
+  return { id, name };
+}
+// Goes to the window after or before the one in front.
+async function openNextWindow(
+  step,
+  { bring = (window) => require("./open-windows").bring(window) } = {},
+) {
+  const open = listWindows().filter(({ file }) => !/^tb\.exe$/i.test(file));
+  if (open.length < 2) throw Error("No other window is open.");
+  const found = beside(open, about.active(), step);
+  if (!(await bring(found.window)))
+    throw Error("Could not switch to the next window.");
 }
 // Some apps aren't in the Start menu, but they can be open.
 function findStartApp(text, { exact = false } = {}) {
@@ -214,6 +249,8 @@ module.exports = {
   names,
   findAppWindow,
   openAppWindow,
+  openNextWindow,
+  windowsIcon,
   findStartApp,
   keep,
   load,

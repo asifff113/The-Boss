@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.25**.
+This guide describes **TB 0.9.26**.
 
 **On this page**
 
@@ -515,6 +515,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 | **CMD-7** | “Press Command A”, “Press Command+A” and “Press Command-A” mean the same local shortcut. A shortcut must end with exactly one key, which can have a name like “Page Down”. “Press Next” means a button on the screen, so it goes to your AI. As a step in a saved workflow, `press next` is still Page Down. |
 | **CMD-8** | Sentence endings such as 。, ！ and ？ work on complete commands. A period that names a key, as in `press primary+.`, stays part of the shortcut. Only complete commands match. |
 | **CMD-9** | On Windows, “Open the Start menu” and “Show the taskbar” work without an AI, also if the taskbar hides itself. If an app has several windows, say which one: “Go to the second window of ChatGPT”, “Switch to the other Chrome window”. Windows are counted in the order they were opened while TB is running. For those that were open before, TB can only guess the order. You can also ask for one by words in its title. TB reads titles only then, on your computer, and never sends them. If that window isn’t there, TB says so and opens nothing. |
+| **CMD-10** | On Windows, “Show me all the ChatGPT windows” and “Go to the taskbar and press the ChatGPT icon, but don’t go to any window” show small pictures of that app’s windows above the taskbar. None of them opens. “Show me all the windows” opens Task View with every open window, and “…and then move one by one” goes through them, about one per second. There, “next window” and “previous window” move on, and “press Enter” opens the chosen one. Elsewhere, they go to the next or previous window. All of this works without an AI. |
 
 ### Screens
 

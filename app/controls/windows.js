@@ -423,6 +423,12 @@ function createKeys(
       if (helper?.ready)
         return ask(request, signal).then((reply) => reply?.view);
     },
+    // Gives the keyboard to an app's icon in the taskbar, which has to be in
+    // front already. Says "found", "closed" or, if there's no icon, null.
+    async icon({ id = "", name = "", signal } = {}) {
+      const reply = await ask({ icon: { id, name } }, signal);
+      return ["found", "closed"].includes(reply?.icon) ? reply.icon : null;
+    },
     warm,
     // Keep the read-only process between normal requests. Stop and quit
     // also release a helper that is still starting.

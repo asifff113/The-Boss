@@ -36,6 +36,12 @@ const order =
   "\\d(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|last|other|next";
 const count = "\\d|one|two|three|four|five|six|seven|eight|nine";
 const forms = [
+  // “all the ChatGPT windows”, “both windows of Chrome”, “ChatGPT, all windows”
+  /^(?<all>all|both|every)(?: of)?(?: the| my)?(?: open)? windows? (?:of|for|from|in) (?<app>.+)$/,
+  /^(?<all>all|both|every)(?: of)?(?: the| my)? (?<app>.+?)(?:’s|'s)? windows?$/,
+  /^(?<app>.+?),? (?<all>all) windows$/,
+  // “the ChatGPT windows”
+  /^(?:the |my )?(?<all>)(?<app>.+?)(?:’s|'s)? windows$/,
   // “the first window of the ChatGPT app”
   new RegExp(`^(?:the )?(?<at>${order}) window (?:of|for|from|in) (?<app>.+)$`),
   // “the second ChatGPT window”
@@ -52,8 +58,10 @@ function whichWindow(text) {
   if (typeof text !== "string" || text.length > 400) return;
   const plain = text.trim().replace(/\s+/g, " ").toLowerCase();
   for (const form of forms) {
-    const { app, at, title } = form.exec(plain)?.groups ?? {};
+    const { all, app, at, title } = form.exec(plain)?.groups ?? {};
     if (!app) continue;
+    if (all !== undefined)
+      return { app: app.replace(/^(?:the|my) /, ""), pick: "all" };
     const pick = title ? { title: title.trim() } : place(at);
     if (pick) return { app: app.replace(/^(?:the|my) /, ""), pick };
   }
@@ -63,9 +71,11 @@ const written = (app, pick) =>
   app +
   (pick.title
     ? `, window “${pick.title}”`
-    : typeof pick === "number"
-      ? `, window ${pick}`
-      : `, ${pick} window`);
+    : pick === "all"
+      ? ", all windows"
+      : typeof pick === "number"
+        ? `, window ${pick}`
+        : `, ${pick} window`);
 
 // Windows doesn't tell in which order windows were opened. New ones get the
 // next number, so a window keeps its place while others come to the front.
@@ -100,4 +110,18 @@ function choose(windows, pick, { active, title = () => "" } = {}) {
   );
   return inOrder.at(pick === "last" ? -1 : pick - 1) ?? null;
 }
-module.exports = { choose, listed, note, whichWindow, written };
+// The window that was opened after this one, or before it. After the last one
+// comes the first one again.
+function beside(windows, active, step) {
+  const inOrder = [...windows].sort(
+    (a, b) => numbered.get(a.window) - numbered.get(b.window),
+  );
+  // While TB itself is in front, start from the window used last.
+  const from = inOrder.findIndex(({ window }) =>
+    windows.some((w) => w.window === active)
+      ? window === active
+      : window === windows[0].window,
+  );
+  return inOrder.at((from + step) % inOrder.length) ?? null;
+}
+module.exports = { beside, choose, listed, note, whichWindow, written };

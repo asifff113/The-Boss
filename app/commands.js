@@ -21,8 +21,39 @@ const programs = {
   notepad: ["TextEdit", "notepad.exe"],
 };
 const appNames = [...Object.keys(programs), ...folders];
-// Parts of Windows itself. A hidden taskbar comes up with it.
-const places = ["start menu", "taskbar"];
+// Parts of Windows itself. A hidden taskbar comes up with it. “All windows” is
+// Task View, which shows every open window at once.
+const oneByOne = "all windows, one by one";
+const places = [
+  "start menu",
+  "taskbar",
+  "all windows",
+  oneByOne,
+  "next window",
+  "previous window",
+];
+// “All the windows that are open on my desktop at once”
+const everyWindow =
+  /^(?:all|every)(?: of)?(?: the| my)?(?: open)? windows?(?: (?:that|which) (?:is|are)(?: currently)? (?:open|opened|running))?(?: open)?(?: (?:on|in) (?:the|my|this) (?:desktop|screen|pc|computer|laptop))?(?: at (?:once|the same time)| together)?$/;
+const inTurn =
+  /^(?:(?:and|then) )*(?:move|go|switch|cycle|flip|step)(?: through| over| between)?(?: them| (?:all )?(?:the |my )?(?:open )?windows)? one by one$/;
+// “Go to the taskbar and press the ChatGPT icon, but don't go to any window”
+const iconForms = [
+  /^(?:go to|open|show)(?: me)? the task ?bar,?(?: and| then)* (?:press|click|hover|tap)(?: on| over)? (?:the )?(.+?) icon$/,
+  /^(?:press|click|hover|tap)(?: on| over)? (?:the )?(.+?) icon (?:on|in|from) the task ?bar$/,
+  /^(?:press|click|hover|tap)(?: on| over)? (?:the )?(.+?) task ?bar icon$/,
+];
+const stayOut =
+  /,? (?:but |and )?(?:don.?t|do not|without) (?:go|going|open|opening|enter|entering|switch|switching)(?: to| into| in)?(?: any| a| the)?(?: window| windows| app| of them)+$/;
+function wholeView(text) {
+  const [, first, , rest] =
+    /^(?:show(?: me)?|open(?: up)?|bring up|see|display) (.+?)((?:,|,? and)?(?: then)? ((?:move|go|switch|cycle|flip|step)\b.* one by one))?$/.exec(
+      text,
+    ) ?? [];
+  if (first && everyWindow.test(first))
+    return !rest ? "all windows" : inTurn.test(rest) ? oneByOne : undefined;
+  if (inTurn.test(text)) return oneByOne;
+}
 if (process.platform === "win32")
   for (const name of [...windowsApps, ...places])
     if (!appNames.includes(name)) appNames.push(name);
@@ -48,6 +79,10 @@ const aliases = {
   "windows start menu": "start menu",
   "task bar": "taskbar",
   "windows taskbar": "taskbar",
+  "task view": "all windows",
+  "all open windows": "all windows",
+  "every window": "all windows",
+  "last window": "previous window",
 };
 // "Chrome", "Google Chrome.app" and "Safari" mean listed programs.
 function appName(text) {
@@ -61,7 +96,7 @@ function appName(text) {
 // Keep the initial instructions and first-call correction in sync.
 const openHint =
   (process.platform === "win32"
-    ? "Use open only for listed app and folder names, or for any other installed app by its name in the Start menu, such as Telegram. To go to an app, always use open, also if it is running already. If it has several windows, say which: “ChatGPT, window 2” counts from the one opened first, “ChatGPT, other window” is the one not in front, and “ChatGPT, window \"budget\"” has that in its title. The taskbar can be hidden, so don't look for an icon there. To show it or the Start menu, open “taskbar” or “start menu”. If an app isn't found, say so. "
+    ? "Use open only for listed app and folder names, or for any other installed app by its name in the Start menu, such as Telegram. To go to an app, always use open, also if it is running already. If it has several windows, say which: “ChatGPT, window 2” counts from the one opened first, “ChatGPT, other window” is the one not in front, and “ChatGPT, window \"budget\"” has that in its title. “ChatGPT, all windows” shows small pictures of all its windows above the taskbar and goes to none of them. “all windows” shows every open window at once. There, press right or left to move and enter to go to one. “next window” goes to the next one. The taskbar can be hidden, so don't look for an icon there. To show it or the Start menu, open “taskbar” or “start menu”. If an app isn't found, say so. "
     : "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. ") +
   "Never substitute a different app. For a website, open browser, press primary+l, type its address and press enter.";
 const shortcutHint =
@@ -179,6 +214,15 @@ function local(input, platform = process.platform) {
   if (label) return { action: "label", text: label[1], x: 500, y: 400 };
   const text = spoken(input);
   if (platform === "win32") {
+    const view = wholeView(text);
+    if (view) return { action: "open", text: view };
+    const plain = text.replace(stayOut, "");
+    const icon = iconForms.map((form) => form.exec(plain)?.[1]).find(Boolean);
+    const previews =
+      icon && findAppWindow(icon + ", all windows", { exact: true, appName });
+    if (previews) return { action: "open", text: previews.text };
+    if (/^(?:next|previous|last) window$/.test(text))
+      return { action: "open", text: appName(text) };
     const wanted =
       /^(?:open(?: up)?|show(?: me)?|bring up|(?:go|switch|move)(?: back| over)? to) (.+)$/.exec(
         text,

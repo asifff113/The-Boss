@@ -289,6 +289,11 @@ function windows() {
       /^(?:Shell_(?:Secondary)?TrayWnd|NotifyIconOverflowWindow|TopLevelWindowForOverflowXamlIsland)$/.test(
         className(window),
       ),
+    // Task View, which shows all open windows at once.
+    overview: () =>
+      /^(?:XamlExplorerHostIslandWindow|MultitaskingViewFrame)$/.test(
+        className(active()),
+      ),
     standing,
     cloaked,
     // The app window people see on top, which is the one they used last. Null

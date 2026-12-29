@@ -2541,8 +2541,53 @@ function restPointer() {
 const startOpen = () =>
   /^(?:startmenuexperiencehost|searchhost)\.exe$/i.test(frontApp()?.id ?? "");
 async function showPlace(name) {
-  if (name === "start menu" && startOpen()) return;
-  await driver.press(name === "taskbar" ? "meta+t" : "ctrl+escape");
+  const { signal } = guard;
+  if (name === "start menu")
+    return startOpen() || (await driver.press("ctrl+escape"));
+  if (name === "taskbar") return driver.press("meta+t");
+  if (/^(?:next|previous) /.test(name)) {
+    const next = name.startsWith("next");
+    if (driver.overview()) return driver.press(next ? "right" : "left");
+    return startApps.openNextWindow(next ? 1 : -1);
+  }
+  const { length } = openWindows.list();
+  if (!length) throw Error("No window is open.");
+  if (!driver.overview()) {
+    await driver.press("meta+tab");
+    await until(() => driver.overview(), signal);
+  }
+  if (name === "all windows") return;
+  // The first one is chosen already. TB's own window is there too, but not in
+  // the list. Stop if somebody closes the view.
+  const last = Math.min(length + (bar.isVisible() ? 1 : 0), 30);
+  for (let i = 1; i < last; i++) {
+    await delay(900, undefined, { signal });
+    if (!driver.overview()) return;
+    await driver.press("right");
+  }
+}
+// Windows needs a moment to draw these.
+async function until(ready, signal) {
+  for (let i = 0; i < 40; i++) {
+    signal.throwIfAborted();
+    if (ready()) return;
+    await delay(50, undefined, { signal });
+  }
+  throw Error("Windows didn’t respond. Try again.");
+}
+// All windows of one app, as small pictures above its icon. None of them opens.
+async function showAppWindows({ id, name }) {
+  const { signal } = guard;
+  const inBar = () => driver.passing(driver.active());
+  await driver.press("meta+t");
+  await until(inBar, signal);
+  const found = await guard.access.icon({ id, name }, signal);
+  signal.throwIfAborted();
+  if (found === "found") return;
+  if (inBar()) await driver.press("escape");
+  throw Error(
+    found ? name + " isn’t open." : name + " has no icon on the taskbar.",
+  );
 }
 async function openProgram(name) {
   if (folders.includes(name)) {
@@ -2557,6 +2602,8 @@ async function openProgram(name) {
   if (process.platform === "win32") {
     if (places.includes(name)) return showPlace(name);
     if (windowsApps.includes(name)) return openWindowsApp(name);
+    const icon = startApps.windowsIcon(name);
+    if (icon) return showAppWindows(icon);
     if (whichWindow(name)) return startApps.openAppWindow(name);
     if (!Object.hasOwn(programs, name)) return startApps.openStartApp(name);
   }

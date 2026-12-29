@@ -99,7 +99,8 @@ async function bring(
 ) {
   const { bring, active } = system();
   bring(window);
-  for (let i = 0; i < 10; i++) {
+  // A minimized window of a large app can take most of a second.
+  for (let i = 0; i < 25; i++) {
     if (active() === window) return true;
     await delay(40);
   }
