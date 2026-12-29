@@ -1,5 +1,6 @@
 const { Worker } = require("node:worker_threads");
 const { setTimeout: delay } = require("node:timers/promises");
+const pauses = require("../pauses");
 
 const middle = ({ x, y, width, height }) => ({
   x: x + width / 2,
@@ -196,8 +197,19 @@ class Access {
         520,
     );
     try {
+      const from = performance.now();
       const result = await this.adapter[method]({ ...target, signal });
-      return signal.aborted ? null : result;
+      const answer = signal.aborted ? null : result;
+      if (method !== "focus")
+        pauses.note(method, {
+          answer: Array.isArray(answer?.controls)
+            ? answer.controls.length
+            : answer,
+          cut: answer?.truncated,
+          alike: target.alike,
+          ms: performance.now() - from,
+        });
+      return answer;
     } catch {
       return null;
     } finally {

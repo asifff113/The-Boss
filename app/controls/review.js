@@ -98,6 +98,31 @@ function patchMatches(old, current, step, area, except) {
       return false;
   return true;
 }
+// How much of that patch differs and where, as numbers for finding a problem.
+function difference(old, current, step, area) {
+  const a = region(old, step, null, area),
+    b = region(current, step, null, area);
+  const { width, height } = a.getSize();
+  const first = a.toBitmap(),
+    second = b.toBitmap();
+  if (!first.length || first.length !== second.length) return { size: false };
+  let pixels = 0,
+    left = width,
+    top = height,
+    right = 0,
+    bottom = 0;
+  for (let i = 0; i < first.length; i += 4) {
+    if (!differs(first, second, i)) continue;
+    const x = (i / 4) % width,
+      y = Math.floor(i / 4 / width);
+    pixels++;
+    left = Math.min(left, x);
+    right = Math.max(right, x + 1);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y + 1);
+  }
+  return { pixels, of: [width, height], box: [left, top, right, bottom] };
+}
 const apart = (a, b, i) =>
   Math.abs(a[i] - b[i]) +
   Math.abs(a[i + 1] - b[i + 1]) +
@@ -492,6 +517,7 @@ function approve(
 module.exports = {
   approve,
   patchMatches,
+  difference,
   leftText,
   smallChange,
   movement,

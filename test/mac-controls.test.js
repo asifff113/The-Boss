@@ -725,6 +725,7 @@ function loadAccess(Worker, ownersAt, { delay, front = () => null } = {}) {
     if (name === "node:worker_threads") return { Worker };
     if (name === "node:timers/promises")
       return { setTimeout: delay ?? require(name).setTimeout };
+    if (name === "../pauses") return { note() {} };
     if (name === "./front") return { frontApp: front };
     assert.equal(name, "./window-mac");
     return { ownersAt };

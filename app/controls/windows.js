@@ -1,6 +1,7 @@
 const { spawn } = require("node:child_process");
 const { win32: path } = require("node:path");
 const { cleanName, focusData } = require("./map");
+const pauses = require("../pauses");
 
 const roles = new Set([
   "button",
@@ -64,14 +65,21 @@ function sameTarget(reply, window, expected) {
     reply?.window !== window ||
     !Array.isArray(reply.controls) ||
     reply.controls.length !== 1
-  )
+  ) {
+    pauses.note("nothing", {
+      answered: !!reply,
+      window: reply?.window === window,
+      controls: reply?.controls?.length,
+    });
     return false;
+  }
   const current = item(reply.controls[0]);
-  return (
-    current &&
-    current.state === expected.state &&
-    Object.keys(expected).every((key) => current[key] === expected[key])
+  if (!current) return false;
+  const other = [...new Set([...Object.keys(expected), "state"])].filter(
+    (key) => current[key] !== expected[key],
   );
+  if (other.length) pauses.note("other", { keys: other, role: current.role });
+  return !other.length;
 }
 
 // It's a small program of its own, because one app that doesn't answer can block

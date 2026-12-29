@@ -194,9 +194,11 @@ const { clickPatch, pointTarget } = require("./controls/map");
 const { closeLabelWorker } = require("./pointing");
 const { isWorkflow, managesWorkflows, workflow } = require("./workflows");
 const { learningCommand, WorkflowLesson } = require("./workflow-learning");
+const pauses = require("./pauses");
 const {
   approve,
   patchMatches,
+  difference,
   leftText,
   smallChange,
   movement,
@@ -572,12 +574,16 @@ function moveOn(message, kind) {
     );
   return true;
 }
-const paused = (message) => ({
-  title: tr("Paused"),
-  text: message.replace(/^[^·]+· /, ""),
-  left: { label: tr("Stop"), act: "dismiss" },
-  right: { label: tr("Carry on"), act: "carry" },
-});
+const paused = (message) => {
+  const { lost, unfinished, unverified, reason, looks } = guard;
+  pauses.shown({ lost, unfinished, unverified, reason, looks });
+  return {
+    title: tr("Paused"),
+    text: message.replace(/^[^·]+· /, ""),
+    left: { label: tr("Stop"), act: "dismiss" },
+    right: { label: tr("Carry on"), act: "carry" },
+  };
+};
 function problem(message) {
   const original = originals.get(message) || message;
   if (original === lostWindow || original === unsupported) {
@@ -917,7 +923,11 @@ const guard = new Guard({
   strokes: () => driver.strokes?.(),
   inFront: frontNow,
   reviewMode,
-  patchMatches,
+  patchMatches: (...args) => {
+    const same = patchMatches(...args);
+    if (!same) pauses.picture(...args);
+    return same;
+  },
   leftText,
   smallChange,
   movement,
@@ -3331,6 +3341,8 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
         error.redrawn = { step: steps[progress.index], tapped: true };
       const said =
         again && (guard.pastEnd(error) ?? (await guard.lookAgain(error, ran)));
+      if (/^Paused/.test(error.message))
+        pauses.stopped(error, { again: !!said, looks: guard.looks });
       if (!said || token !== epoch) throw error;
       // What it learned about the steps before still counts.
       return [progress.result, said].filter(Boolean).join(" ");
@@ -4408,8 +4420,10 @@ function connect() {
       waiting = false;
       if (message.startsWith("Paused · ")) return stop(message);
       // It ended without a word although a step is still missing.
-      if (guard.unfinished && /^done[.!]?$/i.test(message))
+      if (guard.unfinished && /^done[.!]?$/i.test(message)) {
+        pauses.shown({ unfinished: true, looks: guard.looks });
         return stop("Paused · The target changed. Ask again.");
+      }
       // After doing something, a few words are enough. An answer stays open.
       const end = () =>
         finish(
@@ -5306,6 +5320,11 @@ else
     startedAtLogin = login.launchedAtLogin();
     if (!waylandOnly) login.repair();
     configPath = path.join(app.getPath("userData"), "preferences.json");
+    pauses.open({
+      file: path.join(app.getPath("userData"), "pauses.json"),
+      compare: difference,
+      version: app.getVersion(),
+    });
     if (driver.gnome) {
       const file = path.join(app.getPath("userData"), "gnome-session");
       driver.portal.token = {

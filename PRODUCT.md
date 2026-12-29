@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.37**.
+This guide describes **TB 0.9.38**.
 
 **On this page**
 
@@ -1201,6 +1201,7 @@ TB keeps these in its own folder.
 | File | What’s in it |
 | --- | --- |
 | `preferences.json` | Your settings and instructions as plain text, and your keys, encrypted. Changes are written to a private temporary file in the same folder, and flushed to the disk, before replacing the saved copy. A failed write or a power cut leaves the previous or the new settings intact. |
+| `pauses.json` | Why TB paused the last five times, to find a problem on your own computer: the kind of step, which checks said no, how much of the picture differed and which program was in front. No names, words, pictures or addresses. It’s never sent anywhere, and you can delete it. |
 | `workflows.json` | Your workflows, as plain text |
 | `models/` | The private AI, if you downloaded it |
 | `connector/` | Codex and its desktop tool host for ChatGPT. If an older copy lacks the host, choose ChatGPT in setup to add it from the verified package. |

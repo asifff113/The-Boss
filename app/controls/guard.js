@@ -1,4 +1,5 @@
 const { startsRecording } = require("../recording");
+const pauses = require("../pauses");
 const { setTimeout: wait } = require("node:timers/promises");
 const {
   controlMap,
@@ -993,6 +994,15 @@ class Guard {
       if (words && !(await this.inWindow(await typed.window, item))) stale();
       signal.throwIfAborted();
     }
+    pauses.note("step", {
+      action: step.action,
+      effect: step.effect,
+      role: item?.role ?? "unnamed",
+      state: item?.target.control.state,
+      kind,
+      asked: !!allowed,
+      app: app?.id,
+    });
     const before = { frame, target: item?.target };
     before.place = {
       check,
