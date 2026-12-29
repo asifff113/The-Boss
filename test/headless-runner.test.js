@@ -64,6 +64,8 @@ test("the whole batch is checked before any input", async () => {
   for (const bad of [
     { action: "copy_region", x: 1, y: 1, w: 10, h: 10 },
     { action: "record", seconds: 3 },
+    { action: "open", text: "screen recording" },
+    { action: "open", text: "stop screen recording" },
     { action: "press", text: "rm -rf" },
     { action: "explode" },
   ]) {

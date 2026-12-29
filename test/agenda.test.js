@@ -16,6 +16,8 @@ test("only whole sentences about the work itself manage it", () => {
     "continue",
     "Okay, keep going!",
     "Go back to the previous task",
+    "Finish your previous task.",
+    "continue the previous steps",
   ])
     assert.deepEqual(taskCommand(text), { kind: "resume" }, text);
   for (const text of [
@@ -27,6 +29,7 @@ test("only whole sentences about the work itself manage it", () => {
     assert.deepEqual(taskCommand(text), { kind: "drop" }, text);
   for (const text of [
     "Next song",
+    "Finish the report",
     "Continue to the next page",
     "Go back to the first page",
     "Forget it all and open Notes",
@@ -57,16 +60,15 @@ test("a correction belongs to the work under way", () => {
     assert(!corrects(text), text);
 });
 
-test("paused work comes back latest first, once, and not after ten minutes", () => {
-  let now = 0;
-  const agenda = new Agenda(() => now);
+test("paused work comes back latest first, once, however long it takes", () => {
+  const agenda = new Agenda();
   assert.equal(agenda.resume(), undefined);
   agenda.pause("Draw a house");
   agenda.pause("Write a letter");
   agenda.pause("Draw a house");
   assert.equal(agenda.resume(), "Draw a house");
   assert.equal(agenda.last, "Write a letter");
-  now = 600001;
+  assert.equal(agenda.resume(), "Write a letter");
   assert.equal(agenda.last, undefined);
   assert.equal(agenda.resume(), undefined);
 });
@@ -89,8 +91,8 @@ test("queued work runs in order, and Stop forgets everything", () => {
     agenda.queue("next " + i);
     agenda.pause("paused " + i);
   }
-  assert.equal(agenda.paused.length, 5);
-  assert.equal(agenda.next.length, 5);
+  assert.equal(agenda.paused.length, 8);
+  assert.equal(agenda.next.length, 8);
   assert.equal(agenda.following(), "next 1");
   assert.equal(agenda.following(), "next 2");
   agenda.clear();

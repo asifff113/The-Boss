@@ -1,3 +1,4 @@
+const { startsRecording } = require("../recording");
 // Decides whether a mistake would cost something. Local facts come first: the
 // control's own name, the app in front and the key. A model can say that a step
 // pays, sends or deletes, and that only ever adds a question. It can't remove one.
@@ -227,7 +228,7 @@ function cost(step, { item: target, app, platform = process.platform } = {}) {
   const found = [];
   const item = command(target);
   const { action } = step;
-  if (action === "record") found.push("record");
+  if (action === "record" || startsRecording(step)) found.push("record");
   if (declared.includes(step.effect)) found.push(step.effect);
   if (action === "click" || action === "double_click") {
     const kind = named(item?.name);

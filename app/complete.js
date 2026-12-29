@@ -1,4 +1,5 @@
 const { navigation, spoken } = require("./commands");
+const { startsRecording } = require("./recording");
 const { numberCommand } = require("./controls/numbers");
 
 // Are these words a whole built-in command, so TB can act after a short
@@ -9,6 +10,8 @@ function complete(text, shortcuts) {
   if (["show", "hide"].includes(numberCommand(text))) return true;
   if (shortcuts.keeps?.(text)?.sure) return true;
   const step = shortcuts.peek(text);
+  // “… with my microphone” can still follow.
+  if (startsRecording(step)) return / with(?:out)? microphone$/.test(step.text);
   if (["scroll", "open", "copy_region"].includes(step?.action)) return true;
   return (
     step?.action === "press" &&

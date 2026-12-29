@@ -478,7 +478,8 @@ test("instructions name the folder record saves to on each system", () => {
   };
   // The app saves to app.getPath("videos"), which is Movies on a Mac.
   assert.equal(folder("darwin"), "Movies");
-  assert.equal(folder("win32"), "Videos");
+  // Windows records by itself, so nothing there mentions TB's own.
+  assert.equal(folder("win32"), undefined);
   assert.equal(folder("linux"), "Videos");
 });
 

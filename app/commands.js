@@ -1,5 +1,6 @@
 const { quickCommand, withoutTrailingPunctuation } = require("./languages");
 const { keepsScrolling } = require("./scrolling");
+const recording = require("./recording");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
 const { findAppWindow, findStartApp, refresh } = require("./start-apps");
@@ -56,7 +57,7 @@ function wholeView(text) {
   if (inTurn.test(text)) return oneByOne;
 }
 if (process.platform === "win32")
-  for (const name of [...windowsApps, ...places])
+  for (const name of [...windowsApps, ...places, ...recording.names])
     if (!appNames.includes(name)) appNames.push(name);
 // Names models often use for the same programs.
 const aliases = {
@@ -97,9 +98,9 @@ function appName(text) {
 // Keep the initial instructions and first-call correction in sync.
 const openHint =
   (process.platform === "win32"
-    ? "Use open only for listed app and folder names, or for any other installed app by its name in the Start menu, such as Telegram. To go to an app, always use open, also if it is running already. If it has several windows, say which: “ChatGPT, window 2” counts from the one opened first, “ChatGPT, other window” is the one not in front, and “ChatGPT, window \"budget\"” has that in its title. “ChatGPT, all windows” shows small pictures of all its windows above the taskbar and goes to none of them. “all windows” shows every open window at once. There, press right or left to move and enter to go to one. “next window” goes to the next one. The taskbar can be hidden, so don't look for an icon there. To show it or the Start menu, open “taskbar” or “start menu”. If an app isn't found, say so. "
+    ? "Use open only for listed app and folder names, or for any other installed app by its name in the Start menu, such as Telegram. To go to an app, always use open, also if it is running already. If it has several windows, say which: “ChatGPT, window 2” counts from the one opened first, “ChatGPT, other window” is the one not in front, and “ChatGPT, window \"budget\"” has that in its title. “ChatGPT, all windows” shows small pictures of all its windows above the taskbar and goes to none of them. “all windows” shows every open window at once. There, press right or left to move and enter to go to one. “next window” goes to the next one. The taskbar can be hidden, so don't look for an icon there. To show it or the Start menu, open “taskbar” or “start menu”. If an app isn't found, say so. To record the screen, open “screen recording”, or “screen recording with microphone” or “screen recording without microphone” if they said so. “stop screen recording” ends and saves it. Never use another way to record. "
     : "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. ") +
-  "Never substitute a different app. For a website, open browser, press primary+l, type its address and press enter.";
+  "Never substitute a different app. For a website, open browser or the one they named, and look. If they said to use an open tab or not to open a new one, go to that tab and never press primary+t. If a tab for it is open, use that. If the tab in front is empty or a search page, press primary+l, type the address or the search and press enter. Only otherwise press primary+t first. Never open a second new tab for the same request.";
 const shortcutHint =
   "Use press for one key or chord such as down, enter, primary+l or primary+c. Modifiers (primary for Cmd or Ctrl, ctrl, alt, shift, meta) cannot be pressed alone.";
 
@@ -215,6 +216,8 @@ function local(input, platform = process.platform) {
   if (label) return { action: "label", text: label[1], x: 500, y: 400 };
   const text = spoken(input);
   if (platform === "win32") {
+    const recorder = recording.recordingCommand(text);
+    if (recorder) return { action: "open", text: recorder };
     const view = wholeView(text);
     if (view) return { action: "open", text: view };
     const plain = text.replace(stayOut, "");
@@ -364,6 +367,8 @@ class LocalCommands {
       };
   }
 }
+// Windows has a recorder of its own.
+const ownRecorder = process.platform !== "win32";
 const actions = [
   "open",
   "move",
@@ -404,7 +409,10 @@ const tool = {
           type: "object",
           required: ["action", "effect"],
           properties: {
-            action: { type: "string", enum: actions },
+            action: {
+              type: "string",
+              enum: actions.filter((name) => ownRecorder || name !== "record"),
+            },
             x: number,
             y: number,
             w: number,
@@ -428,10 +436,12 @@ const tool = {
               description:
                 "Only for scroll. Goes on to the end of the page or list in one step, down or, with a negative dy, up. Use it instead of many scrolls when the person wants to go through a whole page.",
             },
-            seconds: {
-              type: "number",
-              description: "Recording length, 1–15 seconds",
-            },
+            ...(ownRecorder && {
+              seconds: {
+                type: "number",
+                description: "Recording length, 1–15 seconds",
+              },
+            }),
             effect: {
               type: "string",
               enum: effects,
@@ -616,6 +626,11 @@ function validate(steps) {
       throw new InvalidPlan(
         "Invalid scroll amount",
         "Give dy as a whole number from -3000 to 3000.",
+      );
+    if (a === "record" && !ownRecorder)
+      throw new InvalidPlan(
+        "Unsupported action",
+        "Use open with “screen recording” to record the screen.",
       );
     if (
       a === "record" &&

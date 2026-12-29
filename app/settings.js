@@ -1015,7 +1015,9 @@ const pages = {
           ["“Show numbers”", "Then “Click 6”"],
           ["“Point to the Search button”", ""],
           ["“Take a screenshot”", "To the clipboard"],
-          ["“Record 10”", "Seconds of video"],
+          prefs.platform === "win32"
+            ? ["“Start screen recording”", "The Windows recorder"]
+            : ["“Record 10”", "Seconds of video"],
         ].map(([say, what]) =>
           h("div", null, h("bdi", null, say), h("span", null, tr(what))),
         ),

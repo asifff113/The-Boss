@@ -429,6 +429,19 @@ function createKeys(
       const reply = await ask({ icon: { id, name } }, signal);
       return ["found", "closed"].includes(reply?.icon) ? reply.icon : null;
     },
+    // Reads the screen recorder of Windows, or presses one of its buttons.
+    async recorder({ what, signal } = {}) {
+      const { recorder } = (await ask({ recorder: what }, signal)) ?? {};
+      if (!recorder || typeof recorder !== "object") return null;
+      const { state, mic, open, pressed } = recorder;
+      return what === "look"
+        ? {
+            state: String(state),
+            mic: String(mic ?? "").slice(0, 200),
+            open: open === true,
+          }
+        : { pressed: pressed === true };
+    },
     warm,
     // Keep the read-only process between normal requests. Stop and quit
     // also release a helper that is still starting.

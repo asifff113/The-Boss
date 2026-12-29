@@ -443,6 +443,25 @@ function windows() {
       if (pinned) clip(null);
       pinned = false;
     },
+    // Holds the button from one place to the other, as a hand would.
+    async drag(from, to, wait) {
+      const [down, up] = metric(23 /* SWAPBUTTON */) ? [8, 16] : [2, 4];
+      this.move(from);
+      await wait(60);
+      mouse(down, 0, 0, 0, 0);
+      try {
+        for (const part of [0.3, 0.7, 1]) {
+          await wait(40);
+          this.move({
+            x: Math.round(from.x + (to.x - from.x) * part),
+            y: Math.round(from.y + (to.y - from.y) * part),
+          });
+        }
+        await wait(60);
+      } finally {
+        mouse(up, 0, 0, 0, 0);
+      }
+    },
     // The click also carries its own position.
     click(p, button, count) {
       // With swapped mouse buttons, Windows also swaps what a program sends.

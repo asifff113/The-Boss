@@ -216,6 +216,17 @@ function desktop(t, { gap = 8, access } = {}) {
           run: mocks["node:child_process"].spawn,
         }),
     },
+    // Never the windows that are really open.
+    "./open-windows": {
+      list: () => state.windows ?? [],
+      active: () => state.front,
+      title: () => "",
+      async bring(window) {
+        state.brought = window;
+        state.switchTo(window);
+        return true;
+      },
+    },
     "./start-apps": {
       ...startApps,
       openStartApp: (name) =>
@@ -2834,4 +2845,24 @@ test("a spoken stop ends the scrolling and keeps listening", async (t) => {
   push(1);
   await new Promise(setImmediate);
   assert.equal(desk.api.voice, false);
+});
+
+test("an open browser comes forward instead of getting another tab", async (t) => {
+  for (const [text, file] of [
+    ["open Chrome", "chrome.exe"],
+    ["open Edge", "msedge.exe"],
+    ["open browser", "brave.exe"],
+  ]) {
+    const desk = desktop(t);
+    desk.windows = [
+      { window: "notes", file: "notepad.exe" },
+      { window: "page", file },
+      { window: "older", file },
+    ];
+    desk.app = file;
+    await desk.api.run(text);
+    await desk.pass(1000);
+    assert.equal(desk.brought, "page", text);
+    assert.deepEqual(desk.opened, []);
+  }
 });

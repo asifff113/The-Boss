@@ -1,3 +1,4 @@
+const { startsRecording } = require("../recording");
 const { setTimeout: wait } = require("node:timers/promises");
 const {
   controlMap,
@@ -55,7 +56,10 @@ function needsReview(step) {
   // A control's name comes from the active app and cannot establish intent.
   if (step.action.includes("click")) return true;
   if (step.action === "press") return !safeKey.test(step.text);
-  return ["record", "copy_region", "type"].includes(step.action);
+  return (
+    ["record", "copy_region", "type"].includes(step.action) ||
+    startsRecording(step)
+  );
 }
 const notYet = (end) =>
   `Step ${end + 1} and later were not sent. A click needs a picture from after the last change. Inspect the new image and decide about the rest again.`;

@@ -10,6 +10,7 @@ const {
 } = require("../input-guard");
 const { wheelRest } = require("../pointer");
 const { createOpen } = require("./open");
+const { names: recorder } = require("../recording");
 
 // Both need Electron (desktop capture and the image clipboard).
 const unsupported = ["copy_region", "record"];
@@ -29,9 +30,17 @@ function toScreen(bounds, { x, y }) {
 // Rejects the whole batch before any input.
 function supported(steps) {
   validate(steps);
-  const blocked = steps.find((s) => unsupported.includes(s.action));
+  const blocked = steps.find(
+    (s) =>
+      unsupported.includes(s.action) ||
+      (s.action === "open" && recorder.includes(s.text)),
+  );
   if (blocked)
-    throw Error(blocked.action.replace("_", " ") + " needs the desktop app.");
+    throw Error(
+      (blocked.action === "open"
+        ? blocked.text
+        : blocked.action.replace("_", " ")) + " needs the desktop app.",
+    );
 }
 
 function createRunner({

@@ -13,7 +13,7 @@ reset zoom
 open downloads
 ```
 
-[TB 0.9.31](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
+[TB 0.9.32](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
 
 ## What runs locally?
 
@@ -189,7 +189,8 @@ On Linux, TB drives your real pointer. You can move the mouse while it thinks or
 | --- | --- |
 | `label Look here` | Show a temporary overlay. The text after `label` is literal. |
 | `screenshot` · `take a screenshot` | Copy an image of the shared screen to the clipboard, replacing the previous contents. |
-| `record 3` | Save a silent WebM to Movies or Videos. Choose 1–15 seconds. |
+| `start screen recording` · `screen recording with microphone` · `screen recording without microphone` · `stop screen recording` | On Windows, use the Windows recorder. Videos go to Videos, Screen Recordings. |
+| `record 3` | On Mac and Linux, save a silent WebM to Movies or Videos. Choose 1–15 seconds. |
 
 If input goes to the wrong window, use **Stop**, refocus the app and try a single shortcut. Open **Settings → Access** and press **Check my computer**. On Windows, keep the target at normal privileges. On Linux, check [desktop tools and Hyprland bindings](linux.md).
 

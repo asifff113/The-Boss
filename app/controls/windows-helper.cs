@@ -371,6 +371,48 @@ public static class Taskbar {
   }
 }
 
+// The screen recorder that comes with Windows. TB reads whether it's recording and
+// presses its own buttons, which works in any language. Nothing else is read.
+public static class Recorder {
+  static AutomationElement Find(string id) {
+    foreach (var process in System.Diagnostics.Process.GetProcessesByName("SnippingTool")) {
+      int pid;
+      using (process) pid = process.Id;
+      var windows = AutomationElement.RootElement.FindAll(TreeScope.Children,
+        new PropertyCondition(AutomationElement.ProcessIdProperty, pid));
+      foreach (AutomationElement window in windows) {
+        var found = window.FindFirst(TreeScope.Descendants,
+          new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+        if (found != null) return found;
+      }
+    }
+    return null;
+  }
+  static bool Press(string id) {
+    var button = Find(id);
+    object pattern;
+    if (button == null || !button.Current.IsEnabled ||
+        !button.TryGetCurrentPattern(InvokePattern.Pattern, out pattern)) return false;
+    ((InvokePattern)pattern).Invoke();
+    return true;
+  }
+  public static object Do(string what) {
+    var reply = new Dictionary<string, object>();
+    if (what == "look") {
+      reply["state"] = Find("StopButton") != null ? "recording" : Find("StartButton") != null ? "ready" :
+        Find("CaptureModeToggleSwitch") != null ? "choosing" : "none";
+      var microphone = Find("MicrophoneToggleButton");
+      reply["mic"] = microphone == null ? "" : microphone.Current.Name ?? "";
+      reply["open"] = microphone != null && microphone.Current.IsEnabled;
+    } else reply["pressed"] =
+      what == "start" ? Press("StartButton") :
+      what == "stop" ? Press("StopButton") :
+      what == "mic" ? Press("MicrophoneToggleButton") :
+      what == "cancel" && Find("StopButton") == null && (Press("CancelButton") || Press("CloseButton"));
+    return reply;
+  }
+}
+
 // Reads one request per line from TB and answers on its own output. It has
 // no window, opens no files and no connections, and ends with its input.
 public static class Helper {
@@ -409,7 +451,7 @@ public static class Helper {
 
   // Starting takes a moment, so this one stays and answers until its input
   // closes. It looks again every time, and changes nothing but which icon in the
-  // taskbar has the keyboard.
+  // taskbar has the keyboard and the screen recorder of Windows.
   static int Follow(TextReader reader, string line) {
     for (; line != null; line = reader.ReadLine()) {
       var request = json.Deserialize<Dictionary<string, object>>(line);
@@ -418,7 +460,10 @@ public static class Helper {
       var reply = new Dictionary<string, object> { { "id", Get(request, "id") }, { "focus", null } };
       try {
         var icon = Get(request, "icon") as IDictionary<string, object>;
-        if (icon != null) {
+        var recorder = Get(request, "recorder") as string;
+        if (recorder != null) {
+          reply["recorder"] = Recorder.Do(recorder);
+        } else if (icon != null) {
           reply["icon"] = Taskbar.Show(Get(icon, "id") as string ?? "", Get(icon, "name") as string ?? "");
         } else if (Flag(request, "named") && self != 0) {
           // Never cache a previous walk. Only the process is reused.

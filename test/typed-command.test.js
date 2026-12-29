@@ -29,6 +29,12 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     bounds: { x: 0, y: 0, width: 1000, height: 800 },
     scaleFactor: 1,
   };
+  stub("../app/open-windows", {
+    list: () => options.windows ?? [],
+    active: () => null,
+    title: () => "",
+    bring: async () => true,
+  });
   stub("electron", {
     ipcMain,
     nativeImage: options.nativeImage,
@@ -1665,11 +1671,13 @@ function assistant() {
   return { Client, asked };
 }
 const soon = () => new Promise((resolve) => setTimeout(resolve, 20));
+// Long enough for paused work to start again.
+const later = () => new Promise((resolve) => setTimeout(resolve, 1500));
 const task = "Draw a house";
 const carried = (text) =>
   /^Carry on with this request\..*Draw a house$/.test(text);
 
-test("paused work is offered again after another request, and starts only when chosen", async (t) => {
+test("paused work goes on by itself after another request", async (t) => {
   const { Client, asked } = assistant();
   const command = loadCommand(t, Client, {}, undefined, { config: {} });
   t.after(() => command.stop());
@@ -1681,25 +1689,23 @@ test("paused work is offered again after another request, and starts only when c
   assert.equal(asked.length, 2);
   command.bar.stepped();
   asked[1].finish("Done");
-  const { kind, notice } = command.last();
-  assert.equal(kind, "notice");
-  assert.match(notice.text, /“Draw a house” isn’t finished yet/);
-  assert.deepEqual([notice.left.act, notice.right.act], ["drop", "resume"]);
+  assert.equal(command.last().kind, "done");
   await soon();
-  assert.equal(asked.length, 2, "Nothing starts by itself");
-  command.next("resume");
-  await soon();
+  assert.equal(asked.length, 2, "The result shows for a moment");
+  await later();
   assert(carried(asked[2].text), asked[2].text);
-  // It's finished now, so nobody is asked about it again.
+  // It's finished now, so it doesn't come back.
   command.bar.stepped();
   asked[2].finish("Drawn");
   assert.equal(command.last().kind, "done");
+  await later();
+  assert.equal(asked.length, 3);
 });
 
-test("a correction or a request without a step yet isn't paused work", async (t) => {
+test("a correction and the rest of a sentence aren't second tasks", async (t) => {
   for (const [stepped, text] of [
     [true, "No, make it green"],
-    [false, "What time is it in Tokyo"],
+    [false, "Draw a house with a red roof"],
   ]) {
     const { Client, asked } = assistant();
     const command = loadCommand(t, Client, {}, undefined, { config: {} });
@@ -1712,6 +1718,88 @@ test("a correction or a request without a step yet isn't paused work", async (t)
     command.bar.stepped();
     asked[1].finish("Done");
     assert.equal(command.last().kind, "done", text);
+    await later();
+    assert.equal(asked.length, 2, text);
+    command.stop();
+  }
+});
+
+test("several tasks said one after another are all finished, the latest first", async (t) => {
+  const { Client, asked } = assistant();
+  const command = loadCommand(t, Client, {}, undefined, { config: {} });
+  t.after(() => command.stop());
+  // Not even the first step of any of them has run.
+  for (const text of [
+    task,
+    "Write a poem",
+    "Book a table",
+    "Summarize my meeting",
+  ]) {
+    command({}, text);
+    await soon();
+  }
+  for (const [i, text] of [
+    [3, "Book a table"],
+    [4, "Write a poem"],
+    [5, task],
+  ]) {
+    asked[i].finish("Done");
+    await later();
+    assert.match(asked[i + 1].text, /^Carry on with this request/);
+    assert(asked[i + 1].text.endsWith(text), asked[i + 1].text);
+  }
+  asked[6].finish("Done");
+  await later();
+  assert.equal(asked.length, 7);
+});
+
+test("a later request that changes the work ends it, and the AI decides that", async (t) => {
+  const { Client, asked } = assistant();
+  const command = loadCommand(t, Client, {}, undefined, { config: {} });
+  t.after(() => command.stop());
+  for (const text of ["Draw a straight line", "Now bend it", "Draw a circle"]) {
+    command({}, text);
+    await soon();
+  }
+  asked[2].finish("Done");
+  await later();
+  // It hears what came after, and only that.
+  assert.match(asked[3].text, /asked for “Draw a circle”\..*: Now bend it$/);
+  asked[3].finish("Nothing left.");
+  assert.equal(command.last().text ?? "Done", "Done");
+  await later();
+  assert.match(
+    asked[4].text,
+    /asked for “Now bend it”, then “Draw a circle”\..*: Draw a straight line$/,
+  );
+  // Interrupted again, it still knows.
+  command({}, "Make a square next to them");
+  await soon();
+  asked[5].finish("Done");
+  await later();
+  assert.match(asked[6].text, /circle”, then “Make a square/);
+  asked[6].finish("Nothing left");
+  await later();
+  assert.equal(asked.length, 7);
+});
+
+test("Stop, a new request and a question keep paused work from starting", async (t) => {
+  for (const [reply, then, count] of [
+    ["Done", (command) => command.stop(), 2],
+    ["Which city?", () => {}, 2],
+    ["Done", (command) => command({}, "Summarize my meeting"), 3],
+  ]) {
+    const { Client, asked } = assistant();
+    const command = loadCommand(t, Client, {}, undefined, { config: {} });
+    t.after(() => command.stop());
+    command({}, task);
+    await soon();
+    command({}, "Find a hotel");
+    await soon();
+    asked[1].finish(reply);
+    then(command);
+    await later();
+    assert.equal(asked.length, count, reply);
     command.stop();
   }
 });
@@ -1754,7 +1842,7 @@ test("a question holds back the next request, and Stop forgets everything", asyn
   assert.equal(command.last().text, "It is noon.");
 });
 
-test("an answer stays readable above the offer to carry on", async (t) => {
+test("an answer stays readable before paused work goes on", async (t) => {
   const { Client, asked } = assistant();
   const command = loadCommand(t, Client, {}, undefined, { config: {} });
   t.after(() => command.stop());
@@ -1766,8 +1854,13 @@ test("an answer stays readable above the offer to carry on", async (t) => {
   asked[1].finish("It is noon.");
   const { kind, text } = command.last();
   assert.equal(kind, "reply");
-  assert.match(text, /^It is noon\.\n\n“Draw a house” isn’t finished yet/);
-  // Saying it works like the button.
+  assert.match(
+    text,
+    /^It is noon\.\n\nGoing back to “Draw a house” in a moment/,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  assert.equal(asked.length, 2, "There is time to read it");
+  // Saying it is quicker.
   command({}, "Carry on");
   await soon();
   assert(carried(asked[2].text), asked[2].text);
@@ -1863,17 +1956,21 @@ test("spoken words manage the work like typed ones", async (t) => {
   command.bar.stepped();
   // A built-in command in between is no task of its own.
   await client.say("Scroll down");
-  assert.match(
-    command.last().text ?? command.last().notice.text,
-    /Draw a house/,
-  );
+  await later();
+  assert(carried(asked.at(-1).text), asked.at(-1).text);
+  command.bar.stepped();
+  asked.at(-1).finish("Drawn");
   client.say("After that, tell me a joke");
   await soon();
   // Nothing is under way any more, so this is an ordinary request.
   assert.equal(asked.at(-1).text, "After that, tell me a joke");
   asked.at(-1).finish("Knock knock.");
-  // It was offered already.
   assert.equal(command.last().text, "Knock knock.");
+  client.say(task);
+  await soon();
+  client.say("What time is it in Tokyo");
+  await soon();
+  asked.at(-1).finish("Noon.");
   await client.say("Carry on");
   assert.equal(command.last().text, "OK");
   await soon();

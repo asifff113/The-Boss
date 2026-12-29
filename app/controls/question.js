@@ -1,3 +1,4 @@
+const { startsRecording } = require("../recording");
 // Words for an approval. They come from what this computer can see: the action,
 // the control's own name, the app in front and the exact text. The AI's own
 // account of its plan never appears here.
@@ -121,6 +122,11 @@ function question(
   } else if (kind === "move") {
     title = tr("Move or rename this?");
     details = effect();
+  } else if (startsRecording(step)) {
+    title = tr("Start recording your screen?");
+    details = tr(
+      "The recorder that comes with Windows saves the video in Videos, Screen Recordings.",
+    );
   } else if (action === "record") {
     title = tr("Record your screen for {seconds} seconds?", {
       seconds: step.seconds,

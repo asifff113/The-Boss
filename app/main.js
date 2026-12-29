@@ -64,7 +64,9 @@ const { saveFile } = require("./save-file");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const startApps = require("./start-apps");
 const openWindows = require("./open-windows");
-const { whichWindow } = require("./which-window");
+const { listed: programFiles, whichWindow } = require("./which-window");
+const recording = require("./recording");
+const { untilStopped } = require("./going-on");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -92,7 +94,7 @@ const {
 } = require("./voice-cloud");
 const { Subscription, Server } = require("./codex");
 const claude = require("./claude");
-const { Agenda, corrects, taskCommand } = require("./agenda");
+const { Agenda, corrects, taskCommand, goBackTo, isOver } = require("./agenda");
 const { openTerminal } = require("./plan-terminal");
 const antigravity = require("./antigravity");
 const puku = require("./puku");
@@ -413,21 +415,54 @@ let underway = null;
 const agenda = new Agenda();
 // Set while a spoken command about the work itself ends its own short request.
 let managing = false;
+// What was asked for after the work that TB went back to.
+let came = [],
+  returning = false;
+// The window in which the AI did something last.
+let workplace = null;
 function rememberRequest(text) {
-  if (underway && acted && underway !== text && !corrects(text))
-    agenda.pause(underway);
+  const side = recording.recordingCommand(spoken(text));
+  // The rest of a sentence, said after a pause, comes with its beginning.
+  const longer =
+    !!underway && text.startsWith(underway.replace(/[.!?…]+$/, ""));
+  // “Also start …” during work that goes on and on is a second task.
+  const added =
+    /^(?:and|also|plus)\b/i.test(text.trim()) && untilStopped(underway);
+  // Scrolling that TB does itself ends with any other request.
+  const lasting = !shortcuts.keeps(underway ?? "")?.sure;
+  if (
+    underway &&
+    underway !== text &&
+    !longer &&
+    (side || (lasting && (added || !corrects(text))))
+  )
+    agenda.pause(underway, workplace, came);
+  came = [];
   underway = null;
+  if (!side && !returning) agenda.note(text);
   request = {
     text,
     number: numberCommand(text, numbers.active),
   };
 }
-const carryOn = (text) =>
-  "Carry on with this request. Part of it may already be done, so look at the screen first: " +
-  text;
 const managesTasks = ({ kind }) =>
   !!underway || (kind !== "after" && !!agenda.last);
 // “Carry on”, “after that, …” and “never mind”.
+// Goes back to paused work, in the window where it was.
+async function goBack(task, window, since = []) {
+  underway = null;
+  returning = true;
+  rememberRequest(task);
+  returning = false;
+  came = since;
+  const token = epoch;
+  if (windows && window && openWindows.active() !== window) {
+    const there = openWindows.list().some((open) => open.window === window);
+    if (there) await openWindows.bring(window).catch(() => {});
+    if (token !== epoch || busy) return;
+  }
+  return run(shortcuts.keeps(task)?.sure ? task : goBackTo(task, since));
+}
 function manageTask({ kind, text }) {
   if (kind === "drop") {
     if (underway) underway = null;
@@ -435,17 +470,21 @@ function manageTask({ kind, text }) {
     request = undefined;
     if (live) live.interrupt();
     else cancel();
-    return finish(tr("Dropped"));
+    dropping = true;
+    finish(tr("Dropped"));
+    dropping = false;
+    return;
   }
   if (kind === "after") agenda.queue(text);
+  const place = underway ? null : agenda.paused.at(-1)?.window;
   const task = underway ?? agenda.resume();
   if (!task) return;
-  underway = null;
-  rememberRequest(task);
-  return run(carryOn(task));
+  return goBack(task, place);
 }
-// Once a request is finished, what was meant to follow it starts. Work that was
-// paused for it only gets a button, or a line below the answer.
+// Once a request is finished, what was meant to follow it starts, and then the
+// work that was paused for it. After “never mind”, it only gets a button.
+const shorter = (task) => (task.length > 60 ? task.slice(0, 59) + "…" : task);
+let dropping = false;
 function moveOn(message, kind) {
   if (!["done", "reply"].includes(kind)) return false;
   // A question to the person comes first.
@@ -460,9 +499,32 @@ function moveOn(message, kind) {
     });
     return false;
   }
+  if (!dropping) {
+    const { last } = agenda;
+    if (!last) return false;
+    const token = epoch;
+    // Leave time to read an answer. Speaking or typing meanwhile comes first.
+    const reading =
+      kind === "reply" ? Math.min(12000, 800 + message.length * 40) : 700;
+    delay(reading, undefined, { ref: false }).then(() => {
+      if (token !== epoch || busy || reviewing() || agenda.last !== last)
+        return;
+      const { window, since } = agenda.paused.at(-1);
+      agenda.resume();
+      return goBack(last, window, since);
+    });
+    if (kind !== "reply") return false;
+    end(
+      "reply",
+      message +
+        "\n\n" +
+        tr("Going back to “{task}” in a moment.", { task: shorter(last) }),
+    );
+    return true;
+  }
   const task = agenda.offer();
   if (!task) return false;
-  const short = task.length > 60 ? task.slice(0, 59) + "…" : task;
+  const short = shorter(task);
   // A notice has no sign that TB is still listening.
   if (kind === "done" && !voice)
     end("notice", {
@@ -2233,6 +2295,11 @@ function listeningTip() {
 const ranHere = (request) =>
   !!request && (request.number !== undefined || isWorkflow(request.text));
 function finish(message, kind = "done") {
+  // The AI found that a later request had changed this one.
+  if (came.length && message && isOver(message)) {
+    message = tr("Done");
+    kind = "done";
+  }
   clearThinkingBar();
   const here =
     lesson || request === null || (!request && voice) || ranHere(request);
@@ -2648,6 +2715,54 @@ async function showAppWindows({ id, name }) {
     found ? name + " isn’t open." : name + " has no icon on the taskbar.",
   );
 }
+// Starting a browser or an Office app again opens another window or tab. Go to the
+// one that's open instead, the one used last first.
+const browsers = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"];
+function runningApp(name) {
+  if (!windows || !(name === "browser" || windowsApps.includes(name))) return;
+  const files =
+    name === "browser"
+      ? browsers.map((file) => file + ".exe")
+      : [programFiles[name]];
+  return openWindows
+    .list()
+    .find(({ file }) => files.includes(file.toLowerCase()));
+}
+// Starts or stops the recorder that comes with Windows.
+async function recordScreen(name) {
+  const { signal } = guard;
+  const before = driver.active();
+  const { access } = guard;
+  const result = await recording.record(name, {
+    signal,
+    ask: (what) => access.recorder(what, signal),
+    press: () => driver.press("meta+shift+r"),
+    wait: (ms) => delay(ms, undefined, { signal }),
+    drag: async () => {
+      const { x, y, width, height } = monitorPixels(shared());
+      const home = driver.cursorPixels();
+      try {
+        await driver.drag(
+          { x, y },
+          { x: x + width - 1, y: y + height - 1 },
+          (ms) => delay(ms, undefined, { signal }),
+        );
+      } finally {
+        driver.move(home);
+      }
+    },
+  });
+  // Windows shows the video afterwards. That can wait if there's work to do.
+  if (name === recording.stop && result.ok && (underway || agenda.last)) {
+    const preview = () =>
+      /^snippingtool\.exe$/i.test(openWindows.list()[0]?.file ?? "");
+    for (let i = 0; i < 15 && !preview(); i++)
+      await delay(200, undefined, { signal });
+    if (before && driver.active() !== before)
+      await openWindows.bring(before).catch(() => {});
+  }
+  return tr(result.text);
+}
 async function openProgram(name) {
   if (folders.includes(name)) {
     const error = await shell.openPath(app.getPath(name));
@@ -2660,6 +2775,8 @@ async function openProgram(name) {
   }
   if (process.platform === "win32") {
     if (places.includes(name)) return showPlace(name);
+    const open = runningApp(name);
+    if (open && (await openWindows.bring(open.window))) return open.file;
     if (windowsApps.includes(name)) return openWindowsApp(name);
     const icon = startApps.windowsIcon(name);
     if (icon) return showAppWindows(icon);
@@ -2716,6 +2833,8 @@ const listed = (name) =>
   windowsApps.includes(name);
 function alreadyThere(name) {
   if (name === "start menu") return startOpen();
+  const open = runningApp(name);
+  if (open) return open.window === driver.active();
   if (windows && !listed(name))
     return startApps.openWindow(name)?.window === driver.active();
   const target = programs[name]?.[mac ? 0 : 1];
@@ -2728,6 +2847,12 @@ function alreadyThere(name) {
 }
 // What the bar says while something happens. Never the words being typed.
 function doing({ action, text }) {
+  if (action === "open" && recording.names.includes(text))
+    return tr(
+      text === recording.stop
+        ? "Stopping the recording"
+        : "Starting the recording",
+    );
   if (action === "open")
     return tr("Opening {name}", {
       name: text.replace(/^\w/, (c) => c.toUpperCase()),
@@ -2940,6 +3065,12 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
     }
   } finally {
     if (executing === token) executing = undefined;
+    // Where to go back to if something else comes in between.
+    if (windows && !localOnly) {
+      const window = openWindows.active();
+      if (openWindows.list().some((open) => open.window === window))
+        workplace = window;
+    }
   }
 }
 const contains = ({ x, y, width, height }, point) =>
@@ -3363,6 +3494,11 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     if (a === "open") {
       if (!localOnly) await check();
       signal.throwIfAborted();
+      if (recording.names.includes(s.text)) {
+        result = await recordScreen(s.text);
+        returned = null;
+        break;
+      }
       if (localOnly) {
         await openLocal(s.text, signal);
         returned = null;
@@ -3370,8 +3506,9 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       }
       const running =
         windows &&
-        !listed(s.text) &&
-        (whichWindow(s.text) || startApps.openWindow(s.text));
+        (runningApp(s.text) ||
+          (!listed(s.text) &&
+            (whichWindow(s.text) || startApps.openWindow(s.text))));
       const expected = await openProgram(s.text);
       returned = null;
       if (expected) {
@@ -3810,6 +3947,7 @@ function connect() {
     workflow: (text) => {
       // They were scrolling, and only want that to end.
       if (cutScroll(text) || /^stop scrolling$/.test(spoken(text))) {
+        underway = null;
         scrollCut = -Infinity;
         request = undefined;
         return tr("Stopped scrolling");
@@ -3842,8 +3980,10 @@ function connect() {
       }
       rememberRequest(text);
       acted = false;
-      if (scrolls && request.number === undefined)
+      if (scrolls && request.number === undefined) {
+        underway = scrolls.sure ? text : null;
         return followScreen({ pointer: true }).then(() => scrollOn(scrolls));
+      }
       if (!isWorkflow(text)) {
         // Built-in commands are over at once.
         const local = request.number !== undefined || shortcuts.match(text);
@@ -4571,7 +4711,7 @@ ipcMain.on("next", (event, act, updateRequest) => {
   }
   const local =
     number !== undefined || shortcuts.match(text) || isWorkflow(text);
-  return run(act === "retry" || local ? text : carryOn(text), number);
+  return run(act === "retry" || local ? text : goBackTo(text), number);
 });
 async function run(input, command) {
   if (desktopCommand(input))
@@ -4651,6 +4791,7 @@ async function run(input, command) {
     if (scrolls) {
       await delay(35);
       if (token !== epoch) return;
+      if (scrolls.sure) underway = input;
       const result = await scrollOn(scrolls);
       if (token === epoch) finish(result);
     } else if (saved) {

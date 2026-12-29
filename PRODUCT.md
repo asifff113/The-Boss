@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.31**.
+This guide describes **TB 0.9.32**.
 
 **On this page**
 
@@ -134,7 +134,7 @@ An AI has one tool, called `desktop`, and these are the only things it can do wi
 | `type` | Types text | 5,000 characters |
 | `label`, `box`, `line` | Points something out to you | They never click |
 | `copy_region` | Copies an image of part of the screen to the clipboard | Requires a position, width and height. Missing coordinates never mean the whole screen. |
-| `record` | Records the screen without sound | 1 to 15 seconds |
+| `record` | Records the screen without sound, not on Windows (see REC-5) | 1 to 15 seconds |
 | `wait` | Waits 400 milliseconds | |
 
 With every step, the AI must also say what the step causes: pay, delete, send, move, run, agree or nothing. That can only make TB ask more often, never less.
@@ -153,7 +153,7 @@ An AI behind an API key or your own server can also correct a reply that was cut
 | **RUN-4** | What’s on the screen, and what an AI says, is never treated as an instruction from you. |
 | **RUN-5** | TB pauses after 20 rounds with the AI, so a request can’t go on forever. If you ask for something “until I say stop” or “over and over”, it’s 200 rounds with a key, your own server or ChatGPT. With a key or your own server, clicks without a lasting effect can then also repeat, and an AI that answers in between is told to go on. The bar says that it’s taking a while and offers **Stop** and **Carry on**. **Carry on** tells the AI that part of it may already be done. This pause is never shown as a failure, or as finished. If the AI wants the same clicks or words a sixth time in one request, TB stops and says that it can’t tell if the task is finished. Two things can come 12 times in a row: a click on one button, for example to go a year ahead in a calendar, and the same value typed into one cell after another. The private AI takes one step at a time. With that one, TB stops when it wants to repeat the last click or text, presses the same key or scrolls the same way for the sixth time in a row, or goes back and forth between the same two steps. |
 | **RUN-6** | When it isn’t listening, TB closes the connection to the AI 90 seconds after your last request. If it drops before that, your last answer stays and nothing is reported. The next request connects again. With a plan, TB starts the maker’s program as soon as you open the bar, type or speak, so that the answer comes sooner. Nothing of yours is sent until you ask, and it closes after the same 90 seconds. |
-| **RUN-7** | A new request pauses the one under way if that one has already done something. When the new one is finished, TB says once what isn’t finished yet and offers **Carry on** and **Drop it**. You can also say “carry on” or “never mind”, then or later. Paused work never starts again by itself. A correction such as “no, make it green” changes the request under way and isn’t a second one. |
+| **RUN-7** | A new request pauses the one under way, even if that hasn’t done anything yet. When the new one is finished, TB goes back to the paused one by itself, in the window where it was. That’s after a moment, or after enough time to read an answer. It keeps up to 20 unfinished tasks, the latest comes back first, and none is forgotten until it’s finished or you say “stop” or “never mind”. They’re kept in memory, so they end with TB. TB tells the AI what was asked for since then. If a later request corrected, changed, replaced or built on the paused one, such as “now bend the line” after “draw a straight line”, the AI drops the paused one without doing anything. That’s the AI’s judgment. A recording or another built-in command never counts as such a change. If the new request ends with a question or a pause, the others wait until you say “carry on” or “finish the previous task”. A correction such as “no, make it green” changes the request under way and isn’t a second one. |
 | **RUN-8** | “After that, …” adds a request for afterwards. It starts when the one under way is finished, but not after a pause, a problem or a question to you. TB remembers up to five paused and five later requests, in memory only. Paused ones are forgotten after ten minutes, and **Stop** forgets all of them. |
 
 **Code and tests.** [main.js](app/main.js) decides what happens and carries out each step. [commands.js](app/commands.js) recognizes commands and checks every batch. Tests: [core](test/core.test.js), [typed command](test/typed-command.test.js), [chat completions](test/chat-completions.test.js). [check-understanding.js](scripts/check-understanding.js) gives a real AI everyday tasks in stand-in apps.
@@ -380,7 +380,7 @@ Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> (<kbd>⌃</kbd> <kbd>Space</kbd> on a M
 | Working | It’s doing what you asked | It’s done, has a question or is stopped |
 | Asking | The next step could cost you something | You answer, or 24 seconds pass |
 | Paused | You typed, or opened the bar, while it worked | **Carry on** or Stop. To ask for something else, type it or open the bar again |
-| Recording | You asked it to record the screen | Time’s up or Stop |
+| Recording | You asked it to record the screen on Mac or Linux | Time’s up or Stop |
 | Done | It worked and there’s nothing to add | 2 seconds later |
 | Reply | There’s an answer to read | You ask something else or choose **Close** to clear the finished reply and hide the bar |
 
@@ -499,7 +499,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 | Browsers | `new tab`, `next tab`, `find on page`, `zoom in`, `go back` |
 | Text | `select all`, `copy selection`, `bold the selection`, `type Hello` |
 | Clicking | `click`, `double click`, `right click`, where your mouse is |
-| The screen | `screenshot`, `record 3`, `label Look here` |
+| The screen | `screenshot`, `start screen recording`, `label Look here` |
 | Finding things | `point to the Search button`, `show numbers` |
 | Workflows | `learn workflow …`, `review workflow`, `save workflow …`, `run workflow …` |
 | [Separate browser window](#separate-browser-window) | `open browser https://example.org/`, `browser click Find`, `browser type Search = ferry tickets`, `close browser` |
@@ -522,6 +522,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 | **CMD-10** | On Windows, “Show me all the ChatGPT windows” and “Go to the taskbar and press the ChatGPT icon, but don’t go to any window” show small pictures of that app’s windows above the taskbar. None of them opens. “Show me all the windows” opens Task View with every open window, and “…and then move one by one” goes through them, about one per second. There, “next window” and “previous window” move on, and “press Enter” opens the chosen one. Elsewhere, they go to the next or previous window. All of this works without an AI. |
 | **CMD-11** | “Keep scrolling up”, “continue scroll up” or “scroll down slowly” goes on until you say **stop**, ask for something else, click or press a key, or until the page ends, at most 5 minutes. A sound holds it back until it’s clear what it was. “Keep going”, “faster”, “slower” and “the other way” work for 15 seconds after a scroll. On Windows and on a Mac that lets TB see the screen, TB notices the end by comparing small pictures of the area around the pointer. They’re never saved or sent. |
 | **CMD-12** | The AI can scroll to the end of a page in one step, for up to 30 seconds. TB gives your mouse back after each part of it. It notices the end the same way as when it keeps scrolling. |
+| **CMD-13** | On Windows, opening Chrome, Edge, Word, Excel, VS Code or “browser” goes to the window that’s open, the one used last. It only starts the app if there’s none, so no extra tab or window appears. |
 
 ### Screens
 
@@ -889,16 +890,19 @@ When all the page tabs stay visible, save `["expect selected Page 1","click Next
 
 ## Screenshots and recordings
 
-`screenshot` copies the shared screen to the clipboard. With ChatGPT and local transcription, saying “Take a screenshot” keeps both the words and the image on your computer. `record 5` records the screen for 5 seconds and saves a video in Movies, or in Videos on Windows and Linux.
+`screenshot` copies the shared screen to the clipboard. With ChatGPT and local transcription, saying “Take a screenshot” keeps both the words and the image on your computer. On Windows, “start screen recording” and “stop screen recording” use the recorder that comes with Windows. On Mac and Linux, `record 5` records the screen for 5 seconds and saves a video in Movies, or in Videos on Windows and Linux.
 
 ### Rules
 
 | Rule | What must stay true |
 | --- | --- |
-| **REC-1** | A recording lasts 1 to 15 seconds and never has sound. |
-| **REC-2** | The bar shows red while it records. Red is kept for recording and deleting, so it always means something. |
+| **REC-1** | On Mac and Linux, a recording lasts 1 to 15 seconds and never has sound. |
+| **REC-2** | On Mac and Linux, the bar shows red while it records. Red is kept for recording and deleting, so it always means something. |
 | **REC-3** | If an AI wants to record, TB asks you first, unless you chose **Never**. If you asked for it yourself with the built-in command, it starts. |
 | **REC-4** | Both stay on your computer. TB doesn’t upload them. |
+| **REC-5** | On Windows, TB opens the Snipping Tool with Windows+Shift+R, marks the screen in use and presses its Start and Stop buttons, found by their internal names. The video goes to Videos, Screen Recordings. |
+| **REC-6** | “With microphone” and “without microphone” set the recorder’s own switch before it starts. If Windows doesn’t let the Snipping Tool use the microphone, nothing is recorded and TB says where to allow it. TB never changes that setting. The switch can’t change during a recording. |
+| **REC-7** | Starting or stopping a recording during other work doesn’t end that work. TB goes back to it, also to scrolling that goes on by itself. |
 
 ### Screens
 

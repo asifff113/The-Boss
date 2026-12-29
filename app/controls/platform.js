@@ -163,6 +163,12 @@ class Access {
       (await this.keys?.adapter.icon?.({ ...app, signal: deadline })) ?? null
     );
   }
+  async recorder(what, signal) {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(4800)]);
+    return (
+      (await this.keys?.adapter.recorder?.({ what, signal: deadline })) ?? null
+    );
+  }
   // Only a cold reader needs time to start, on Windows and on a Mac. In that
   // case, return a promise so an input can wait without delaying ordinary
   // picture reads.
