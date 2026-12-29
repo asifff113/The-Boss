@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.24**.
+This guide describes **TB 0.9.25**.
 
 **On this page**
 
@@ -467,6 +467,7 @@ When detecting the start of a local request, TB limits how much a short noise li
 | **VOICE-14** | Speech that’s turned into text on your computer is always read as English, in one pass. The AI always answers in English, whatever is on the screen. |
 | **VOICE-15** | One spoken request can last up to 2 minutes. If you’re still talking then, TB sends what it has. The rest isn’t used until you pause, so it can’t cancel your request. **Stop** and Esc always work. |
 | **VOICE-16** | On Windows x64, **Settings → Voice → Voice model** offers Parakeet by NVIDIA, the model that FreeVoice uses, next to the included Whisper. If FreeVoice is installed, TB reads its copy and never changes or deletes it. Otherwise people can download it once, 0.7 GB. **Delete Parakeet** says how much space that frees and asks again. It runs in a process of its own without a network connection, and leaves the memory after ten minutes without speech. If it can’t start, Whisper takes over. |
+| **VOICE-17** | In the installed Windows x64 app, Whisper’s model can be deleted too, 60 MB, while another voice model is ready, and downloaded again. The last model can’t be deleted. After an update, TB deletes Whisper again if you had deleted it, unless it’s the only model left. If no model is left, for example because FreeVoice was uninstalled, TB says where to get one. You can still type. |
 
 ### Screens
 
@@ -1246,7 +1247,7 @@ flowchart LR
 | Understanding a request | [commands.js](app/commands.js), [shortcuts.js](app/shortcuts.js), [languages.js](app/languages.js), [conversation.js](app/conversation.js), [workflows.js](app/workflows.js) |
 | Checks, questions and numbers | Everything in [app/controls](app/controls) |
 | Mouse, keyboard and screen | [native.js](app/native.js), [pointer.js](app/pointer.js), [input-guard.js](app/input-guard.js), [paste.js](app/paste.js), [share.js](app/share.js), [linux.js](app/linux.js), [gnome.js](app/gnome.js), [wayland.js](app/wayland.js), [windows-apps.js](app/windows-apps.js), [start-apps.js](app/start-apps.js), [open-windows.js](app/open-windows.js), [which-window.js](app/which-window.js) |
-| Voice | [audio.js](app/audio.js), [speech.js](app/speech.js), [whisper.js](app/whisper.js), [voice-model.js](app/voice-model.js), [voice-worker.js](app/voice-worker.js), [local-services.js](app/local-services.js) |
+| Voice | [audio.js](app/audio.js), [speech.js](app/speech.js), [whisper.js](app/whisper.js), [voices.js](app/voices.js), [voice-model.js](app/voice-model.js), [voice-worker.js](app/voice-worker.js), [local-services.js](app/local-services.js) |
 | Choosing an AI | [ai.js](app/ai.js), [providers.js](app/providers.js), [connections.js](app/connections.js), [connector.js](app/connector.js), [on-device.js](app/on-device.js), [download.js](app/download.js), [certificates.js](app/certificates.js), [proxy.js](app/proxy.js), [gateway-url.js](app/gateway-url.js) |
 | ChatGPT | [codex.js](app/codex.js) |
 | API keys and your own server | [chat-completions.js](app/chat-completions.js) and [chat-stream.js](app/chat-stream.js) are shared. Then [openai.js](app/openai.js), also for Google without live, [openrouter.js](app/openrouter.js), [vercel.js](app/vercel.js), also for your own server, [deepseek.js](app/deepseek.js), [trustedrouter.js](app/trustedrouter.js), [puku.js](app/puku.js), also for a Puku plan |

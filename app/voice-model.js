@@ -106,6 +106,10 @@ class VoiceModel {
     if (complete(this.folder)) return this.folder;
     if (complete(this.shared)) return this.shared;
   }
+  // Whether FreeVoice's copy would still be there without TB's own.
+  borrows() {
+    return complete(this.shared);
+  }
   ready() {
     return this.available() && !!this.place();
   }

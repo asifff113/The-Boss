@@ -80,7 +80,8 @@ const {
   WhisperUnavailable,
 } = require("./local-services");
 const { WhisperServer } = require("./whisper");
-const { VoiceModel, parakeet } = require("./voice-model");
+const { VoiceModel } = require("./voice-model");
+const { Voices } = require("./voices");
 const { Subscription, Server } = require("./codex");
 const claude = require("./claude");
 const { Agenda, corrects, taskCommand } = require("./agenda");
@@ -282,8 +283,7 @@ let bar,
   stopActiveWatch;
 // A custom port means someone runs their own speech server.
 let whisper = null,
-  voiceModel,
-  voiceFiles;
+  voices;
 const packagedPrograms = (name) =>
   app.isPackaged
     ? path.join(process.resourcesPath, name)
@@ -304,7 +304,7 @@ function packagedWhisper() {
   whisper = server;
   // Choosing another voice is only possible where TB brings the program for it.
   const folder = path.join(app.getPath("userData"), "models", "parakeet");
-  voiceModel = new VoiceModel({
+  const voiceModel = new VoiceModel({
     folder,
     supported:
       windows && process.arch === "x64" && !app.runningUnderARM64Translation,
@@ -316,41 +316,18 @@ function packagedWhisper() {
       }),
     words: startApps.names,
   });
-  voiceModel.spare = server;
-  voiceFiles = new OnDevice({
-    folder,
-    server: voiceModel,
-    set: parakeet,
-    changed: ({ state }) => {
-      if (state !== "ready") return;
-      // Whoever downloads it wants to use it.
-      write({ ...config, voiceModel: "parakeet" });
-      chooseVoice();
-      refreshSettings();
-    },
+  voices = new Voices({
+    whisper,
+    better: voiceModel,
+    folders: { whisper: packagedPrograms("whisper"), parakeet: folder },
+    installed: app.isPackaged,
+    config: () => config,
+    save: (changes) => write({ ...config, ...changes }),
+    use: usePackagedWhisper,
+    changed: () => refreshSettings(),
   });
-  chooseVoice();
-}
-// Without its files, the voice that comes with TB stays in use.
-function chooseVoice() {
-  const better = config.voiceModel === "parakeet" && voiceModel.ready();
-  usePackagedWhisper(better ? voiceModel : whisper);
-  // Only one of them stays in memory.
-  (better ? whisper : voiceModel).stop();
-}
-function voiceState() {
-  if (!voiceModel?.available()) return null;
-  const { state, done, total, storage, needs } = voiceFiles.state();
-  return {
-    state,
-    done,
-    total,
-    room: state === "ready" || storage >= needs.storage,
-    needs: needs.storage,
-    // FreeVoice's copy belongs to FreeVoice. TB only reads it.
-    shared: state !== "ready" && voiceModel.ready(),
-    chosen: config.voiceModel === "parakeet" && voiceModel.ready(),
-  };
+  if (voiceModel.available()) void voices.start();
+  else usePackagedWhisper(server);
 }
 let config = {},
   configPath,
@@ -1005,8 +982,7 @@ function change(name, value) {
     refreshSettings();
     return settings();
   }
-  if (name === "voiceModel" && value && !voiceModel?.ready())
-    throw Error("Download this voice model first.");
+  if (name === "voiceModel") voices?.check(value);
   const next = setOption(config, name, value);
   if (name === "autoListen" && value && config.voice === false)
     throw Error("Turn on Voice first.");
@@ -1014,7 +990,7 @@ function change(name, value) {
   if (name === "oneWindow" || name === "shareControls") request = undefined;
   if (name === "automaticUpdates") updates.schedule(value);
   if (name === "show") applyPresence();
-  if (name === "voiceModel") chooseVoice();
+  if (name === "voiceModel") voices?.choose();
   // These shape a session, so the next request starts a new one.
   if (
     [
@@ -1080,7 +1056,7 @@ function settings() {
       direct: hearsDirectly(),
     }),
     packagedVoice: !!whisper,
-    voiceModel: voiceState(),
+    voices: voices?.state() ?? null,
     onboarded: !!config.onboarded,
     setupStep: config.setupStep || "",
     platform: process.platform,
@@ -1264,20 +1240,11 @@ handle("onDevice", async (action) => {
   }
   return onDevice.state();
 });
-handle("voiceModel", async (action) => {
-  if (!voiceModel?.available()) throw Error("This voice isn’t available here.");
-  if (action === "download") voiceFiles.download();
-  else if (action === "cancel") await voiceFiles.cancel();
-  else if (action === "remove") {
-    if (busy || voice) throw Error("Stop TB first, then delete the model.");
-    await voiceFiles.remove();
-    // A copy from FreeVoice can still do the work.
-    if (config.voiceModel && !voiceModel.ready())
-      write({ ...config, voiceModel: "" });
-    chooseVoice();
-    refreshSettings();
-  }
-  return voiceState();
+handle("voiceModel", async (action, id) => {
+  if (!voices?.state()) throw Error("This voice isn’t available here.");
+  if (action === "remove" && (busy || voice))
+    throw Error("Stop TB first, then delete the model.");
+  return voices.act(action, id);
 });
 handle("shortcut", async (action, value) => {
   if (action === "record") return hotkey.pause();
@@ -4512,8 +4479,7 @@ function cleanup() {
   live = null;
   auth?.close();
   auth = null;
-  voiceFiles?.close();
-  whisper?.close();
+  voices?.close();
   onDevice?.close();
   setup?.close();
 }

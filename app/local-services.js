@@ -104,7 +104,9 @@ async function ready(name, request = fetch, signal) {
     // Never look for another speech server when this installation is damaged.
     if (packaged.incomplete)
       throw new WhisperUnavailable(
-        "Part of TB’s voice is missing. Install TB again to use it. You can still type.",
+        packaged.deleted
+          ? "TB has no voice model. Download one in Settings, Voice. You can still type."
+          : "Part of TB’s voice is missing. Install TB again to use it. You can still type.",
       );
     const server = packaged;
     let started = true;
