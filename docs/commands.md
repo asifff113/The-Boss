@@ -13,7 +13,7 @@ reset zoom
 open downloads
 ```
 
-[TB 0.9.35](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
+[TB 0.9.36](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
 
 ## What runs locally?
 
@@ -206,6 +206,18 @@ Try this in a window with several buttons on your shared display. Type the comma
 3. Use `hide numbers` to dismiss the badges without selecting anything. A selection uses up the list. If the window changes or a number expires, use `show numbers` again.
 
 Numbering uses the [same desktop support as local pointing](#how-tb-checks-a-target). On Linux it requires X11 at normal display scaling. GNOME Wayland and Hyprland do not support numbering. The review needs screen capture access. Recognized number commands stay local, including a selection that cannot be verified. When no numbers are on the screen, a request such as “click three dots” isn’t a selection and goes to your AI. Whisper can mishear a number, so always check the preview.
+
+## Draw on the screen
+
+On Windows, ask for a circle, an arrow or a simple sketch. This needs an AI that sees your screen.
+
+- `circle the total`
+- `draw an arrow from the date to the Save button`
+- `sketch how these two numbers compare`
+- `also circle the rent` adds to the drawing. Any other drawing replaces it.
+- `clear the drawing` removes it and stays local. So does **Clear** in the bar.
+
+The drawing lies on top of your screen and takes no clicks. It isn’t in screenshots, recordings or a shared screen. It goes away when the page under it moves, and TB offers to draw it again. If several things fit, TB asks which one you mean.
 
 ## How TB checks a target
 

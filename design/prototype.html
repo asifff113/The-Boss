@@ -2802,6 +2802,49 @@
         background: var(--color-accent);
         box-shadow: 0 0 0 2px #ffffffd9;
       }
+      /* drawn by hand, stroke by stroke, and kept until someone clears it */
+      .mk.dr {
+        inset: 0;
+        animation: none;
+        pointer-events: none;
+      }
+      .mk.dr svg {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        filter: drop-shadow(0 3px 5px #02103040);
+      }
+      .mk.dr path {
+        fill: none;
+        stroke: var(--color-accent);
+        stroke-width: 5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-dasharray: 1;
+        animation: ink var(--motion-arrive) var(--ease-out) backwards;
+      }
+      .mk.dr .edge {
+        stroke: var(--color-primary);
+        stroke-width: 9;
+      }
+      .mk.dr .thin {
+        stroke-width: 3;
+      }
+      .mk.dr .edge.thin {
+        stroke-width: 6;
+      }
+      @keyframes ink {
+        from {
+          stroke-dashoffset: 1;
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .mk.dr path {
+          animation: none;
+        }
+      }
       .mk.nu {
         min-width: 27px;
         height: 27px;
@@ -4069,6 +4112,94 @@
               marks([["li", ".tot .over", 0, 1, ""]]);
               dock(bar("ok", "Underlined the total", { w: 300 }));
             },
+            circle: () =>
+              circled([".tot .over"], "Over by this much", "the total"),
+            circle1: () => circled(["#over1 .over"], "", "Groceries"),
+            circle2: () => circled(["#over2 .over"], "", "Eating out"),
+            circles: () =>
+              circled(["#over1 .over", "#over2 .over"], "", "both rows"),
+            arrow: () => {
+              const ends = () => [words(".tot .over"), words("#over1 .over")];
+              sketched(
+                () => {
+                  const [a, b] = ends();
+                  return arrow(
+                    [a.x + a.w + 10, a.y + a.h / 2],
+                    [b.x + b.w + 12, b.y + b.h / 2],
+                    30,
+                  ).map((d) => [d]);
+                },
+                () => {
+                  const [a, b] = ends();
+                  return [[a.x + a.w + 82, (a.y + b.y) / 2 - 8, "Mostly this"]];
+                },
+              );
+              dock(
+                bar("hold", "Drew an arrow", { w: 290, b: "Clear", m: "idle" }),
+              );
+            },
+            sketch: () => {
+              // Groceries, $600 planned and $742 spent, to the same scale.
+              const place = () => {
+                const { x, w } = words("#over1 .over"),
+                  { y, h } = words(".tot .over");
+                return { x: x + w + 20, y: y + h - 4 };
+              };
+              sketched(
+                () => {
+                  const { x, y } = place(),
+                    top = (n) => y - n * 0.24;
+                  return [
+                    [
+                      `M${x - 6} ${y + 1}Q${x + 55} ${y - 2} ${x + 114} ${y + 1}`,
+                    ],
+                    [
+                      `M${x + 8} ${y - 2}L${x + 9} ${top(600)}L${x + 43} ${top(600) - 2}L${x + 44} ${y - 2}`,
+                    ],
+                    [
+                      `M${x + 66} ${y - 2}L${x + 65} ${top(742)}L${x + 101} ${top(742) + 2}L${x + 100} ${y - 2}`,
+                    ],
+                    ...[0, 1, 2].map((i) => [
+                      `M${x + 73} ${top(612) - i * 10}L${x + 93} ${top(612) - 7 - i * 10}`,
+                      "thin",
+                    ]),
+                  ];
+                },
+                () => {
+                  const { x, y } = place();
+                  return [
+                    [x + 22, y + 12, "Plan"],
+                    [x + 86, y + 12, "Spent"],
+                  ];
+                },
+              );
+              dock(
+                bar("hold", "Sketched groceries", {
+                  w: 320,
+                  b: "Clear",
+                  m: "idle",
+                }),
+              );
+            },
+            whichdraw: () =>
+              dock(
+                note(
+                  "Which one do you mean?",
+                  "Two rows went over budget. Pick one, or say its name.",
+                  b1("Groceries", 'data-m="circle1"') +
+                    b1("Eating out", 'data-m="circle2"') +
+                    b2("Both", 'data-m="circles"'),
+                ),
+              ),
+            drawgone: () =>
+              dock(
+                note(
+                  "The page moved",
+                  "TB cleared the drawing, because it no longer pointed at the right place.",
+                  b1("Not now", 'data-m="idle"') +
+                    b2("Draw it again", 'data-m="circle"'),
+                ),
+              ),
             numbers: () => {
               marks(
                 [...Array(6)]
@@ -4268,6 +4399,80 @@
           }
           $("#desk").append(e);
         }
+      }
+      // Where the words of an element are, in the stage's own pixels.
+      function words(q) {
+        const range = document.createRange(),
+          z = $("#stage").getBoundingClientRect();
+        range.selectNodeContents($(q));
+        const b = range.getBoundingClientRect();
+        return {
+          x: (b.left - z.left) / scale,
+          y: (b.top - z.top) / scale,
+          w: b.width / scale,
+          h: b.height / scale,
+        };
+      }
+      // A loop that doesn't quite close where it began, like one by hand.
+      function loop({ x, y, w, h }) {
+        const rx = w * 0.65 + 13,
+          ry = h / 2 + 7,
+          at = [...Array(41)].map((_, i) => {
+            const turn = ((-115 + i * 9.6) * Math.PI) / 180,
+              grow = 0.92 + i * 0.004;
+            return [
+              x + w / 2 + Math.cos(turn) * rx * grow,
+              y + h / 2 + Math.sin(turn) * ry * grow,
+            ].map((n) => n.toFixed(1));
+          });
+        return "M" + at.join("L");
+      }
+      // From one place to another, bent by so many pixels, with an open head.
+      function arrow([x1, y1], [x2, y2], bend) {
+        const cx = Math.max(x1, x2) + bend,
+          cy = (y1 + y2) / 2,
+          a = Math.atan2(y2 - cy, x2 - cx),
+          side = (n) =>
+            `${x2 - 17 * Math.cos(a + n)} ${y2 - 17 * Math.sin(a + n)}`;
+        return [
+          `M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}`,
+          `M${side(0.55)}L${x2} ${y2}L${side(-0.55)}`,
+        ];
+      }
+      function circled(all, label, name) {
+        sketched(
+          () => all.map((q) => [loop(words(q))]),
+          () => {
+            const { x, y, w, h } = words(all[0]);
+            return label ? [[x + w / 2, y + h + 20, label]] : [];
+          },
+        );
+        dock(bar("hold", "Circled " + name, { w: 310, b: "Clear", m: "idle" }));
+      }
+      // Strokes come one after another. The white edges lie below all of them.
+      function sketched(strokes, notes) {
+        $$("#desk .dw").forEach((e) =>
+          e.getAnimations().forEach((a) => a.finish()),
+        );
+        const lines = strokes(),
+          paths = (kind) =>
+            lines
+              .map(
+                ([d, thin], i) =>
+                  `<path class="${kind} ${thin || ""}" pathLength="1" d="${d}" style="animation-delay:${i * 160}ms"/>`,
+              )
+              .join(""),
+          e = document.createElement("div");
+        e.className = "mk dr";
+        e.innerHTML =
+          `<svg>${paths("edge")}${paths("")}</svg>` +
+          notes()
+            .map(
+              ([x, y, t]) =>
+                `<span style="left:${x}px;top:${y}px;transform:translateX(-50%)">${t}</span>`,
+            )
+            .join("");
+        $("#desk").append(e);
       }
       /* ---------- settings ---------- */
       const sw = (on, k, l) =>
@@ -5946,6 +6151,36 @@
               "Numbers",
               "Say the number to click it.",
               () => mode("numbers"),
+            ],
+            [
+              "draw-circle",
+              "Circle",
+              "For one thing. Stays until you clear it.",
+              () => mode("circle"),
+            ],
+            [
+              "draw-arrow",
+              "Arrow",
+              "Shows how two things belong together.",
+              () => mode("arrow"),
+            ],
+            [
+              "draw-sketch",
+              "Sketch",
+              "Explains with a few lines, in an empty place.",
+              () => mode("sketch"),
+            ],
+            [
+              "draw-which",
+              "More than one match",
+              "Asks before it draws in the wrong place.",
+              () => mode("whichdraw"),
+            ],
+            [
+              "draw-moved",
+              "The page moved",
+              "A drawing never points at the wrong thing.",
+              () => mode("drawgone"),
             ],
           ],
         ],

@@ -229,6 +229,7 @@ Checked in December 2026 against the earlier app and the first version of this p
 | Your own server on the home network | Yes | – |
 | Tray, taskbar and Dock choice | Yes | Test on Windows |
 | Pointer, box, underline and numbers | Yes | – |
+| Circles, arrows and sketches | On Windows | Mac and Linux |
 | [Cursor](design/COMPONENTS.md#cursor) and [highlight ring](design/COMPONENTS.md#highlight-ring) | No | The app uses the pointer mark for both |
 | The helper follows the System Settings window | No | It stays at the bottom of the screen |
 | Keys encrypted on the computer | Yes | – |

@@ -216,8 +216,20 @@ Stop works from every state and goes straight to Idle.
 | Box | An area, several rows | `mark-box` |
 | Underline | A word or number | `mark-line` |
 | Numbers | Choosing by voice: “Click 7” | `mark-numbers` |
+| Circle | One thing on the screen, drawn by hand | `draw-circle` |
+| Arrow | From one thing to another | `draw-arrow` |
+| Sketch | An idea, in an empty part of the screen | `draw-sketch` |
 
 Marks disappear when the window under them moves, when the next request starts or on Stop. They never take clicks.
+
+Circles, arrows and sketches are different: they stay. The bar shows **Clear** beside what TB did.
+
+| When | Then | Screen |
+| --- | --- | --- |
+| Several things fit the request | TB asks before it draws. Two or three short answers, or say the name | `draw-which` |
+| **Clear**, “clear the drawing”, Stop or closing the bar | The drawing goes | |
+| The page scrolls, or its window moves or closes | The drawing goes, and TB offers to draw it again | `draw-moved` |
+| A new request that draws | The new drawing replaces it. “Also circle…” adds to it | |
 
 ### Menus
 

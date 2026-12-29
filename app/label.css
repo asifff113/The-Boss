@@ -86,6 +86,39 @@
   stroke-linecap: round;
   stroke-width: 4;
 }
+/* Drawn by hand, and there until someone clears it. */
+.ink {
+  filter: drop-shadow(0 3px 5px var(--color-shadow));
+  height: 100%;
+  inset: 0;
+  overflow: visible;
+  position: absolute;
+  width: 100%;
+}
+.ink path {
+  animation: ink var(--motion-arrive) var(--ease-out) backwards;
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-dasharray: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 5;
+}
+.ink .edge path {
+  stroke: var(--color-primary);
+  stroke-width: 9;
+}
+@keyframes ink {
+  from {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ink path {
+    animation: none;
+  }
+}
 .number {
   border-radius: var(--radius-control);
   display: grid;

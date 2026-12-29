@@ -432,6 +432,8 @@ const sides = `
 Left and right mean the sides of the app’s window as the person sees it. A left sidebar is a column along the left edge, with small x, such as chats, history or folders. The button that opens it is usually a small icon near the top left corner of that window. A panel at large x is on the right, and the wide area in the middle is the content or chat, never a sidebar. If a click opened the wrong side, close that and try the icon on the side they asked for. Look at a small icon with a close-up if you aren’t sure. Say that it’s open only if the picture shows a column on that side.`;
 const texts = `
 To take long texts to other places, never type them again. Copy each one once with its own Copy button, or select it and press primary+c, and end that call with keep and a short name, such as “shared” or “gemini”. Then, in each place, click the box, paste with the names in order, such as “shared + gemini + grok bot”, and press enter if it should be sent. When the person lists several places, do every one before you answer. If a place works for minutes, such as deep research, start it, go on with the next place and come back for the results at the end. Say in your answer which places are done and which aren’t.`;
+const drawings = `
+To show or explain something on the screen, you can draw on it. Use circle with x,y,w,h of one thing, arrow with a path from one thing to the edge of another, and sketch with a path of a few simple lines, in an empty part of the screen. A square needs five points and a round shape about twelve. Give each a short text only if it helps, and use several sketch steps with a text each to name parts. Draw everything for one request in one call, after any clicks, since a click, a scroll or typing clears it. TB keeps the drawing on the screen until the person clears it and leaves it out of your pictures, so never draw it again to check. Then say in a few words what you drew, such as “Circled the total”. If several things fit what they want marked, don’t guess. Use choose alone, such as “Which one do you mean? | Groceries | Both”.`;
 const manner = `
 Requests are often spoken, and the recognizer mishears words. When a word doesn’t fit, find the similar-sounding one that fits the request and the screen, such as “undo” for “undue”, and act on that. “High” or “hai” alone, as something to search, type or say, is “hi”. A new request can correct or continue the one before it. Keep the parts it leaves alone.
 Do the task instead of asking how. Choose small details yourself, such as a free hour when someone says “afternoon”, and mention your choice. Ask only if the likely readings lead to different results that are hard to undo.
@@ -440,4 +442,4 @@ module.exports.quickInstructions =
   instructions.replace(look, pace) +
   manner +
   sides +
-  (process.platform === "win32" ? texts : "");
+  (process.platform === "win32" ? texts + drawings : "");

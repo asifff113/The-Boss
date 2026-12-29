@@ -280,7 +280,7 @@ A small lock and one sentence that says who receives what. Green when it stays p
 
 ## Marks
 
-`.mk` · `.mk.pt` pointer, `.mk.bx` box, `.mk.li` underline, `.mk.nu` number · see `mark-label`, `mark-numbers`
+`.mk` · `.mk.pt` pointer, `.mk.bx` box, `.mk.li` underline, `.mk.nu` number, `.mk.dr` drawing · see `mark-label`, `mark-numbers`, `draw-circle`, `draw-arrow`, `draw-sketch`
 
 Drawn over other apps, so they need to stand out on any background: `accent` with a white 2 px edge and a soft shadow.
 
@@ -290,10 +290,13 @@ Drawn over other apps, so they need to stand out on any background: `accent` wit
 | Box | 3 px line, corner `control` | 10 outside the target. Label below, or above near the bottom of the screen |
 | Underline | 4 px | Just under the words |
 | Number | 27 square or wider | Beside the target when there’s room, otherwise on its edge |
+| Circle, arrow, sketch | 5 px line with round ends | A circle leaves room around the target. An arrow stops at its edge. A sketch goes in an empty place. Labels sit below or beside |
+
+Circles, arrows and sketches are drawn stroke by stroke and stay until someone clears them. With Reduce Motion they’re there at once.
 
 They appear in 500 ms, take no clicks and are left out of TB’s own screenshots. Labels stay on one line up to 280 wide, then wrap.
 
-**In the app.** `app/overlay.html`, `app/overlay.js`, `app/label.css`, `app/controls/numbers.js`.
+**In the app.** `app/overlay.html`, `app/overlay.js`, `app/ink.js`, `app/label.css`, `app/controls/numbers.js`.
 
 ## Cursor
 

@@ -7,6 +7,8 @@ const {
   InvalidCloseup,
 } = require("./commands");
 
+const { linesOf } = require("./drawing");
+
 const zoomInstructions =
   ' If a small target is unclear, inspect it first. Use zoom alone in steps, for example [{"action":"zoom","x":400,"y":300,"w":200,"h":150,"effect":"none"}]. Give the top left and size as whole numbers on the 0–1000 full screen. Keep w and h between 10 and 500 and the rectangle inside the screen. This only reads the screen. At most three close-ups per request.';
 const detailPrompt =
@@ -82,9 +84,25 @@ function inside(value, start, size, length) {
   );
 }
 function translate(step, crop, bounds) {
-  if (step.action === "wait") return step;
+  if (["wait", "choose"].includes(step.action)) return step;
   const { x, y, w, h } = crop;
-  const mark = ["box", "line"].includes(step.action);
+  const drawn = ["arrow", "sketch"].includes(step.action);
+  if (drawn)
+    return {
+      ...step,
+      path: linesOf(step.path)
+        .map((line) =>
+          line
+            .map(([a, b]) =>
+              [x + (a * w) / 1000, y + (b * h) / 1000]
+                .map((n) => Math.round(n * 10) / 10)
+                .join(","),
+            )
+            .join(" "),
+        )
+        .join(" | "),
+    };
+  const mark = ["box", "line", "circle"].includes(step.action);
   if (
     !mark &&
     !["move", "click", "double_click", "right_click", "label"].includes(

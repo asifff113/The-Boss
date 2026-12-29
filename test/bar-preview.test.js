@@ -29,7 +29,7 @@ function loadBar(options = {}) {
       offsetHeight: 42,
       offsetWidth: 80,
       scrollTop: 0,
-      hidden: ["sheet", "settings"].includes(id),
+      hidden: ["sheet", "settings", "clear"].includes(id),
       classList: {
         toggle: (name, on) => classes[on ? "add" : "delete"](name),
         contains: (name) => classes.has(name),
@@ -528,6 +528,70 @@ test("a message names its way out and the bar only reports which button it was",
   buttons()[1].onclick();
   assert.equal(get("sheet").hidden, true);
   assert.deepEqual(sent, [["next", "carry"]]);
+});
+
+test("Clear stays in the bar for as long as a drawing is up", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { get, ui, sent } = loadBar();
+  assert.equal(get("clear").hidden, true);
+  await ui("drawing", true);
+  await ui("busy", true);
+  await ui("status", "Drawing");
+  assert.equal(get("clear").hidden, true, "Stop has that place");
+  await ui("busy", false);
+  await ui("end", { kind: "done", text: "Circled the total" });
+  assert.equal(get("words").textContent, "Circled the total");
+  assert.equal(get("clear").hidden, false);
+  t.mock.timers.tick(4900);
+  assert.equal(get("words").textContent, "Circled the total");
+  t.mock.timers.tick(200);
+  // Back to the field, with Clear beside it.
+  assert.equal(get("prompt").hidden, false);
+  assert.equal(get("clear").hidden, false);
+  get("clear").onclick();
+  assert.deepEqual(sent, [["next", "clear"]]);
+  await ui("drawing", false);
+  assert.equal(get("clear").hidden, true);
+});
+
+test("the bar says that a page moved, but never over something else", async () => {
+  const moved = {
+    title: "The page moved",
+    text: "TB cleared the drawing.",
+    left: { label: "Not now", act: "dismiss" },
+    right: { label: "Draw it again", act: "redraw" },
+  };
+  const { ui, buttons, sent, text } = loadBar();
+  await ui("gone", moved);
+  assert.match(text("sheet"), /The page moved.*Not nowDraw it again/);
+  buttons()[1].onclick();
+  assert.deepEqual(sent, [["next", "redraw"]]);
+  // Someone is typing, or TB is at work.
+  const typing = loadBar();
+  typing.get("prompt").value = "Hel";
+  await typing.ui("gone", moved);
+  assert.equal(typing.get("sheet").hidden, true);
+  const working = loadBar();
+  await working.ui("busy", true);
+  await working.ui("gone", moved);
+  assert.equal(working.get("sheet").hidden, true);
+});
+
+test("a question can have three answers, and only their number goes back", async () => {
+  const { ui, buttons, sent } = loadBar();
+  await ui("end", {
+    kind: "notice",
+    notice: {
+      title: "Which one do you mean?",
+      text: "Pick one, or say its name.",
+      left: { label: "Groceries", act: "pick:0" },
+      middle: { label: "Eating out", act: "pick:1" },
+      right: { label: "Both", act: "pick:2" },
+    },
+  });
+  assert.equal(buttons().length, 3);
+  buttons()[1].onclick();
+  assert.deepEqual(sent, [["next", "pick:1"]]);
 });
 
 test("a reply is shown as text, with only bold, lists and web addresses formatted", async () => {

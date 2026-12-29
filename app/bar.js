@@ -40,12 +40,16 @@ video.muted = true;
 let size = { width: 240, height: 42 },
   shrink;
 const measure = document.createElement("canvas").getContext("2d");
+// Something that TB drew is still on the screen.
+let drawing = false;
 function wantedWidth() {
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
   // Pointing at the bar shows Settings in the field's room. Growing from the
   // center would move the microphone out from under the pointer.
-  if (mode === "idle" && (!hint || input.value)) return input.value ? 320 : 240;
-  if (mode === "listening" && !said) return 190;
+  const clear = $("clear").hidden ? 0 : $("clear").offsetWidth + 8;
+  if (mode === "idle" && (!hint || input.value))
+    return (input.value ? 320 : 240) + clear;
+  if (mode === "listening" && !said) return 190 + clear;
   const style = getComputedStyle(input);
   measure.font = style.font || style.fontSize + " sans-serif";
   const extra = { listening: 180, paused: 88 + $("carry").offsetWidth };
@@ -57,7 +61,9 @@ function wantedWidth() {
     Math.max(
       220,
       spoken,
-      Math.ceil(measure.measureText(said || hint).width) + (extra[mode] || 118),
+      Math.ceil(measure.measureText(said || hint).width) +
+        (extra[mode] || 118) +
+        clear,
     ),
   );
 }
@@ -127,7 +133,14 @@ function refresh() {
   $("gear").title = tr(open ? "Close" : "Settings");
   $("gear").setAttribute("aria-label", $("gear").title);
   $("carry").hidden = mode !== "paused";
-  $("mark").hidden = !["working", "done"].includes(mode);
+  $("clear").hidden =
+    !drawing ||
+    typed ||
+    !!lesson ||
+    !["idle", "done", "listening"].includes(mode);
+  $("clear").textContent = tr("Clear");
+  $("mark").hidden =
+    !["working", "done"].includes(mode) || (mode === "done" && drawing);
   $("mark").className = "st " + (mode === "done" ? "ok" : "go");
   $("stop").hidden = !(running || recording || lesson);
   // Typing works without a microphone. The button then sends what's written.
@@ -262,6 +275,7 @@ function notice({
   title,
   text,
   left,
+  middle,
   right,
   progress,
   updateRequest: request,
@@ -281,7 +295,11 @@ function notice({
       else if (b.act === "mic") sky.invoke("permissions", "mic").catch(fail);
       else sky.send("next", b.act);
     });
-  const buttons = [left && button("sec", left), right && button("pri", right)];
+  const buttons = [
+    left && button("sec", left),
+    middle && button("sec", middle),
+    right && button("pri", right),
+  ];
   openSheet(
     "notice",
     h("b.sh", null, title),
@@ -337,9 +355,13 @@ function finish({ kind, text, notice: problem }) {
     return announce(withoutMarks(text));
   }
   show("done", text);
-  doneTimer = setTimeout(() => {
-    if (mode === "done") show(voice ? "listening" : "idle");
-  }, 2000);
+  // With a drawing up, leave time to see what Clear is for.
+  doneTimer = setTimeout(
+    () => {
+      if (mode === "done") show(voice ? "listening" : "idle");
+    },
+    drawing ? 5000 : 2000,
+  );
 }
 
 panel.onmouseenter = () => {
@@ -545,6 +567,7 @@ closeReply.onclick = () => {
 };
 $("stop").onclick = () => sky.send("stop");
 $("carry").onclick = () => sky.send("next", "carry");
+$("clear").onclick = () => sky.send("next", "clear");
 document.onkeydown = (e) => {
   if (e.isComposing) return;
   // Sending clears the prompt and turns Send into the microphone button.
@@ -898,6 +921,24 @@ sky.on("ui", async (name, data) => {
       // Nothing to offer any more, for example after a rejected update.
       if (!data && $("sheet").dataset.kind === "offer") closeSheet();
       offer(data ?? null);
+      break;
+    case "drawing":
+      drawing = data;
+      if (!drawing && mode === "done") show(voice ? "listening" : "idle");
+      refresh();
+      break;
+    case "gone":
+      // The page moved under a drawing. Never cover something else with that.
+      if (
+        !lesson &&
+        !voice &&
+        !busy &&
+        ["idle", "done"].includes(mode) &&
+        $("settings").hidden &&
+        $("sheet").hidden &&
+        !input.value.trim()
+      )
+        notice(data);
       break;
     case "update":
       // Progress stays where it is. Closing it doesn't stop the download.

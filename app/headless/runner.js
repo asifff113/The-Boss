@@ -11,9 +11,17 @@ const {
 const { wheelRest } = require("../pointer");
 const { createOpen } = require("./open");
 const { names: recorder } = require("../recording");
+const { shapes } = require("../drawing");
 
-// Both need Electron (desktop capture and the image clipboard).
-const unsupported = ["copy_region", "record", "keep", "paste"];
+// These need Electron, such as desktop capture, the clipboard or a window.
+const unsupported = [
+  "copy_region",
+  "record",
+  "keep",
+  "paste",
+  ...shapes,
+  "choose",
+];
 const marks = ["label", "box", "line"];
 
 function toScreen(bounds, { x, y }) {

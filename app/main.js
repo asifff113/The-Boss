@@ -203,7 +203,9 @@ const {
   reviewCount,
 } = require("./controls/review");
 const { paste } = require("./paste");
+const { once } = require("node:events");
 const { pieces } = require("./pieces");
+const { Drawing, shapes, choiceOf } = require("./drawing");
 const { terminals } = require("./controls/cost");
 const { createShare, WorkScreen } = require("./share");
 const { capturesOff } = require("./windows-capture");
@@ -461,6 +463,7 @@ function rememberRequest(text) {
   )
     agenda.pause(underway, workplace, came);
   copyMark = driver.copies?.();
+  choice = redrawn = undefined;
   came = [];
   underway = null;
   if (!side && !returning) agenda.note(text);
@@ -1858,6 +1861,8 @@ const lastApp =
   });
 // Without this, the keyboard stays with TB after somebody clicked the bar.
 function hideBar() {
+  // Its button to clear a drawing goes with it.
+  drawing.clear();
   bar.hide();
   if (mac) lastApp.restore(guard.signal, 1).catch(() => {});
 }
@@ -2274,6 +2279,8 @@ function cancel({ keepWarm = true } = {}) {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  // Ending voice between two requests leaves a drawing where it is.
+  if (message || busy || !voice) drawing.clear();
   // Stop is for everything. A pause keeps what can still be carried on.
   if (!message) {
     underway = null;
@@ -2369,7 +2376,9 @@ function finish(message, kind = "done") {
     end(kind, message);
   } else {
     if (kind !== "paused" && kind !== "missed") underway = null;
-    if (lesson || !moveOn(message, kind)) end(kind, message);
+    const question = ["done", "reply"].includes(kind) && asked();
+    if (question) end(...question);
+    else if (lesson || !moveOn(message, kind)) end(kind, message);
   }
   ui("busy", false);
   if (!voice) {
@@ -2544,7 +2553,7 @@ async function capture(signal) {
 // Every picture of the screen, without TB's own pointer in it.
 const media = (kind, arg) =>
   unseen && kind !== "record"
-    ? unseen.read(() => takeMedia(kind, arg))
+    ? unseen.read(() => withoutDrawing(() => takeMedia(kind, arg)))
     : takeMedia(kind, arg);
 async function takeMedia(kind, arg) {
   if (!windowOnly.active) return captureMedia(kind, arg);
@@ -2685,6 +2694,118 @@ function restPointer() {
   if (!pointing) return;
   clearTimeout(pointerTimer);
   pointerTimer = setTimeout(clearOverlay, 900);
+}
+// What TB draws for the person stays until they clear it. It has a window of its
+// own that no picture shows, so a check never takes it for a change on the page.
+let undrawn;
+const withoutDrawing = (picture) =>
+  undrawn && drawing.active ? undrawn.read(picture) : picture();
+const drawing = new Drawing({
+  open: async (display) => {
+    const win = windowFor("overlay", { focusable: false, ...display.bounds });
+    win.setIgnoreMouseEvents(true);
+    win.setContentProtection(true);
+    undrawn = new Unseen({
+      win,
+      leftOut: () => driver.leftOut(win.getNativeWindowHandle()),
+      showing: () => win.isVisible(),
+    });
+    await once(win.webContents, "did-finish-load");
+    // Between displays with another scale, Windows sizes it for the old one.
+    if (multiple()) win.setBounds(display.bounds);
+    return win;
+  },
+  front: () => (bar.isFocused() ? null : frontNow()),
+  frameOf: (window) => driver.frameOf(window),
+  look: placesNow,
+  // Only what someone does can scroll a page or open another one.
+  used: () => powerMonitor.getSystemIdleTime() < 2,
+  pointer: ({ bounds }) => {
+    const at = screen.getCursorScreenPoint();
+    return {
+      x: ((at.x - bounds.x) * 1000) / bounds.width,
+      y: ((at.y - bounds.y) * 1000) / bounds.height,
+    };
+  },
+  changed: (active) => ui("drawing", active),
+  gone: (text) => {
+    redrawn = text;
+    ui("gone", {
+      title: tr("The page moved"),
+      text: tr(
+        "TB cleared the drawing, because it no longer pointed at the right place.",
+      ),
+      ...(text && { left: { label: tr("Not now"), act: "dismiss" } }),
+      right: text
+        ? { label: tr("Draw it again"), act: "redraw" }
+        : { label: tr("OK"), act: "dismiss" },
+    });
+  },
+});
+// The request whose drawing went away with the page.
+let redrawn;
+// Small pictures of places on the screen, only to notice that a page moved under
+// a drawing. They're compared here and thrown away.
+async function placesNow(places, { id, bounds }) {
+  if (windowOnly.active) return null;
+  const sources = await desktopCapturer.getSources({
+    types: ["screen"],
+    thumbnailSize: {
+      width: 1280,
+      height: Math.round((1280 * bounds.height) / bounds.width),
+    },
+  });
+  const image = (
+    sources.length === 1
+      ? sources[0]
+      : sources.find(({ display_id }) => display_id === String(id))
+  )?.thumbnail;
+  if (!image || image.isEmpty()) return null;
+  const { width, height } = image.getSize();
+  // The bar comes back over the page after each request. It covers a place then,
+  // but the page is still the same.
+  const own = bar.isVisible() && bar.getBounds();
+  const covered = ({ x, y, w, h }) =>
+    own &&
+    bounds.x + (x * bounds.width) / 1000 < own.x + own.width &&
+    bounds.x + ((x + w) * bounds.width) / 1000 > own.x &&
+    bounds.y + (y * bounds.height) / 1000 < own.y + own.height &&
+    bounds.y + ((y + h) * bounds.height) / 1000 > own.y;
+  return places.map((place) => {
+    if (covered(place)) return null;
+    const { x, y, w, h } = place;
+    const left = Math.max(0, Math.floor((x * width) / 1000)),
+      top = Math.max(0, Math.floor((y * height) / 1000));
+    return image
+      .crop({
+        x: Math.min(left, width - 1),
+        y: Math.min(top, height - 1),
+        width: Math.max(1, Math.min(width - left, (w * width) / 1000) | 0),
+        height: Math.max(1, Math.min(height - top, (h * height) / 1000) | 0),
+      })
+      .toBitmap();
+  });
+}
+// A question from the AI, with answers to press. The bar only sends back which
+// one, and the request itself never leaves this process.
+let choice;
+function asked() {
+  if (choice?.token !== epoch) return null;
+  const { question, options } = choice;
+  // A notice has no sign that TB is still listening.
+  if (voice)
+    return ["reply", [question, ...options.map((o) => "- " + o)].join("\n")];
+  const button = (i) => ({ label: options[i], act: "pick:" + i });
+  return [
+    "notice",
+    {
+      title: question,
+      text: tr("Pick one, or say its name."),
+      left: button(0),
+      ...(options.length === 3 && { middle: button(1) }),
+      right: button(options.length - 1),
+    },
+  ];
 }
 // Ctrl+Escape is the Start menu, and Windows+T goes to the taskbar, which also
 // brings back a hidden one. Start closes if it gets its keys twice.
@@ -2990,6 +3111,9 @@ function doing({ action, text }) {
       scroll: "Scrolling",
       copy_region: "Taking a screenshot",
       record: "Recording",
+      circle: "Drawing",
+      arrow: "Drawing",
+      sketch: "Drawing",
     }[action] || "Working",
   );
 }
@@ -3038,7 +3162,11 @@ function countInput() {
 }
 async function act(steps, localOnly = false, checkCapture) {
   validate(steps);
-  if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
+  if (
+    !steps.every((s) =>
+      ["label", "line", "box", ...shapes, "choose", "wait"].includes(s.action),
+    )
+  )
     acted = true;
   steps = pieces.fill(steps);
   const current = lesson;
@@ -3411,6 +3539,8 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     if (token !== epoch) throw Error("Cancelled");
     const pointerInput = a.includes("click") || a === "scroll";
     physical = pointerInput || ["press", "type", "move", "open"].includes(a);
+    // What TB does next can change the page under its drawing.
+    if ((physical && a !== "move") || a === "paste") drawing.clear();
     if (voice && ownPointer && driver.typing()) guard.concurrent = true;
     // Without a place, it means where the person is pointing.
     if (!ownPointer && pointerInput && s.x == null) {
@@ -3442,7 +3572,9 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     }
     if (
       (driver.hypr && a === "open") ||
-      !["label", "line", "box", "open", "record"].includes(a)
+      !["label", "line", "box", ...shapes, "choose", "open", "record"].includes(
+        a,
+      )
     )
       await check();
     status(doing(s));
@@ -3636,6 +3768,27 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     }
     if (["label", "box", "line"].includes(a)) {
       mark(s);
+      continue;
+    }
+    if (shapes.includes(a)) {
+      await drawing.add(s, {
+        by: request ?? token,
+        text: request?.text,
+        display: shared(),
+      });
+      if (token !== epoch) throw Error("Cancelled");
+      result =
+        "Drawn. It stays on the person’s screen until they clear it, and your pictures leave it out. Don’t draw it again.";
+      continue;
+    }
+    if (a === "choose") {
+      // A live conversation has no words to add the answer to.
+      if (request?.text)
+        choice = { token, request: request.text, ...choiceOf(s.text) };
+      result =
+        choice?.token === token
+          ? "The question is on the person’s screen with its answers. End here with the same question."
+          : "Nothing was shown. Ask this in your answer instead.";
       continue;
     }
     if (a === "copy_region") {
@@ -4126,6 +4279,7 @@ function connect() {
         cutScroll(text) ||
         forgetsAll(spoken(text)) ||
         !!shortcuts.keeps(text) ||
+        drawing.clears(spoken(text)) ||
         !!(task && managesTasks(task)) ||
         numberCommand(text, numbers.active) !== undefined ||
         isWorkflow(text)
@@ -4144,6 +4298,12 @@ function connect() {
       if (spokenStop(text)) {
         stop();
         return tr("Stopped");
+      }
+      if (drawing.clears(spoken(text))) {
+        drawing.clear();
+        request = undefined;
+        acted = true;
+        return tr("Cleared");
       }
       if (learningCommand(text)) {
         request = null;
@@ -4234,7 +4394,9 @@ function connect() {
       const end = () =>
         finish(
           tr(message),
-          acted && message.length <= 48 && !/[\n?]|^Paused\b/.test(message)
+          (acted || (drawing.active && drawing.by === request)) &&
+            message.length <= 48 &&
+            !/[\n?]|^Paused\b/.test(message)
             ? "done"
             : "reply",
         );
@@ -4815,6 +4977,10 @@ async function computerCommand(task) {
     }
   }
 }
+function clearDrawing() {
+  drawing.clear();
+  if (!busy) end("done", tr("Cleared"));
+}
 ipcMain.on("command", (event, input, editor) => {
   if (!fromBar(event) || typeof input !== "string") return;
   if (!input.trim()) return;
@@ -4831,11 +4997,14 @@ ipcMain.on("command", (event, input, editor) => {
     }
     return runBrowser(command);
   }
+  if (drawing.clears(spoken(input))) return clearDrawing();
   const work = taskCommand(input);
   if (work && managesTasks(work)) return void manageTask(work);
   rememberRequest(input);
   return run(input, request.number);
 });
+const picked = (option) =>
+  `${choice.request}\nAsked “${choice.question}”, they answered: ${option}`;
 // Buttons in the bar only name a step. They never carry a request or approve.
 let confirmUpdate;
 let updateSequence = 0;
@@ -4875,6 +5044,16 @@ ipcMain.on("next", (event, act, updateRequest) => {
   }
   if (act.startsWith("setup:")) return openSetup(act.slice(6));
   if (act === "listen") return ui("listen");
+  if (act === "clear") return clearDrawing();
+  if (act === "redraw" || act.startsWith("pick:")) {
+    if (lesson || busy || reviewing()) return;
+    const option = choice?.options[["pick:0", "pick:1", "pick:2"].indexOf(act)];
+    const text = act === "redraw" ? redrawn : option && picked(option);
+    choice = redrawn = undefined;
+    if (!text) return;
+    rememberRequest(text);
+    return run(text, request.number);
+  }
   if (act === "resume" || act === "drop") {
     if (!lesson && !busy && managesTasks({ kind: act }))
       manageTask({ kind: act });
@@ -5071,6 +5250,7 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  drawing.clear();
   clearThinkingBar();
   visibility?.cancelFocus?.();
   browser.close();
@@ -5267,6 +5447,7 @@ else
     function displayChanged(_, display, metrics) {
       if (bar.isDestroyed()) return;
       if (unchanged(display, metrics)) return position();
+      drawing.clear();
       if (
         busy ||
         voice ||

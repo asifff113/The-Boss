@@ -2,7 +2,7 @@
 
 # Every screen
 
-112 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
+117 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
 
 - [Setup](#setup) (8)
 - [Choose your AI](#choose-your-ai) (18)
@@ -10,7 +10,7 @@
 - [Practice](#practice) (5)
 - [The bar](#the-bar) (11)
 - [Asking first](#asking-first) (8)
-- [On screen marks](#on-screen-marks) (4)
+- [On screen marks](#on-screen-marks) (9)
 - [Settings](#settings) (20)
 - [Menus](#menus) (6)
 - [When something is off](#when-something-is-off) (16)
@@ -384,6 +384,36 @@
 `mark-numbers` · Say the number to click it.
 
 <img src="screens/mark-numbers.jpg" width="500" alt="Numbers" />
+
+### Circle
+
+`draw-circle` · For one thing. Stays until you clear it.
+
+<img src="screens/draw-circle.jpg" width="500" alt="Circle" />
+
+### Arrow
+
+`draw-arrow` · Shows how two things belong together.
+
+<img src="screens/draw-arrow.jpg" width="500" alt="Arrow" />
+
+### Sketch
+
+`draw-sketch` · Explains with a few lines, in an empty place.
+
+<img src="screens/draw-sketch.jpg" width="500" alt="Sketch" />
+
+### More than one match
+
+`draw-which` · Asks before it draws in the wrong place.
+
+<img src="screens/draw-which.jpg" width="500" alt="More than one match" />
+
+### The page moved
+
+`draw-moved` · A drawing never points at the wrong thing.
+
+<img src="screens/draw-moved.jpg" width="500" alt="The page moved" />
 
 ## Settings
 

@@ -79,6 +79,7 @@ sky.on("mark", (s, pixel) => {
     }
     return;
   }
+  if (["circle", "arrow", "sketch"].includes(s.action)) return drawShape(s);
   const el = add(s.action);
   const { x, y } = overlayPoint(s, pixel);
   if (s.action === "label") {

@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.35**.
+This guide describes **TB 0.9.36**.
 
 **On this page**
 
@@ -35,7 +35,7 @@ TB is a free, open-source app for Mac, Windows and Linux. You say or type what y
 
 **What it doesn’t do, on purpose**
 
-- It doesn’t run commands that an AI wrote in a shell. An AI can only use [the 16 actions](#the-16-actions).
+- It doesn’t run commands that an AI wrote in a shell. An AI can only use [the 20 actions](#the-20-actions).
 - It doesn’t work in the background on an app you can’t see. It acts on the screen in front of you.
 - It doesn’t switch to another AI by itself, and it never falls back from a private one to one in the cloud.
 - It doesn’t have an account, a server or analytics of its own.
@@ -120,7 +120,7 @@ flowchart TD
 
 **A live conversation is different.** With Gemini Live or OpenAI Realtime, the AI hears you directly. Gemini Live also gets your screen about once a second while it listens. Google is asked to look at those pictures closely, because small buttons and text would be too blurry otherwise. After each step it gets the new picture in full detail. If Google sends back nothing at all, TB looks again and asks up to twice more. It never says “Done” because of a missing answer. The checks, the questions and Stop are the same. If Google supplies matching written text, the finished reply can restore missing spaces between transcription fragments. This never changes a command.
 
-### The 16 actions
+### The 20 actions
 
 An AI has one tool, called `desktop`, and these are the only things it can do with it.
 
@@ -133,6 +133,8 @@ An AI has one tool, called `desktop`, and these are the only things it can do wi
 | `press` | Presses keys, such as Command + C | Only keys on a fixed list |
 | `type` | Types text | 5,000 characters |
 | `label`, `box`, `line` | Points something out to you | They never click |
+| `circle`, `arrow`, `sketch` | Draws on the screen until you clear it | Windows only. Never click. Up to 40 lines and 400 points inside the shared screen, and a text of up to 80 characters |
+| `choose` | Asks which of several things you mean | Windows only. The only step of a call. One short question with two or three answers |
 | `copy_region` | Copies an image of part of the screen to the clipboard | Requires a position, width and height. Missing coordinates never mean the whole screen. |
 | `record` | Records the screen without sound, not on Windows (see REC-5) | 1 to 15 seconds |
 | `keep` | Keeps the text that was just copied, under a short name | Windows only. The last step of a call. Only text copied since the request began, up to 200,000 characters and 30 texts |
@@ -826,6 +828,28 @@ If you name a button exactly, TB looks for it on your computer first. It can loo
 | **MARK-3** | The local search needs one match. It can’t choose between two controls with the same name or assume the first is unique if it runs out of time or reaches a search limit. |
 | **MARK-4** | A mark doesn’t cover what it points at. |
 
+### Drawing
+
+On Windows, TB can also draw. Say “Circle the total”, “Draw an arrow from here to the Export button” or “Sketch how these numbers compare”. It draws with thick blue lines, as if by hand, and the drawing stays while you look at it. Say or type “clear the drawing”, or press **Clear** in the bar.
+
+| Drawing | For |
+| --- | --- |
+| Circle | One thing, such as a number |
+| Arrow | How to get from one thing to another |
+| Sketch | An idea in a few simple lines, such as two bars |
+
+These are pictures on top of your screen. TB doesn’t draw inside another app, such as Paint. They aren’t in screenshots, recordings or a shared screen, so other people in a call don’t see them.
+
+| Rule | What must stay true |
+| --- | --- |
+| **MARK-5** | A drawing takes no clicks and isn’t in any picture for an AI. It needs no question first, because it changes nothing. |
+| **MARK-6** | It stays until you clear it, press Stop or close the bar. While it’s up, **Clear** is in the bar whenever TB isn’t working. |
+| **MARK-7** | It never points at the wrong thing. If the page scrolls or its window moves, the drawing goes and TB offers to draw it again. It also goes before TB itself clicks, types, scrolls or opens something. |
+| **MARK-8** | The next request that draws replaces it. “Also”, “too” or “add” keeps it. |
+| **MARK-9** | If several things fit, the AI asks instead of guessing. The bar sends back only which answer you pressed. While TB listens, you say it. |
+
+While TB listens or works, a drawing whose page moved goes without a message. A page that something other than you moves, such as a video or an autoscroll, isn’t noticed until you use the mouse or keyboard. The small AI that runs on this PC can’t draw.
+
 ### Screens
 
 <table>
@@ -834,9 +858,18 @@ If you name a button exactly, TB looks for it on your computer first. It can loo
 <td align="center" width="33%"><img src="design/screens/mark-box.jpg" width="280" alt="Box"><br>Box<br><code>mark-box</code></td>
 <td align="center" width="33%"><img src="design/screens/mark-line.jpg" width="280" alt="Underline"><br>Underline<br><code>mark-line</code></td>
 </tr>
+<tr>
+<td align="center" width="33%"><img src="design/screens/draw-circle.jpg" width="280" alt="Circle"><br>Circle<br><code>draw-circle</code></td>
+<td align="center" width="33%"><img src="design/screens/draw-arrow.jpg" width="280" alt="Arrow"><br>Arrow<br><code>draw-arrow</code></td>
+<td align="center" width="33%"><img src="design/screens/draw-sketch.jpg" width="280" alt="Sketch"><br>Sketch<br><code>draw-sketch</code></td>
+</tr>
+<tr>
+<td align="center" width="33%"><img src="design/screens/draw-which.jpg" width="280" alt="Which one"><br>Which one<br><code>draw-which</code></td>
+<td align="center" width="33%"><img src="design/screens/draw-moved.jpg" width="280" alt="The page moved"><br>The page moved<br><code>draw-moved</code></td>
+</tr>
 </table>
 
-**Code and tests.** [overlay.js](app/overlay.js), [label.js](app/label.js) and [label.css](app/label.css) draw the marks. [map.js](app/controls/map.js) finds a button by its name. [pointing.js](app/pointing.js) and its [worker](app/label-worker.js) read text in a picture, on your computer. Tests: [pointing pool](test/pointing-pool.test.js), [control guard](test/control-guard.test.js).
+**Code and tests.** [overlay.js](app/overlay.js), [label.js](app/label.js) and [label.css](app/label.css) draw the marks. [drawing.js](app/drawing.js) checks a drawing and notices when it has to go, and [ink.js](app/ink.js) draws it. [map.js](app/controls/map.js) finds a button by its name. [pointing.js](app/pointing.js) and its [worker](app/label-worker.js) read text in a picture, on your computer. Tests: [drawing](test/drawing.test.js), [pointing pool](test/pointing-pool.test.js), [control guard](test/control-guard.test.js), and the [smoke test](scripts/smoke-draw.js) in real windows.
 
 ## Numbers
 
@@ -1339,6 +1372,7 @@ Things we know about. [The roadmap](ROADMAP.md) says what comes next, and [the o
 | Step or action | One thing TB does, such as a click |
 | Question, review or approval | The window that asks before something that matters. The code says review |
 | Mark | A label, box or line on your screen. It never clicks |
+| Drawing | A circle, arrow or sketch that stays on your screen until you clear it |
 | Overlay | The see-through window that marks are drawn in |
 | Control | A button, link, tab or similar that TB knows by name |
 | Frame | One picture of the screen |

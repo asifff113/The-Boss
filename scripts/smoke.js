@@ -111,6 +111,7 @@ const thinking = { turn: null };
     async ask(...args) {
       const { turn } = thinking;
       if (!turn) return super.ask(...args);
+      turn.asked = args[0];
       this.status("Thinking…");
       if (!(await this.frame())) return turn.looked.reject(Error("No frame"));
       turn.looked.resolve();
@@ -1613,8 +1614,18 @@ app
         thinking.turn = null;
         await run('sky.send("stop")');
       }
-      if (process.platform === "win32")
+      if (process.platform === "win32") {
         await require("./smoke-paste")({ bar, driver, send, check, thinking });
+        await require("./smoke-draw")({
+          bar,
+          driver,
+          run,
+          send,
+          check,
+          until,
+          thinking,
+        });
+      }
     } finally {
       thinking.turn = null;
       await run(

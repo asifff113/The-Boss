@@ -6,6 +6,7 @@ const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
 const { findAppWindow, findStartApp, refresh } = require("./start-apps");
 const { nameable, pieces } = require("./pieces");
+const { shapes, shapeProblem, choiceOf } = require("./drawing");
 const folders = ["desktop", "downloads", "documents", "pictures", "videos"];
 const programs = {
   calendar: ["Calendar", "outlookcal:"],
@@ -395,6 +396,8 @@ const actions = [
   "label",
   "box",
   "line",
+  ...shapes,
+  "choose",
   "copy_region",
   "record",
   "keep",
@@ -403,9 +406,12 @@ const actions = [
 ];
 // Only Windows tells whether something new was copied.
 const keepsTexts = process.platform === "win32";
+// Only there can TB tell that the page moved away under a drawing.
+const draws = process.platform === "win32";
 const offered = (name) =>
   (ownRecorder || name !== "record") &&
-  (keepsTexts || !["keep", "paste"].includes(name));
+  (keepsTexts || !["keep", "paste"].includes(name)) &&
+  (draws || ![...shapes, "choose"].includes(name));
 const { effects } = require("./controls/cost");
 const number = { type: "number", minimum: 0, maximum: 1000 };
 const maxSteps = 8;
@@ -445,8 +451,18 @@ const tool = {
                 appNames.join(", ") +
                 (keepsTexts
                   ? ". For keep, a short name for the copied text. For paste, one kept name, or several joined by +"
+                  : "") +
+                (draws
+                  ? ". For circle, arrow and sketch, an optional short caption. For choose, a short question and two or three short answers, separated by |"
                   : ""),
             },
+            ...(draws && {
+              path: {
+                type: "string",
+                description:
+                  "Only for arrow and sketch. x,y points from 0 to 1000 with spaces between them. An arrow is one line from its start to its tip. A sketch can have several lines, separated by |, such as “100,200 300,200 | 200,100 200,300”.",
+              },
+            }),
             dy: {
               type: "integer",
               minimum: -3000,
@@ -542,6 +558,7 @@ const repeats = (before, now) =>
       step.ref === old.ref &&
       step.text === old.text &&
       step.dy === old.dy &&
+      step.path === old.path &&
       Math.abs((step.x ?? 0) - (old.x ?? 0)) <= 25 &&
       Math.abs((step.y ?? 0) - (old.y ?? 0)) <= 25
     );
@@ -643,6 +660,13 @@ function validate(steps) {
             " To paste what’s on the clipboard, press primary+v.",
         );
     }
+    const wrong = shapes.includes(a) && shapeProblem(s);
+    if (wrong) throw new InvalidPlan("Invalid drawing", wrong);
+    if (a === "choose" && (steps.length > 1 || !choiceOf(s.text)))
+      throw new InvalidPlan(
+        "Invalid question",
+        "choose comes alone, with text as one short question and two or three answers of up to 24 characters, separated by |.",
+      );
     if (a === "open") {
       const tab = process.platform === "win32" && whichTab(s.text);
       if (tab) {
@@ -727,7 +751,15 @@ function nextLook(steps) {
   return end < 0 ? steps.length : end;
 }
 // These cause nothing by themselves.
-const harmless = ["open", "move", "scroll", "wait", "keep"];
+const harmless = [
+  "open",
+  "move",
+  "scroll",
+  "wait",
+  "keep",
+  ...shapes,
+  "choose",
+];
 // Only model tool calls must declare an effect. TB's own commands
 // are checked locally without a model supplying their consequences.
 function validateModel(steps) {

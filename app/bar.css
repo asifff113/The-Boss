@@ -106,7 +106,8 @@
   opacity: 1;
   width: 30px;
 }
-#carry {
+#carry,
+#clear {
   white-space: nowrap;
 }
 
