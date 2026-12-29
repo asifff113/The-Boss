@@ -1,4 +1,5 @@
 const { quickCommand, withoutTrailingPunctuation } = require("./languages");
+const { keepsScrolling } = require("./scrolling");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
 const { findAppWindow, findStartApp, refresh } = require("./start-apps");
@@ -347,9 +348,20 @@ class LocalCommands {
     if (/^press (?:next|prior)$/.test(spoken(input))) return;
     return local(input);
   }
-  completed(step) {
+  // “Keep scrolling up”, or “keep going” and “faster” soon after a scroll.
+  keeps(input) {
+    const { previous } = this;
+    const recent = previous && this.now() - previous.at < 15000;
+    return keepsScrolling(spoken(input), recent ? previous : null);
+  }
+  // `pace` is set for scrolling that went on.
+  completed(step, pace) {
     if (step.action === "scroll" && step.dy)
-      this.previous = { at: this.now(), direction: Math.sign(step.dy) };
+      this.previous = {
+        at: this.now(),
+        direction: Math.sign(step.dy),
+        ...(pace && { pace }),
+      };
   }
 }
 const actions = [

@@ -7,6 +7,7 @@ const { numberCommand } = require("./controls/numbers");
 // may be only the start. Those wait, and so does anything for the AI.
 function complete(text, shortcuts) {
   if (["show", "hide"].includes(numberCommand(text))) return true;
+  if (shortcuts.keeps?.(text)?.sure) return true;
   const step = shortcuts.peek(text);
   if (["scroll", "open", "copy_region"].includes(step?.action)) return true;
   return (

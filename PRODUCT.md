@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.29**.
+This guide describes **TB 0.9.30**.
 
 **On this page**
 
@@ -249,7 +249,7 @@ TB doesn’t have an AI of its own. You choose one, and you can change it whenev
 
 **What the private AI does with a request.** It first decides from your words alone whether you want an answer or want something done. Then it either explains what it sees, or acts step by step. It’s a small model. It finds single buttons well and often loses its way in longer tasks. [The results](docs/desktop-benchmarks.md#the-private-ai-on-this-computer) show how often.
 
-**Follow-up questions.** With an API key, ChatGPT or your own server, TB remembers the conversation while the connection is open. With a key or your own server, that’s the last four questions and answers. A request you interrupt counts too, so “No, make it green” still makes sense. If you ask in English about something it just said, it can answer from memory without another picture of your screen.
+**Follow-up questions.** With an API key, ChatGPT or your own server, TB remembers the conversation: the last ten questions and answers, or four with the AI on your computer. It stays after a pause, **Stop** or an error, for up to 30 minutes. A request that ended early counts too, so “No, make it green” or “go on with that” still makes sense. It’s kept in memory only, and another AI, model or server never gets it. Say or type “forget everything” to erase it. A live voice conversation remembers only while it’s connected. If you ask in English about something it just said, it can answer from memory without another picture of your screen.
 
 **From before 0.9.** If someone connected Ollama, MonstarX Studio or MiniCPM Live in 0.8, it keeps working. New connections to Ollama and Studio go through **Connect your own server**. MiniCPM Live can’t be chosen any more.
 
@@ -462,7 +462,7 @@ When detecting the start of a local request, TB limits how much a short noise li
 | **VOICE-9** | Voice is never the only way. Anything you can say, you can type. |
 | **VOICE-10** | While you pause in the middle of a request, the bar keeps listening and Stop stays in reach. Nothing goes to an AI until the pause is over. A live voice connection hears you the whole time, and decides by itself when you’re done. |
 | **VOICE-11** | Releasing the screen after a request leaves the microphone alone, even if it’s still starting. If the cancelled request was still opening the screen, the next request can start immediately. A late screen belongs only to the cancelled request and is released. Stop releases both the screen and the microphone. |
-| **VOICE-12** | A final, standalone local voice command to stop ends the current session without a new picture, model request or desktop action. A partial transcript, typed message or late result from an older turn cannot trigger it. |
+| **VOICE-12** | A final, standalone local voice command to stop ends the current session without a new picture, model request or desktop action. A partial transcript, typed message or late result from an older turn cannot trigger it. While TB keeps scrolling, “stop” ends only the scrolling. |
 | **VOICE-13** | When speech is turned into text on your computer, only recognized words interrupt a request that’s under way. No new step starts until it’s clear whether a sound was speech. A sound that’s only half read isn’t clear yet. If a noise goes on without words, the work goes on too. If that can’t be found out, the request stops and the bar says why. **Stop** and Esc never wait for that. |
 | **VOICE-14** | Speech that’s turned into text on your computer is always read as English, in one pass. The AI always answers in English, whatever is on the screen. |
 | **VOICE-15** | One spoken request can last up to 2 minutes. If you’re still talking then, TB sends what it has. The rest isn’t used until you pause, so it can’t cancel your request. **Stop** and Esc always work. |
@@ -520,6 +520,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 | **CMD-8** | Sentence endings such as 。, ！ and ？ work on complete commands. A period that names a key, as in `press primary+.`, stays part of the shortcut. Only complete commands match. |
 | **CMD-9** | On Windows, “Open the Start menu” and “Show the taskbar” work without an AI, also if the taskbar hides itself. If an app has several windows, say which one: “Go to the second window of ChatGPT”, “Switch to the other Chrome window”. Windows are counted in the order they were opened while TB is running. For those that were open before, TB can only guess the order. You can also ask for one by words in its title. TB reads titles only then, on your computer, and never sends them. If that window isn’t there, TB says so and opens nothing. |
 | **CMD-10** | On Windows, “Show me all the ChatGPT windows” and “Go to the taskbar and press the ChatGPT icon, but don’t go to any window” show small pictures of that app’s windows above the taskbar. None of them opens. “Show me all the windows” opens Task View with every open window, and “…and then move one by one” goes through them, about one per second. There, “next window” and “previous window” move on, and “press Enter” opens the chosen one. Elsewhere, they go to the next or previous window. All of this works without an AI. |
+| **CMD-11** | “Keep scrolling up”, “continue scroll up” or “scroll down slowly” goes on until you say **stop**, ask for something else, click or press a key, or until the page ends, at most 5 minutes. A sound holds it back until it’s clear what it was. “Keep going”, “faster”, “slower” and “the other way” work for 15 seconds after a scroll. On Windows and on a Mac that lets TB see the screen, TB notices the end by comparing small pictures of the area around the pointer. They’re never saved or sent. |
 
 ### Screens
 

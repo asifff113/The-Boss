@@ -13,7 +13,7 @@ reset zoom
 open downloads
 ```
 
-[TB 0.9.29](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
+[TB 0.9.30](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
 
 ## What runs locally?
 
@@ -125,7 +125,9 @@ Check the steps below the bar. You can edit the whole command before you save it
 | `scroll down` · `scroll up 400` | Scroll under the pointer. The default amount is 600. Accepts integers up to 3000. Actual distance depends on the system. |
 | `scroll down a bit` · `scroll up a little` | A smaller scroll of 200. |
 | `a little more` · `a bit more` | Scroll another 200 in the same direction within 15 seconds of a successful local scroll. An intervening command or **Stop** clears the direction. |
-| `scroll to the top` · `scroll to the bottom` | Jump to the beginning or end in the focused app. |
+| `keep scrolling up` · `continue scrolling down` · `scroll down slowly` | Keep scrolling under the pointer until you say **stop**, click, press a key or ask for something else, or the page ends. |
+| `keep going` · `faster` · `slower` · `the other way` | Go on from the last scroll, within 15 seconds. The last three need scrolling that kept going. |
+| `scroll to the top` · `scroll all the way up` · `scroll to the bottom` | Jump to the beginning or end in the focused app. |
 | `page up` · `page down` · `press the left arrow key` | Send a page key or any of the four arrows. ChatGPT with local Whisper can send a single arrow key without taking a screenshot. |
 | `click` · `double click` · `right click` | Click at the current pointer. Place the pointer first, then submit with Enter. |
 | `switch apps` | Send Command+Tab on Mac or Alt+Tab on Windows and Linux. |

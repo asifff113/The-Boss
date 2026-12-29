@@ -58,6 +58,7 @@ const {
   places,
   programs,
   validate,
+  spoken,
 } = require("./commands");
 const { saveFile } = require("./save-file");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
@@ -116,6 +117,8 @@ const {
   listensOnOpen,
 } = require("./providers");
 const { scrollCheck } = require("./controls/outcome");
+const { keepScrolling, stopsScrolling } = require("./scrolling");
+const { Memory, forgetsAll } = require("./memory");
 const {
   WindowOnly,
   scopedBatch,
@@ -2807,6 +2810,100 @@ async function act(steps, localOnly = false, checkCapture) {
     throw error;
   }
 }
+// Another AI, model or server never gets what was said to this one.
+const memory = new Memory(() => {
+  const id = provider();
+  return JSON.stringify([
+    id,
+    modelSettings(config, providerEnv)[id] || chosen,
+    chosenEffort(config, id),
+    id === "custom" ? config.customBaseUrl : "",
+  ]);
+});
+function forgetConversation() {
+  memory.forget();
+  live?.forget?.();
+  underway = null;
+  agenda.clear();
+  request = undefined;
+  return tr("Forgotten");
+}
+// When something that was said ended the scrolling, so “stop” is about that.
+let scrollCut = -Infinity,
+  scrolling = 0;
+const cutScroll = (text) =>
+  (scrolling > 0 || performance.now() - scrollCut < 6000) &&
+  stopsScrolling(spoken(text));
+// A small picture of what's around the pointer, only to notice the end of a
+// page. It's compared here and thrown away. Where a system would ask people to
+// share their screen for it, scrolling goes on until they stop it.
+async function aroundPointer() {
+  if (!(windows || (mac && permissionState().screen === "granted")))
+    return null;
+  const display = pointerDisplay();
+  const { bounds } = display;
+  const size = {
+    width: 480,
+    height: Math.round((480 * bounds.height) / bounds.width),
+  };
+  const sources = await desktopCapturer.getSources({
+    types: ["screen"],
+    thumbnailSize: size,
+  });
+  const source =
+    sources.length === 1
+      ? sources[0]
+      : sources.find(({ display_id }) => display_id === String(display.id));
+  if (!source || source.thumbnail.isEmpty()) return null;
+  const { width, height } = source.thumbnail.getSize();
+  const at = screen.getCursorScreenPoint();
+  const w = Math.round(width / 3),
+    h = Math.round(height / 2);
+  const within = (value, most) =>
+    Math.max(0, Math.min(most, Math.round(value)));
+  return source.thumbnail
+    .crop({
+      x: within(((at.x - bounds.x) / bounds.width) * width - w / 2, width - w),
+      y: within(
+        ((at.y - bounds.y) / bounds.height) * height - h / 2,
+        height - h,
+      ),
+      width: w,
+      height: h,
+    })
+    .toBitmap();
+}
+async function scrollOn(plan) {
+  const token = epoch;
+  const { signal } = guard;
+  const before = guard.hands();
+  const step = { action: "scroll", dy: plan.direction * 200 };
+  scrolling++;
+  try {
+    const why = await keepScrolling(plan, {
+      signal,
+      scroll: (dy) => act([{ action: "scroll", dy }], true),
+      look: aroundPointer,
+      now: () => performance.now(),
+      wait: delay,
+      taken: () => {
+        const now = guard.hands();
+        return now.clicks !== before.clicks || now.strokes !== before.strokes;
+      },
+    });
+    return tr(why === "end" ? "That’s the end" : "Stopped scrolling");
+  } catch (error) {
+    // Typing or taking the mouse is how people end it, not a problem.
+    if (token === epoch && error.message === "Paused · You took control")
+      return tr("Stopped scrolling");
+    throw error;
+  } finally {
+    scrolling--;
+    // “Faster” and “keep going” are about this one. Stop forgets it.
+    if (token === epoch || busy) shortcuts.completed(step, plan.pace);
+    if (token !== epoch && busy) scrollCut = performance.now();
+  }
+}
 // A workflow resolves names as the desktop changes. Keep ownership of the
 // desktop and the expected pointer for the entire sequence, including waits.
 async function runBatch(steps, localOnly, resolveStep, checkCapture) {
@@ -3656,6 +3753,7 @@ function connect() {
     cancel,
     working: () => busy,
     shortcuts,
+    memory,
     pause: () => config.speechPause ?? "",
     // Whoever thinks for a moment and goes on still means one request, unless
     // TB already did something, or asks about it.
@@ -3664,6 +3762,9 @@ function connect() {
       const task = taskCommand(text);
       return (
         spokenStop(text) ||
+        cutScroll(text) ||
+        forgetsAll(spoken(text)) ||
+        !!shortcuts.keeps(text) ||
         !!(task && managesTasks(task)) ||
         numberCommand(text, numbers.active) !== undefined ||
         isWorkflow(text)
@@ -3672,6 +3773,12 @@ function connect() {
     // Only current, final local transcripts reach this hook. Consume Stop
     // before remembering a request, running a workflow or taking a picture.
     workflow: (text) => {
+      // They were scrolling, and only want that to end.
+      if (cutScroll(text) || /^stop scrolling$/.test(spoken(text))) {
+        scrollCut = -Infinity;
+        request = undefined;
+        return tr("Stopped scrolling");
+      }
       if (spokenStop(text)) {
         stop();
         return tr("Stopped");
@@ -3688,7 +3795,9 @@ function connect() {
         request = undefined;
         return tr("Type browser commands in the bar.");
       }
-      const task = taskCommand(text);
+      if (forgetsAll(spoken(text))) return forgetConversation();
+      const scrolls = shortcuts.keeps(text);
+      const task = !scrolls?.sure && taskCommand(text);
       if (task && managesTasks(task)) {
         const token = epoch;
         managing = true;
@@ -3698,6 +3807,8 @@ function connect() {
       }
       rememberRequest(text);
       acted = false;
+      if (scrolls && request.number === undefined)
+        return followScreen({ pointer: true }).then(() => scrollOn(scrolls));
       if (!isWorkflow(text)) {
         // Built-in commands are over at once.
         const local = request.number !== undefined || shortcuts.match(text);
@@ -4436,8 +4547,14 @@ async function run(input, command) {
   }
   if (browserCommand(input))
     return end("note", tr("Type browser commands in the bar."));
+  if (forgetsAll(spoken(input))) {
+    if (live) live.interrupt();
+    else cancel();
+    return end("note", forgetConversation());
+  }
   acted = false;
   if (command === undefined) numbers.clear();
+  const scrolls = command === undefined && shortcuts.keeps(input);
   const step =
     command === undefined
       ? shortcuts.match(input)
@@ -4446,7 +4563,7 @@ async function run(input, command) {
   const saved = isWorkflow(input);
   // File operations stay local on GNOME. Replay still requests sharing.
   const localWorkflow = driver.gnome && saved && managesWorkflows(input);
-  if (!saved && !step && !configured() && !target) {
+  if (!saved && !step && !scrolls && !configured() && !target) {
     ui("draft", input);
     setup.open("ai");
     return;
@@ -4486,7 +4603,9 @@ async function run(input, command) {
       if (token !== epoch) return;
     }
 
-    await followScreen({ pointer: !!step && atPointer([step]) });
+    await followScreen({
+      pointer: !!scrolls || (!!step && atPointer([step])),
+    });
     if (token !== epoch) return;
     if (windowOnly.active) {
       await rested();
@@ -4494,7 +4613,12 @@ async function run(input, command) {
       await windowOnly.verify();
       if (token !== epoch) return;
     }
-    if (saved) {
+    if (scrolls) {
+      await delay(35);
+      if (token !== epoch) return;
+      const result = await scrollOn(scrolls);
+      if (token === epoch) finish(result);
+    } else if (saved) {
       await delay(35);
       if (token !== epoch) return;
       const { signal } = guard;

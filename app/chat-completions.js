@@ -1,5 +1,6 @@
 const { conversation } = require("./conversation");
 const { untrusted } = require("./certificates");
+const { failed, interrupted } = require("./memory");
 const { Speech, noTranscript } = require("./speech");
 const {
   readMessage,
@@ -77,9 +78,8 @@ const movesOn = ([step, key, ...more]) =>
 const unsure =
   "TB did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.";
 const leavesTraces = ({ action }) => /click|^type$/.test(action);
-// What the history says about a request that never got its answer.
-const interrupted =
-  "The user interrupted this before it was finished. Some of it may be done. Continue it only if the next request is about it.";
+// How many questions and answers go along, as messages.
+const remembered = 20;
 
 // The calls in a reply. Nothing ran yet, so a wrong one can be corrected. An ID
 // that comes back could run something twice, so that ends the request.
@@ -123,6 +123,7 @@ class ChatCompletions {
     this.key = key;
     this.request = request;
     this.history = [];
+    Object.assign(this, this.memory?.load());
     this.rate = this.constructor.rate;
     this.speech = new Speech(
       () => {
@@ -191,7 +192,7 @@ class ChatCompletions {
       // “I meant green” about unfinished work asks for that work, not an answer.
       const dialogue =
         !audio &&
-        this.history.at(-1)?.content !== interrupted &&
+        ![interrupted, failed].includes(this.history.at(-1)?.content) &&
         conversation(text, this.history, this.preferences);
       const messages = dialogue || [
         { role: "system", content: instructions + "\n" + this.preferences },
@@ -415,7 +416,8 @@ class ChatCompletions {
         content: answer,
         ...(this.thinks && { reasoning_content: reasoning ?? "" }),
       },
-    ].slice(-8);
+    ].slice(-remembered);
+    this.memory?.save(this);
   }
   interrupt() {
     // “No, make it green” only makes sense next to the request it corrects.
@@ -425,7 +427,14 @@ class ChatCompletions {
     this.speech.reset();
     this.cancel();
   }
+  // Forget what was said. The connection stays.
+  forget() {
+    this.history = [];
+    this.unfinished = null;
+  }
   close() {
+    if (this.unfinished && !this.closed)
+      this.remember(this.unfinished.text, interrupted);
     this.closed = true;
     this.turn?.abort();
     this.speech.reset();
@@ -434,6 +443,8 @@ class ChatCompletions {
   }
   fail(message) {
     if (this.closed) return;
+    if (this.unfinished) this.remember(this.unfinished.text, failed);
+    this.unfinished = null;
     this.close();
     this.error(message);
   }

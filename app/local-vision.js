@@ -174,6 +174,7 @@ class LocalVision {
     this.shortcuts ??= new LocalCommands();
     this.request = request;
     this.history = [];
+    Object.assign(this, this.memory?.load());
     // TB's own model speaks the same protocol as Studio.
     this.here = this.provider === "here";
     this.studio = this.here || this.provider === "studio";
@@ -572,7 +573,11 @@ class LocalVision {
       { role: "user", content: text },
       { role: "assistant", content: answer },
     ].slice(-8);
+    this.memory?.save(this);
     this.done(answer || "Done");
+  }
+  forget() {
+    this.history = [];
   }
   interrupt() {
     this.round?.abort();

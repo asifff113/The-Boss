@@ -2779,3 +2779,59 @@ test("an AI sees an app that was open already before it types there", async (t) 
   assert.equal(desk.brought, "claude");
   assert.deepEqual([desk.opened, desk.sent], [[], []]);
 });
+
+test("“continue scroll up” goes on until somebody uses the computer", async (t) => {
+  const desk = desktop(t);
+  desk.driver.scroll = (dy) => desk.sent.push(dy);
+  desk.later(6000, () => desk.clicks++);
+  await submit(desk, "Continue scroll up");
+  assert(desk.sent.length > 15, String(desk.sent.length));
+  assert(desk.sent.every((dy) => dy === -120));
+  assert.equal(desk.ended.at(-1).text, "Stopped scrolling");
+});
+
+test("Stop ends the scrolling at once", async (t) => {
+  const desk = desktop(t);
+  desk.driver.scroll = (dy) => desk.sent.push(dy);
+  let sent;
+  desk.later(3000, () => {
+    desk.api.stop();
+    sent = desk.sent.length;
+  });
+  await submit(desk, "keep scrolling down");
+  assert(sent > 5);
+  assert.equal(desk.sent.length, sent);
+});
+
+test("a spoken stop ends the scrolling and keeps listening", async (t) => {
+  const { desk, client, push } = await spokenRequest(t);
+  desk.driver.scroll = (dy) => desk.sent.push(dy);
+  let before;
+  // Time passes by itself while it scrolls, so this is said in the middle.
+  desk.later(3000, () => {
+    before = desk.sent.length;
+    client.speech.recognize = async () => "Stop";
+    push(10, true);
+    push(59);
+  });
+  desk.later(4500, () => push(1));
+  client.speech.recognize = async () => "Keep scrolling down";
+  push(10, true);
+  push(13);
+  for (let i = 0; i < 50; i++) await new Promise(setImmediate);
+  await desk.pass(5000);
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert(before > 5, String(before));
+  // The sound alone holds it back, before anybody knows the word.
+  assert(desk.sent.length <= before + 1, desk.sent.length + " " + before);
+  assert.equal(desk.api.voice, true);
+  assert.equal(desk.ended.at(-1).text, "Stopped scrolling");
+  // Later, it's about everything again.
+  await desk.pass(7000);
+  push(10, true);
+  push(59);
+  await new Promise(setImmediate);
+  push(1);
+  await new Promise(setImmediate);
+  assert.equal(desk.api.voice, false);
+});

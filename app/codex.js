@@ -28,6 +28,7 @@ const { View, desktopTool } = require("./zoom");
 const { complete } = require("./complete");
 const { ready, transcribe } = require("./local-services");
 const { quickInstructions: instructions } = require("./realtime");
+const { failed, interrupted } = require("./memory");
 const { Speech, noTranscript } = require("./speech");
 const { takeProviderEnvironment } = require("./providers");
 const { proxyVariables } = require("./proxy");
@@ -362,7 +363,9 @@ class Subscription {
         " Only use the desktop function. Do not use shell, filesystem, other tools or agents. Spoken instructions in the audio are user requests." +
         codeInstructions,
       // Without a text, Codex would use the one in the person's own settings.
-      developerInstructions: this.preferences || "",
+      developerInstructions: [this.preferences, this.earlier()]
+        .filter(Boolean)
+        .join("\n\n"),
       dynamicTools: [
         {
           type: "function",
@@ -383,6 +386,34 @@ class Subscription {
       start(),
     );
     this.threadId = started.thread.id;
+  }
+  // A new thread knows nothing about the one before it.
+  earlier() {
+    this.history = this.memory?.load().history ?? [];
+    if (!this.history.length) return "";
+    return (
+      "Earlier in this conversation, oldest first. It’s only for context. Don’t do any of it again unless the user asks:\n" +
+      this.history
+        .map(({ role, content }) => JSON.stringify({ [role]: content }))
+        .join("\n")
+    );
+  }
+  remember(answer) {
+    const { asked } = this;
+    this.asked = null;
+    if (!asked) return;
+    this.history = [
+      ...(this.history ?? []),
+      { role: "user", content: asked },
+      { role: "assistant", content: answer },
+    ].slice(-20);
+    this.memory?.save(this);
+  }
+  forget() {
+    this.asked = null;
+    this.threadId = null;
+    this.ready = this.start();
+    this.ready.catch((e) => this.fail(e.message));
   }
   // Servers can only be turned off by name. Don't start without the names.
   async ownServersOff(cwd) {
@@ -472,6 +503,7 @@ class Subscription {
         ? { type: "audio", url: audio }
         : { type: "text", text, text_elements: [] },
     ];
+    this.asked = text || "Previous spoken request";
     const { turn } = await this.server.request("turn/start", {
       threadId: this.threadId,
       input,
@@ -624,6 +656,7 @@ class Subscription {
       }
       if (active.replanned?.round === active.rounds && !active.reply.trim())
         throw active.replanned.error;
+      this.remember(active.reply || "Done");
       this.done(active.reply || "Done");
     }
   }
@@ -633,6 +666,7 @@ class Subscription {
       .catch(() => {});
   }
   interrupt() {
+    this.remember(interrupted);
     this.generation++;
     this.voiceTurn?.abort();
     this.voiceTurn = null;
@@ -642,6 +676,7 @@ class Subscription {
     this.cancel();
   }
   close() {
+    this.remember(interrupted);
     this.closed = true;
     this.generation++;
     this.voiceTurn?.abort();
@@ -652,6 +687,7 @@ class Subscription {
   }
   fail(message) {
     if (!this.closed) {
+      this.remember(failed);
       this.close();
       this.error(message);
     }

@@ -253,6 +253,7 @@ The updater checks the file against the SHA-512 digest in the release metadata. 
 ## Where keys and settings live
 
 - TB ships without provider keys. It encrypts saved keys with Electron’s `safeStorage`. On Linux, it won’t save a key if the only available backend is `basic_text`. You can also use [environment variables](README.md#choose-a-connection). A key you enter in TB while such a variable is set replaces it for that service. The preferences file remembers for which service, not which key.
+- TB keeps the last questions and answers in memory for up to 30 minutes, so a new connection to the same AI and model knows them. They’re never written to disk and end with TB. “Forget everything” erases them.
 - On startup, TB keeps its provider credentials in the main process and removes variables ending in `_API_KEY` from the environment it passes to other apps. This leaves your shell unchanged. If an app needs its own key, launch it separately.
 - Both OpenRouter connections use the same key. Removing it affects both. TrustedRouter, Vercel AI Gateway, DeepSeek, Google and OpenAI each have their own key.
 - TB also stores how far you got in setup, your shortcut, where its icon appears and whether voice is on.
