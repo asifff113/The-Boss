@@ -116,6 +116,21 @@ function verifyResources(root, electronPlatformName, cpu, projectDir) {
         name +
         ". Install dependencies on the target platform before packaging.",
     );
+  const voice =
+    electronPlatformName === "win32" && cpu === "x64"
+      ? ["sherpa-onnx.node", "sherpa-onnx-c-api.dll", "onnxruntime.dll"].map(
+          (file) =>
+            join(
+              root,
+              "app.asar.unpacked",
+              "node_modules",
+              "sherpa-onnx-win-x64",
+              file,
+            ),
+        )
+      : [];
+  if (!voice.every((file) => existsSync(file)))
+    throw Error("The program for the Parakeet voice model is missing.");
   if (electronPlatformName === "win32") {
     if (cpu === "x64" && ported.length < 2)
       console.warn(
@@ -124,6 +139,7 @@ function verifyResources(root, electronPlatformName, cpu, projectDir) {
     for (const [file, machine] of [
       [join(root, "..", "TB.exe"), cpu],
       [binding, cpu],
+      ...voice.map((file) => [file, cpu]),
       [join(root, "llama", "llama-server.exe"), cpu],
       ...require("../app/whisper")
         .programs("win32", cpu)

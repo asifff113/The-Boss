@@ -4,6 +4,7 @@
 const { execFile, spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { win32: path } = require("node:path");
+const { choose, listed, whichWindow, written } = require("./which-window");
 
 // These run commands, change Windows itself or remove programs.
 const barred =
@@ -37,11 +38,17 @@ const barredFile =
   /terminal|powershell|^(?:cmd|pwsh|conhost|openconsole|wsl|bash|mintty|putty|regedit|mmc|explorer|applicationframehost|shellexperiencehost|searchhost|textinputhost)\.exe$|setup|install/i;
 
 let listWindows = () => require("./open-windows").list();
+// What tells one window of an app from another.
+let about = {
+  active: () => require("./open-windows").active(),
+  title: (window) => require("./open-windows").title(window),
+};
 let apps = [],
   loading,
   loadedAt = -Infinity;
-function keep(list, windows) {
+function keep(list, windows, facts) {
   if (windows) listWindows = windows;
+  if (facts) about = facts;
   apps = (Array.isArray(list) ? list : [list])
     .filter(usable)
     .map(({ Name, AppID }) => ({
@@ -83,7 +90,9 @@ function inList(text, exact) {
   if (!name) return;
   const found =
     apps.find(({ key }) => key === whole) ??
-    apps.find(({ key }) => short(key) === name);
+    apps.find(({ key }) => short(key) === name) ??
+    // Speech can come back as “chat GPT”.
+    apps.find(({ key }) => joined(key) === joined(name));
   if (found || exact) return found;
   // “Puku” is Puku Editor, as long as nothing else starts that way.
   const starts = apps.filter(({ key }) => key.startsWith(name + " "));
@@ -91,13 +100,14 @@ function inList(text, exact) {
     ? starts[0]
     : undefined;
 }
+const joined = (key) => key.replace(/ /g, "");
 const program = (file) => words(file.replace(/\.exe$/i, ""));
 // Its window that was used last. Only the names of the program files are
 // compared, so a page or a file with the same name can't be taken for the app.
-function windowOf(app) {
-  if (!apps.length) return;
+function windowsOf(app) {
+  if (!apps.length) return [];
   const own = /\.exe$/i.test(app.id) && path.basename(app.id).toLowerCase();
-  return listWindows().find(
+  return listWindows().filter(
     ({ file }) =>
       !barredFile.test(file) &&
       (own
@@ -106,6 +116,46 @@ function windowOf(app) {
           ? inList(program(file)) === app
           : program(file) === app.key),
   );
+}
+const windowOf = (app) => windowsOf(app)[0];
+// “ChatGPT, window 2”: which app that is and how a step writes it down.
+// `appName` gives the built-in name of an app that has one.
+function findAppWindow(text, { exact = false, appName = (name) => name } = {}) {
+  const { app: name, pick } = whichWindow(text) ?? {};
+  if (!name) return;
+  const known = appName(short(name));
+  if (Object.hasOwn(listed, known))
+    return { app: known, pick, text: written(known, pick) };
+  const app = findStartApp(name, { exact });
+  return app && { app: app.name, pick, text: written(app.name, pick) };
+}
+// Goes to that window. It never opens a new one instead.
+async function openAppWindow(
+  text,
+  { bring = (window) => require("./open-windows").bring(window) } = {},
+) {
+  const { app, pick } = findAppWindow(text, { exact: true }) ?? {};
+  if (!app) throw Error("Unsupported app");
+  const open = Object.hasOwn(listed, app)
+    ? listWindows().filter(({ file }) => file.toLowerCase() === listed[app])
+    : windowsOf(findStartApp(app, { exact: true }));
+  const name = app.replace(/^\w/, (c) => c.toUpperCase());
+  if (!open.length) throw Error(name + " isn’t open.");
+  const found = choose(open, pick, {
+    active: about.active(),
+    title: about.title,
+  });
+  if (!found)
+    throw Error(
+      pick.title
+        ? `No open ${name} window has “${pick.title}” in its title.`
+        : open.length === 1
+          ? name + " has only one window open."
+          : `${name} has only ${open.length} windows open.`,
+    );
+  if (!(await bring(found.window)))
+    throw Error("Could not switch to that " + name + " window.");
+  return found.file;
 }
 // Some apps aren't in the Start menu, but they can be open.
 function findStartApp(text, { exact = false } = {}) {
@@ -159,7 +209,11 @@ async function openStartApp(
   return /\.exe$/i.test(app.id) ? path.basename(app.id) : undefined;
 }
 
+const names = () => apps.map(({ name }) => name);
 module.exports = {
+  names,
+  findAppWindow,
+  openAppWindow,
   findStartApp,
   keep,
   load,

@@ -1,6 +1,8 @@
 // The Windows apps that are open now, from the one used last. TB uses this to
 // go back to one of them instead of opening it again. Names only come from the
-// program files. No title is read, and nothing leaves this computer.
+// program files. A title is only read when somebody asks for a window by it.
+// Nothing leaves this computer.
+const { note } = require("./which-window");
 let api;
 function windows() {
   const ffi = require("koffi");
@@ -15,6 +17,8 @@ function windows() {
   const minimized = user.func("int IsIconic(void *)");
   const style = user.func("int32_t GetWindowLongW(void *, int)");
   const titled = user.func("int GetWindowTextLengthW(void *)");
+  const read = user.func("int GetWindowTextW(void *, void *, int)");
+  const exists = user.func("int IsWindow(void *)");
   const owner = user.func("uint32_t GetWindowThreadProcessId(void *, void *)");
   const active = user.func("void *GetForegroundWindow()");
   const focus = user.func("int SetForegroundWindow(void *)");
@@ -62,6 +66,11 @@ function windows() {
       return found;
     },
     active,
+    exists: (window) => !!exists(window),
+    title(window) {
+      const text = Buffer.alloc(1024);
+      return text.toString("utf16le", 0, read(window, text, 512) * 2);
+    },
     bring(window) {
       if (minimized(window)) show(window, 9 /* SW_RESTORE */);
       // Windows only lets a program do this right after it sent input. An empty
@@ -76,7 +85,10 @@ const system = () =>
   process.platform === "win32" ? (api ??= windows()) : null;
 const list = () => {
   try {
-    return system()?.list() ?? [];
+    const found = system()?.list() ?? [];
+    // Remember in which order they were opened.
+    note(found, api?.exists);
+    return found;
   } catch {
     return [];
   }
@@ -93,4 +105,6 @@ async function bring(
   }
   return false;
 }
-module.exports = { bring, list };
+const title = (window) => system().title(window);
+const active = () => system()?.active();
+module.exports = { active, bring, list, title };

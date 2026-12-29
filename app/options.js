@@ -7,6 +7,7 @@ const options = {
   voice: flag,
   autoListen: flag,
   localVoice: flag,
+  voiceModel: (value) => ["", "parakeet"].includes(value),
   slow: flag,
   shareControls: flag,
   oneWindow: flag,

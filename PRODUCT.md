@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.23**.
+This guide describes **TB 0.9.24**.
 
 **On this page**
 
@@ -466,6 +466,7 @@ When detecting the start of a local request, TB limits how much a short noise li
 | **VOICE-13** | When speech is turned into text on your computer, only recognized words interrupt a request that’s under way. No new step starts until it’s clear whether a sound was speech. A sound that’s only half read isn’t clear yet. If a noise goes on without words, the work goes on too. If that can’t be found out, the request stops and the bar says why. **Stop** and Esc never wait for that. |
 | **VOICE-14** | Speech that’s turned into text on your computer is always read as English, in one pass. The AI always answers in English, whatever is on the screen. |
 | **VOICE-15** | One spoken request can last up to 2 minutes. If you’re still talking then, TB sends what it has. The rest isn’t used until you pause, so it can’t cancel your request. **Stop** and Esc always work. |
+| **VOICE-16** | On Windows x64, **Settings → Voice → Voice model** offers Parakeet by NVIDIA, the model that FreeVoice uses, next to the included Whisper. If FreeVoice is installed, TB reads its copy and never changes or deletes it. Otherwise people can download it once, 0.7 GB. **Delete Parakeet** says how much space that frees and asks again. It runs in a process of its own without a network connection, and leaves the memory after ten minutes without speech. If it can’t start, Whisper takes over. |
 
 ### Screens
 
@@ -512,6 +513,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 | **CMD-6** | `open` starts apps on a fixed list. On Windows, it also takes any app in the Start menu by its name, such as `open telegram` or `go to the Claude app`, and one that's open already. If that app has a window, TB brings it to the front instead of starting another. The AI then looks before it types there. Terminals, the registry editor, management consoles, uninstallers, scripts and web links in the Start menu are left out. TB never takes a path, never guesses between two apps, and keeps the list on the computer. Elsewhere, the AI can use a clearly identified icon on the screen for an unlisted app, or explain the limit. On Windows, `open chrome` checks Chrome’s standard system folders first, then the current user’s installation. On Linux it starts Google Chrome, or Chromium if Chrome isn’t installed. The calculator, calendar, text editor and camera there are those of the desktop in use, or another one from the list if that isn’t installed. `open settings` only opens those of the desktop in use. Apps from Flatpak count too. A local launch says **Done** only if TB can identify the requested app in front. Otherwise it asks **Did that work?** without taking a picture or trying again. |
 | **CMD-7** | “Press Command A”, “Press Command+A” and “Press Command-A” mean the same local shortcut. A shortcut must end with exactly one key, which can have a name like “Page Down”. “Press Next” means a button on the screen, so it goes to your AI. As a step in a saved workflow, `press next` is still Page Down. |
 | **CMD-8** | Sentence endings such as 。, ！ and ？ work on complete commands. A period that names a key, as in `press primary+.`, stays part of the shortcut. Only complete commands match. |
+| **CMD-9** | On Windows, “Open the Start menu” and “Show the taskbar” work without an AI, also if the taskbar hides itself. If an app has several windows, say which one: “Go to the second window of ChatGPT”, “Switch to the other Chrome window”. Windows are counted in the order they were opened while TB is running. For those that were open before, TB can only guess the order. You can also ask for one by words in its title. TB reads titles only then, on your computer, and never sends them. If that window isn’t there, TB says so and opens nothing. |
 
 ### Screens
 
@@ -1243,8 +1245,8 @@ flowchart LR
 | Where everything comes together | [main.js](app/main.js) |
 | Understanding a request | [commands.js](app/commands.js), [shortcuts.js](app/shortcuts.js), [languages.js](app/languages.js), [conversation.js](app/conversation.js), [workflows.js](app/workflows.js) |
 | Checks, questions and numbers | Everything in [app/controls](app/controls) |
-| Mouse, keyboard and screen | [native.js](app/native.js), [pointer.js](app/pointer.js), [input-guard.js](app/input-guard.js), [paste.js](app/paste.js), [share.js](app/share.js), [linux.js](app/linux.js), [gnome.js](app/gnome.js), [wayland.js](app/wayland.js), [windows-apps.js](app/windows-apps.js), [start-apps.js](app/start-apps.js), [open-windows.js](app/open-windows.js) |
-| Voice | [audio.js](app/audio.js), [speech.js](app/speech.js), [whisper.js](app/whisper.js), [local-services.js](app/local-services.js) |
+| Mouse, keyboard and screen | [native.js](app/native.js), [pointer.js](app/pointer.js), [input-guard.js](app/input-guard.js), [paste.js](app/paste.js), [share.js](app/share.js), [linux.js](app/linux.js), [gnome.js](app/gnome.js), [wayland.js](app/wayland.js), [windows-apps.js](app/windows-apps.js), [start-apps.js](app/start-apps.js), [open-windows.js](app/open-windows.js), [which-window.js](app/which-window.js) |
+| Voice | [audio.js](app/audio.js), [speech.js](app/speech.js), [whisper.js](app/whisper.js), [voice-model.js](app/voice-model.js), [voice-worker.js](app/voice-worker.js), [local-services.js](app/local-services.js) |
 | Choosing an AI | [ai.js](app/ai.js), [providers.js](app/providers.js), [connections.js](app/connections.js), [connector.js](app/connector.js), [on-device.js](app/on-device.js), [download.js](app/download.js), [certificates.js](app/certificates.js), [proxy.js](app/proxy.js), [gateway-url.js](app/gateway-url.js) |
 | ChatGPT | [codex.js](app/codex.js) |
 | API keys and your own server | [chat-completions.js](app/chat-completions.js) and [chat-stream.js](app/chat-stream.js) are shared. Then [openai.js](app/openai.js), also for Google without live, [openrouter.js](app/openrouter.js), [vercel.js](app/vercel.js), also for your own server, [deepseek.js](app/deepseek.js), [trustedrouter.js](app/trustedrouter.js), [puku.js](app/puku.js), also for a Puku plan |

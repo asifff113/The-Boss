@@ -106,11 +106,19 @@ async function ready(name, request = fetch, signal) {
       throw new WhisperUnavailable(
         "Part of TB’s voice is missing. Install TB again to use it. You can still type.",
       );
-    const url = await packaged.start().catch(() => {
+    const server = packaged;
+    let started = true;
+    const url = await server.start().catch(() => {
+      if (server.spare && packaged === server) return (started = false);
       throw new WhisperUnavailable(
         "Voice couldn’t start. Try again, or reopen TB. You can still type.",
       );
     });
+    if (!started) {
+      // The voice that comes with TB takes over.
+      packaged = packaged.spare;
+      return ready(name, request, signal);
+    }
     signal?.throwIfAborted();
     return url;
   }
@@ -259,12 +267,25 @@ function speechWindow(audio) {
 // for another language.
 async function transcribe(wav, request, signal, tr) {
   // Start the server before the time limit for this clip begins.
-  const server = packaged;
-  const url = server
+  const url = packaged
     ? await ready("whisper", request, signal)
     : endpoint("whisper");
+  const server = packaged;
   const audio = Buffer.from(wav.split(",")[1], "base64");
   const limit = whisperTimeout * parts(audio);
+  if (server?.read) {
+    const time = AbortSignal.any([signal, AbortSignal.timeout(limit)]);
+    const text = await server.read(audio, time).catch((error) => {
+      throw timeoutError(
+        error,
+        signal,
+        limit,
+        "Voice took more than {seconds} seconds. Try a shorter request.",
+        tr,
+      );
+    });
+    return cleanTranscript(text.replace(/\s+/g, " "));
+  }
   const window = server?.inferenceMs >= 300 && speechWindow(audio);
   async function read() {
     const form = new FormData();

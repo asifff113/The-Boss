@@ -460,6 +460,12 @@ button.ln:disabled {
   gap: 7px;
   margin-top: 10px;
 }
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 6px 0 10px;
+}
 .chips + .link,
 .from + .link {
   margin-top: 12px;

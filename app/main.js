@@ -13,6 +13,7 @@ const {
   nativeImage,
   powerMonitor,
   shell,
+  utilityProcess,
 } = require("electron");
 // The request must survive failed session detection. Exit before registering
 // provider handlers or loading saved auto-listen preferences on any fallback.
@@ -51,10 +52,18 @@ const {
   instructions: languageInstructions,
   spokenStop,
 } = require("./languages");
-const { LocalCommands, folders, programs, validate } = require("./commands");
+const {
+  LocalCommands,
+  folders,
+  places,
+  programs,
+  validate,
+} = require("./commands");
 const { saveFile } = require("./save-file");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const startApps = require("./start-apps");
+const openWindows = require("./open-windows");
+const { whichWindow } = require("./which-window");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -71,6 +80,7 @@ const {
   WhisperUnavailable,
 } = require("./local-services");
 const { WhisperServer } = require("./whisper");
+const { VoiceModel, parakeet } = require("./voice-model");
 const { Subscription, Server } = require("./codex");
 const claude = require("./claude");
 const { Agenda, corrects, taskCommand } = require("./agenda");
@@ -271,7 +281,9 @@ let bar,
   clearMarks,
   stopActiveWatch;
 // A custom port means someone runs their own speech server.
-let whisper = null;
+let whisper = null,
+  voiceModel,
+  voiceFiles;
 const packagedPrograms = (name) =>
   app.isPackaged
     ? path.join(process.resourcesPath, name)
@@ -290,7 +302,55 @@ function packagedWhisper() {
   // From source, people may not have built it. An installed app always has it.
   if (server.incomplete && !app.isPackaged) return;
   whisper = server;
-  usePackagedWhisper(server);
+  // Choosing another voice is only possible where TB brings the program for it.
+  const folder = path.join(app.getPath("userData"), "models", "parakeet");
+  voiceModel = new VoiceModel({
+    folder,
+    supported:
+      windows && process.arch === "x64" && !app.runningUnderARM64Translation,
+    fork: (cwd) =>
+      utilityProcess.fork(path.join(__dirname, "voice-worker.js"), [], {
+        cwd,
+        serviceName: "TB Voice",
+        stdio: "ignore",
+      }),
+    words: startApps.names,
+  });
+  voiceModel.spare = server;
+  voiceFiles = new OnDevice({
+    folder,
+    server: voiceModel,
+    set: parakeet,
+    changed: ({ state }) => {
+      if (state !== "ready") return;
+      // Whoever downloads it wants to use it.
+      write({ ...config, voiceModel: "parakeet" });
+      chooseVoice();
+      refreshSettings();
+    },
+  });
+  chooseVoice();
+}
+// Without its files, the voice that comes with TB stays in use.
+function chooseVoice() {
+  const better = config.voiceModel === "parakeet" && voiceModel.ready();
+  usePackagedWhisper(better ? voiceModel : whisper);
+  // Only one of them stays in memory.
+  (better ? whisper : voiceModel).stop();
+}
+function voiceState() {
+  if (!voiceModel?.available()) return null;
+  const { state, done, total, storage, needs } = voiceFiles.state();
+  return {
+    state,
+    done,
+    total,
+    room: state === "ready" || storage >= needs.storage,
+    needs: needs.storage,
+    // FreeVoice's copy belongs to FreeVoice. TB only reads it.
+    shared: state !== "ready" && voiceModel.ready(),
+    chosen: config.voiceModel === "parakeet" && voiceModel.ready(),
+  };
 }
 let config = {},
   configPath,
@@ -945,6 +1005,8 @@ function change(name, value) {
     refreshSettings();
     return settings();
   }
+  if (name === "voiceModel" && value && !voiceModel?.ready())
+    throw Error("Download this voice model first.");
   const next = setOption(config, name, value);
   if (name === "autoListen" && value && config.voice === false)
     throw Error("Turn on Voice first.");
@@ -952,12 +1014,14 @@ function change(name, value) {
   if (name === "oneWindow" || name === "shareControls") request = undefined;
   if (name === "automaticUpdates") updates.schedule(value);
   if (name === "show") applyPresence();
+  if (name === "voiceModel") chooseVoice();
   // These shape a session, so the next request starts a new one.
   if (
     [
       "preferences",
       "speed",
       "localVoice",
+      "voiceModel",
       "voice",
       "shareControls",
       "oneWindow",
@@ -1016,6 +1080,7 @@ function settings() {
       direct: hearsDirectly(),
     }),
     packagedVoice: !!whisper,
+    voiceModel: voiceState(),
     onboarded: !!config.onboarded,
     setupStep: config.setupStep || "",
     platform: process.platform,
@@ -1198,6 +1263,21 @@ handle("onDevice", async (action) => {
     await onDevice.remove();
   }
   return onDevice.state();
+});
+handle("voiceModel", async (action) => {
+  if (!voiceModel?.available()) throw Error("This voice isn’t available here.");
+  if (action === "download") voiceFiles.download();
+  else if (action === "cancel") await voiceFiles.cancel();
+  else if (action === "remove") {
+    if (busy || voice) throw Error("Stop TB first, then delete the model.");
+    await voiceFiles.remove();
+    // A copy from FreeVoice can still do the work.
+    if (config.voiceModel && !voiceModel.ready())
+      write({ ...config, voiceModel: "" });
+    chooseVoice();
+    refreshSettings();
+  }
+  return voiceState();
 });
 handle("shortcut", async (action, value) => {
   if (action === "record") return hotkey.pause();
@@ -1673,6 +1753,8 @@ function hideBar() {
 // taskbar in front, and text typed there would go to Windows Search. People mean
 // the window from before, unless that's gone.
 function noteWindow() {
+  // So “the first window” is the one that was opened first.
+  if (windows) openWindows.list();
   const window = driver.active?.();
   if (!driver.passing?.(window)) previous = window;
   else if (!driver.standing(previous)) previous = undefined;
@@ -2487,6 +2569,14 @@ function restPointer() {
   clearTimeout(pointerTimer);
   pointerTimer = setTimeout(clearOverlay, 900);
 }
+// Ctrl+Escape is the Start menu, and Windows+T goes to the taskbar, which also
+// brings back a hidden one. Start closes if it gets its keys twice.
+const startOpen = () =>
+  /^(?:startmenuexperiencehost|searchhost)\.exe$/i.test(frontApp()?.id ?? "");
+async function showPlace(name) {
+  if (name === "start menu" && startOpen()) return;
+  await driver.press(name === "taskbar" ? "meta+t" : "ctrl+escape");
+}
 async function openProgram(name) {
   if (folders.includes(name)) {
     const error = await shell.openPath(app.getPath(name));
@@ -2498,7 +2588,9 @@ async function openProgram(name) {
     return;
   }
   if (process.platform === "win32") {
+    if (places.includes(name)) return showPlace(name);
     if (windowsApps.includes(name)) return openWindowsApp(name);
+    if (whichWindow(name)) return startApps.openAppWindow(name);
     if (!Object.hasOwn(programs, name)) return startApps.openStartApp(name);
   }
   const target = programs[name][mac ? 0 : 1];
@@ -2547,8 +2639,10 @@ async function openLocal(name, signal) {
 const listed = (name) =>
   Object.hasOwn(programs, name) ||
   folders.includes(name) ||
+  places.includes(name) ||
   windowsApps.includes(name);
 function alreadyThere(name) {
+  if (name === "start menu") return startOpen();
   if (windows && !listed(name))
     return startApps.openWindow(name)?.window === driver.active();
   const target = programs[name]?.[mac ? 0 : 1];
@@ -3108,7 +3202,9 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
         continue;
       }
       const running =
-        windows && !listed(s.text) && startApps.openWindow(s.text);
+        windows &&
+        !listed(s.text) &&
+        (whichWindow(s.text) || startApps.openWindow(s.text));
       const expected = await openProgram(s.text);
       returned = null;
       if (expected) {
@@ -4416,6 +4512,7 @@ function cleanup() {
   live = null;
   auth?.close();
   auth = null;
+  voiceFiles?.close();
   whisper?.close();
   onDevice?.close();
   setup?.close();

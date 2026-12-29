@@ -63,6 +63,8 @@ Enter a key when you connect your server, if it needs one, or set both `TB_CUSTO
 
 The macOS and Windows apps include a Whisper server. It starts when you first use voice, listens only on IPv4 loopback at a random port and secret path, and exits with TB. It needs no network access and doesn't save your audio. The local vision server in those versions works the same way. It starts only if you choose **Keep it on this Mac** or **this PC**, and has no web page, no tools and no access to your files beyond the model.
 
+On Windows x64 you can choose another voice model, Parakeet by NVIDIA, in **Settings → Voice**. [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), pinned in the lockfile, runs it in a separate process that opens no port. TB sends it the clip and the names of your installed apps, so it can spell them. Both stay on your computer, and neither is saved.
+
 Use [trusted local servers](docs/local.md). Disable Ollama cloud features and Studio network sharing for offline use. TB restricts these requests to IPv4 loopback, rejects redirects and checks model metadata. The checks can catch a wrong server or model. They can’t authenticate another program running under your account. Keep other users and untrusted software away from the ports. The initial model and server downloads require internet access.
 
 ### Secure connections
@@ -210,10 +212,11 @@ On Mac and Windows, opening the bar turns on the microphone when speech is turne
 
 ## What setup downloads
 
-Both downloads start only when you choose that AI in setup. TB checks the size and a digest built into the app before using a file, resumes after a lost connection and deletes anything that doesn’t match.
+These downloads start only when you choose them in setup or Settings. TB checks the size and a digest built into the app before using a file, resumes after a lost connection and deletes anything that doesn’t match.
 
 - **ChatGPT.** If Codex isn’t installed, doesn’t start or is older than 0.177, TB downloads one pinned version from the npm registry. It checks the archive’s SHA-512 digest and extracts only Codex and its desktop tool host (`codex-code-mode-host`) to its data folder. It runs no install scripts. Choosing ChatGPT in setup can repair a missing helper. A current CLI installation needs no download, and TB never changes or removes yours.
 - **Private on this computer.** The Qwen3-VL 2B model, 1.9 GB, from a Hugging Face repository owned by Qwen.
+- **Parakeet, a voice model.** 0.7 GB, from the [sherpa-onnx author's repository](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8) on Hugging Face. It's a converted copy of [NVIDIA's model](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). If FreeVoice is installed, TB uses its copy after checking only the file sizes.
 
 **An API key is checked before it’s saved.** TB makes one request to the service the key belongs to. For most services it reads the model or account information. TrustedRouter shows its models to anyone, so TB sends it the word “Hi” instead, which can cost a fraction of a cent. If you pick the service yourself because the key could belong to several, only that one receives it.
 

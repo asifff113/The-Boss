@@ -13,7 +13,7 @@ reset zoom
 open downloads
 ```
 
-[TB 0.9.23](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
+[TB 0.9.24](../README.md#download) includes [numbered navigation](#choose-a-control-by-number) and [saved workflows](#save-and-replay-a-workflow). Both work with typed commands or local Whisper on supported connections.
 
 ## What runs locally?
 
@@ -110,6 +110,8 @@ Check the steps below the bar. You can edit the whole command before you save it
 | `open safari` · `open finder` · `open up the calculator app` | Common names such as Safari, Finder, File Explorer, Google Chrome and System Settings map to the entries above. `open up` and a trailing `app` are optional. |
 | `open edge` · `open word` · `open excel` · `open vs code` | On Windows, TB looks in the standard install folders for Edge, Office 16 or Microsoft 365, and VS Code. |
 | `open telegram` · `go to the Claude app` · `switch to the Firefox app` | On Windows, any app in the Start menu works by its name, also while the taskbar is hidden. If it's open already, TB goes to its window. Terminals, system tools and uninstallers don't open this way. |
+| `go to the first window of ChatGPT` · `switch to the other Chrome window` | On Windows, goes to one of several open windows of an app. The first is the one opened first |
+| `open the start menu` · `show the taskbar` | On Windows, also while the taskbar is hidden |
 | `open whatsapp` · `open teams` | On Windows, TB opens the packaged version registered for your account. |
 | `open downloads` · `open my pictures folder` | Open a standard folder in the system file manager. Desktop, Documents and Videos also work. The command accepts only these five folder names. |
 

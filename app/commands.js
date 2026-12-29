@@ -1,7 +1,7 @@
 const { quickCommand, withoutTrailingPunctuation } = require("./languages");
 const { shortcut } = require("./shortcuts");
 const { windowsApps } = require("./windows-apps");
-const { findStartApp, refresh } = require("./start-apps");
+const { findAppWindow, findStartApp, refresh } = require("./start-apps");
 const folders = ["desktop", "downloads", "documents", "pictures", "videos"];
 const programs = {
   calendar: ["Calendar", "outlookcal:"],
@@ -21,8 +21,10 @@ const programs = {
   notepad: ["TextEdit", "notepad.exe"],
 };
 const appNames = [...Object.keys(programs), ...folders];
+// Parts of Windows itself. A hidden taskbar comes up with it.
+const places = ["start menu", "taskbar"];
 if (process.platform === "win32")
-  for (const name of windowsApps)
+  for (const name of [...windowsApps, ...places])
     if (!appNames.includes(name)) appNames.push(name);
 // Names models often use for the same programs.
 const aliases = {
@@ -42,6 +44,10 @@ const aliases = {
   "system preferences": "settings",
   "photo booth": "camera",
   "apple music": "music",
+  start: "start menu",
+  "windows start menu": "start menu",
+  "task bar": "taskbar",
+  "windows taskbar": "taskbar",
 };
 // "Chrome", "Google Chrome.app" and "Safari" mean listed programs.
 function appName(text) {
@@ -55,7 +61,7 @@ function appName(text) {
 // Keep the initial instructions and first-call correction in sync.
 const openHint =
   (process.platform === "win32"
-    ? "Use open only for listed app and folder names, or for any other installed app by its name in the Start menu, such as Telegram. To go to an app, always use open, also if it is running already. The taskbar can be hidden, so don't look for an icon there. If an app isn't found, say so. "
+    ? "Use open only for listed app and folder names, or for any other installed app by its name in the Start menu, such as Telegram. To go to an app, always use open, also if it is running already. If it has several windows, say which: “ChatGPT, window 2” counts from the one opened first, “ChatGPT, other window” is the one not in front, and “ChatGPT, window \"budget\"” has that in its title. The taskbar can be hidden, so don't look for an icon there. To show it or the Start menu, open “taskbar” or “start menu”. If an app isn't found, say so. "
     : "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. ") +
   "Never substitute a different app. For a website, open browser, press primary+l, type its address and press enter.";
 const shortcutHint =
@@ -172,6 +178,20 @@ function local(input, platform = process.platform) {
   const label = /^label ([\s\S]+)$/i.exec(input.trim());
   if (label) return { action: "label", text: label[1], x: 500, y: 400 };
   const text = spoken(input);
+  if (platform === "win32") {
+    const wanted =
+      /^(?:open(?: up)?|show(?: me)?|bring up|(?:go|switch|move)(?: back| over)? to) (.+)$/.exec(
+        text,
+      )?.[1];
+    const name =
+      wanted &&
+      appName(
+        wanted.replace(/^(?:the |my )?(?:(?:hidden|minimi[sz]ed) )?/, ""),
+      );
+    if (places.includes(name)) return { action: "open", text: name };
+    const window = wanted && findAppWindow(wanted, { exact: true, appName });
+    if (window) return { action: "open", text: window.text };
+  }
   // "Open up Safari", "open the calculator app" and "open my pictures folder".
   const open =
     /^open (?:up )?(?:(?:my|the) )?([a-z ]+?)(?: (app|folder))?$/.exec(text);
@@ -512,12 +532,17 @@ function validate(steps) {
       );
     if (a === "open") {
       const name = appName(s.text);
-      const installed = !appNames.includes(name) && findStartApp(s.text);
-      if (!appNames.includes(name) && !installed) {
+      const known = appNames.includes(name);
+      const window =
+        !known &&
+        process.platform === "win32" &&
+        findAppWindow(s.text, { appName });
+      const installed = !known && !window && findStartApp(s.text);
+      if (!known && !installed && !window) {
         refresh();
         throw new UnsupportedCommand("Unsupported app", openHint);
       }
-      s.text = installed ? installed.name : name;
+      s.text = window ? window.text : installed ? installed.name : name;
     }
     if (a === "press") {
       s.text = normalizeShortcut(s.text);
@@ -602,6 +627,7 @@ function validateModel(steps) {
   return steps;
 }
 module.exports = {
+  places,
   cleanTranscript,
   spoken,
   withoutCommandPrefix,

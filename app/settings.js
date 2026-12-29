@@ -142,6 +142,126 @@ function hearing() {
     )
   );
 }
+// Which model turns speech into text, where TB brings more than one.
+let voiceAsked = false,
+  voiceTimer;
+function voiceModels() {
+  clearTimeout(voiceTimer);
+  const model = prefs.voiceModel;
+  if (!model || prefs.hears === "ai") return [];
+  const act = (action) =>
+    quietly(async () => {
+      voiceAsked = false;
+      const next = await sky.invoke("voiceModel", action);
+      applyPrefs({ ...prefs, voiceModel: next });
+    });
+  const gb = (bytes) => (bytes / 1e9).toFixed(1);
+  const size = { size: gb(model.total) };
+  const here = model.state === "ready" || model.shared;
+  const active = model.state === "getting" || model.state === "checking";
+  if (active)
+    voiceTimer = setTimeout(async () => {
+      const next = await sky.invoke("voiceModel", "state").catch(() => null);
+      if (next && page === "voice") applyPrefs({ ...prefs, voiceModel: next });
+    }, 500);
+  const trouble = {
+    space: "There isn’t enough free space.",
+    certificate:
+      "TB couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.",
+    stopped:
+      "The download stopped. What’s here is kept. Check your internet connection, then carry on.",
+  }[
+    model.state === "failed" || model.state === "changed"
+      ? "stopped"
+      : model.state
+  ];
+  const text = (label, onclick) => h("button.link", { onclick }, label);
+  return [
+    h("p.lab", null, tr("Voice model")),
+    choices(
+      tr("Voice model"),
+      [
+        { value: "", title: "Whisper", detail: tr("Comes with TB") },
+        {
+          value: "parakeet",
+          title: tr("Parakeet by NVIDIA"),
+          detail: tr(
+            here
+              ? "More accurate. The voice model of FreeVoice."
+              : "More accurate. The voice model of FreeVoice. Download it first.",
+          ),
+          disabled: !here,
+        },
+      ],
+      model.chosen ? "parakeet" : "",
+      attempt((value) => set("voiceModel", value)),
+    ),
+    active && [
+      h(
+        ".prog",
+        null,
+        h("i", { style: `width: ${(100 * model.done) / model.total}%` }),
+      ),
+      tip(
+        model.state === "checking"
+          ? tr("Checking")
+          : tr("{done} of {total} GB", {
+              done: gb(model.done),
+              total: gb(model.total),
+            }),
+      ),
+      two(btn("sec", tr("Cancel"), act("cancel"))),
+    ],
+    trouble && tip(tr(trouble), "warn"),
+    !here &&
+      !active &&
+      (model.room
+        ? two(
+            btn(
+              "sec",
+              model.done
+                ? tr("Resume")
+                : tr("Download Parakeet ({size} GB)", size),
+              act("download"),
+            ),
+          )
+        : tip(
+            tr("Downloading it needs {size} GB free.", { size: model.needs }),
+            "warn",
+          )),
+    model.shared &&
+      tip(
+        tr(
+          "TB uses the copy that FreeVoice installed. It takes no extra space.",
+        ),
+      ),
+    h(
+      ".links",
+      null,
+      text(
+        tr("About FreeVoice"),
+        quietly(() =>
+          sky.invoke("openLink", "https://github.com/asifff113/freevoice"),
+        ),
+      ),
+      // Deleting takes two presses, and the second one says how much it frees.
+      !active &&
+        model.done > 0 &&
+        text(
+          voiceAsked
+            ? model.done < 1e8
+              ? tr("Delete it?")
+              : tr("Delete it and free {size} GB?", { size: gb(model.done) })
+            : tr("Delete Parakeet"),
+          () => {
+            if (voiceAsked) return act("remove")();
+            voiceAsked = true;
+            applyPrefs(prefs);
+          },
+        ),
+    ),
+  ].flat();
+}
 // The service says itself which models and efforts there are. Asking can take a
 // few seconds, so the page shows the usual ones until then. The answer belongs
 // to one connection and, for a server, to one address.
@@ -555,6 +675,7 @@ const pages = {
           attempt((on) => set("autoListen", on)),
         ),
       hearing(),
+      ...voiceModels(),
     ];
   },
   ask() {
