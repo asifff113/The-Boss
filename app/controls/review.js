@@ -310,7 +310,7 @@ const wait = 24000;
 // A click that was already on its way shouldn't answer a new question.
 const settle = 400;
 
-function pictureOf(step, frame, { item, again }) {
+function pictureOf(step, frame, { item, again, kind }) {
   if (step.action.includes("click")) {
     const marker = {};
     // Show the command as well, not only the button under it.
@@ -319,7 +319,7 @@ function pictureOf(step, frame, { item, again }) {
       step,
       marker,
       undefined,
-      again && { width: 480, height: 156 },
+      again && kind === "run" && { width: 480, height: 156 },
     ).toDataURL();
     // Ring the whole control when its size is known.
     if (item) {

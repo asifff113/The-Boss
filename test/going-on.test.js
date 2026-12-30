@@ -1,6 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { mostRounds, roundsFor, untilStopped } = require("../app/going-on");
+const {
+  mostRounds,
+  roundsFor,
+  untilStopped,
+  usualRounds,
+} = require("../app/going-on");
 const { CustomGateway } = require("../app/vercel");
 
 const asked =
@@ -24,7 +29,7 @@ test("words for a task that has no end of its own", () => {
     null,
   ])
     assert(!untilStopped(text), text);
-  assert.equal(roundsFor("open Chrome"), 20);
+  assert.equal(roundsFor("open Chrome"), usualRounds);
   assert.equal(roundsFor(asked), mostRounds);
 });
 

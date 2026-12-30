@@ -266,4 +266,4 @@ function needsHand(step, kind) {
     (kind === "unknown" && !step.action.includes("click"))
   );
 }
-module.exports = { cost, effects, named, needsHand, terminals };
+module.exports = { browsers, cost, effects, named, needsHand, terminals };

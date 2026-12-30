@@ -108,6 +108,12 @@ function question(
     details =
       words && action !== "type" ? "“" + visible(words) + "”" : effect();
     if (words && action !== "type") details += "\n" + effect();
+    if (again)
+      details +=
+        "\n" +
+        tr(
+          "If you allow this task, TB can send more in this window until the task ends.",
+        );
     no = "Don’t send";
   } else if (kind === "run") {
     title = tr("Run this command?");
@@ -174,7 +180,13 @@ function question(
       : tr("Click Allow to continue. Voice can’t approve this.")
     : spoken
       ? tr("Say “Allow” or “{no}”", { no })
-      : keys && tr("{keys} allows. Esc cancels.", { keys });
+      : keys &&
+        tr(
+          again
+            ? "{keys} allows it once. Esc cancels."
+            : "{keys} allows. Esc cancels.",
+          { keys },
+        );
   return {
     title,
     details,

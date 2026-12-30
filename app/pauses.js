@@ -3,7 +3,7 @@
 // name, a text, a picture or an address, only kinds, numbers and yes or no.
 const { readFileSync, writeFileSync } = require("node:fs");
 
-const most = 60,
+const most = 200,
   kept = 5;
 let file,
   compare,

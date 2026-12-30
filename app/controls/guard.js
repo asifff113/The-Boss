@@ -17,13 +17,17 @@ const {
   usesReference,
 } = require("../commands");
 const { unsupported } = require("../window-only");
-const { cost, needsHand } = require("./cost");
-const { runsCommands, mayRepeat } = require("./runs");
+const { cost, named, needsHand } = require("./cost");
+const { runsCommands, mayRepeat, sendsMore } = require("./runs");
 
 const uncertain =
   "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
 const uncertainClick =
   "No visible change near the click. Inspect the new image for effects elsewhere. Do not repeat the click or assume it worked.";
+// Seeing its text gone and a button still there, an AI clicked that again. By
+// then it stops the answer.
+const wentOut =
+  " This most likely sent it. Don’t send it again or click there, where a stop button can be now, unless the new image clearly shows the text still in the box.";
 const nearby =
   "The window changed, but not near the click. Check in the new image whether the click did that before you decide what comes next.";
 const elsewhere =
@@ -224,6 +228,8 @@ class Guard {
     clicks = () => null,
     strokes = () => null,
     inFront = () => null,
+    // The title of a window, read and compared on this computer only.
+    titleOf = () => "",
     multiple = () => false,
     oneStep = () => false,
     area = bounds,
@@ -256,6 +262,7 @@ class Guard {
       clicks,
       strokes,
       inFront,
+      titleOf,
       multiple,
       oneStep,
       area,
@@ -303,6 +310,8 @@ class Guard {
     this.awaited = null;
     // The app in which commands may run until this request is over.
     this.runs = null;
+    // The browser window in which more may be sent until then.
+    this.sends = null;
     this.lost = this.unseen = this.strayed = false;
     this.skipped = this.unplaced = this.answered = this.unfinished = false;
     this.looks = this.unclear = 0;
@@ -340,6 +349,17 @@ class Guard {
       text,
       at: performance.now(),
     };
+  }
+  // Whether a click goes to the window in front, and not to one beside it.
+  async inside({ x, y }) {
+    const frame = (await this.observation?.focus)?.frame;
+    return (
+      !!frame &&
+      x >= frame.x &&
+      y >= frame.y &&
+      x < frame.x + frame.w &&
+      y < frame.y + frame.h
+    );
   }
   // Look again right before the question. The person may have moved to another
   // window of the same app since the last screen was read.
@@ -964,12 +984,15 @@ class Guard {
     // Clicking Allow, or pressing its shortcut, is the person's doing too, but
     // it changes nothing else. A long text takes a few presses.
     let allowed;
-    const again =
-      kind === "run" &&
-      click &&
-      !requireReview &&
-      item?.number == null &&
-      runsCommands(app);
+    const plain = !requireReview && item?.number == null;
+    const again = plain && kind === "run" && click && runsCommands(app);
+    const window = plain && kind === "send" ? this.inFront() : null;
+    const more =
+      !!window &&
+      (step.action === "press" ||
+        (step.action === "click" && (await this.inside(step)))) &&
+      sendsMore(app, item, this.titleOf(window));
+    signal.throwIfAborted();
     let asking = review && (requireReview || this.asks(step, item, kind, app));
     if (asking && again && this.runs === app.id) {
       asking = !mayRepeat(
@@ -978,6 +1001,7 @@ class Guard {
       signal.throwIfAborted();
       if (this.front()?.id !== app.id) stale();
     }
+    if (asking && more && this.sends === window) asking = false;
     if (asking) {
       const typed = this.typed;
       const words = await this.written(app, item);
@@ -991,12 +1015,13 @@ class Guard {
         app,
         words,
         hand: needsHand(step, kind),
-        ...(again && { again }),
+        ...((again || more) && { again: true }),
       };
       const answer = await this.approve(proposal);
       if (!answer) throw Error("Action cancelled");
       allowed = answer;
       if (again && answer.again) this.runs = app.id;
+      if (more && answer.again) this.sends = window;
       this.answered = true;
       signal.throwIfAborted();
       await this.delay(85);
@@ -1014,6 +1039,9 @@ class Guard {
       role: item?.role ?? "unnamed",
       state: item?.target.control.state,
       kind,
+      // What the button says by its name, never the name itself.
+      says: named(item?.name),
+      stops: /^stop\b/i.test(item?.name ?? ""),
       asked: !!allowed,
       app: app?.id,
     });
@@ -2113,11 +2141,17 @@ class Guard {
             : "Could not verify scrolling in the requested direction. Check the pane or its boundary. Do not repeat this input.") +
         (more ? " Remaining actions were skipped." : "")
       );
+    pauses.note("result", {
+      changed: !same,
+      sent,
+      beside,
+      unverified: this.unverified,
+    });
     if (sent) return beside ? nearby : uncertainClick;
     return this.unverified
       ? (local ? uncertainClick : uncertain) +
           (more ? " Remaining actions were skipped." : "")
-      : changed;
+      : changed + (step.effect === "send" ? wentOut : "");
   }
 }
 module.exports = { Guard, needsReview, mutates, needsFocus, upToNextLook };

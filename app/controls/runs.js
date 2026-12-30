@@ -1,12 +1,23 @@
 // “Press Run whenever it asks” in a code editor or a terminal. The first Run
 // always asks. After “Allow for this task”, TB reads each further command on
 // this computer, and asks again if it could do damage or can't be read.
-const { terminals } = require("./cost");
+const { browsers, terminals } = require("./cost");
 
 // Code editors with an AI of their own, next to the ones in `terminals`.
 const editors = /puku|antigravity|kiro|trae|devin|positron/i;
 const runsCommands = (app) =>
   !!app?.id && (terminals.test(app.id) || editors.test(app.id));
+
+// “Allow for this task” on a message in a web browser covers more of them in the
+// same window, such as the next prompt for an AI chat. A message to people always
+// asks, and so does a button that says something else, such as “Publish”.
+const people =
+  /mail|outlook|inbox|messag|messenger|whats ?app|telegram|signal|slack|discord|teams|linkedin|facebook|instagram|twitter|tweet|\/ x\b|reddit|threads|tiktok|bluesky|mastodon|skype|zoom|meet|calendar|bank|pay|checkout|github|forms?\b/i;
+const sendsMore = (app, item, title) =>
+  !!title &&
+  browsers.test(app?.id ?? "") &&
+  !people.test(title) &&
+  (!item?.name || /^(?:send|submit)\b/i.test(item.name));
 
 // Better one question too many. This list can't be complete, so it's only for
 // a task in which the person has already allowed a command.
@@ -76,6 +87,7 @@ function readSharp(image, signal) {
 }
 module.exports = {
   runsCommands,
+  sendsMore,
   commandBox,
   clearText,
   mayRepeat,

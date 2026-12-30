@@ -195,6 +195,6 @@ test(
 );
 
 test("a task gets more rounds only once it keeps texts", () => {
-  assert.equal(roundsFor("send my prompts"), 20);
+  assert.equal(roundsFor("send my prompts"), 60);
   assert.equal(roundsFor("send my prompts", true), mostRounds);
 });

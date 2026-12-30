@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { validate } = require("../app/commands");
 const { cost, needsHand } = require("../app/controls/cost");
 const { question } = require("../app/controls/question");
 const { Guard } = require("../app/controls/guard");
@@ -10,6 +11,7 @@ const {
   commandBox,
   clearText,
   mayRepeat,
+  sendsMore,
 } = require("../app/controls/runs");
 
 const run = { action: "click", x: 500, y: 500, effect: "run" };
@@ -195,4 +197,104 @@ test("only code editors and terminals offer it, and the question says what it co
   );
   assert.match(task.details, /still asks before commands that look risky/);
   assert.equal(task.spoken, false);
+});
+
+// Two prompts for Claude, and then its answer for Gemini.
+function chats({ answer = { again: true } } = {}) {
+  const asked = [];
+  const state = { window: "one", title: "Research - Claude", name: "" };
+  const frame = { x: 0, y: 0, width: 600, height: 1000 };
+  const guard = new Guard({
+    bounds: () => ({ x: 0, y: 0, width: 1000, height: 1000 }),
+    access: {
+      close() {},
+      run: async () => null,
+      focus: async () => ({ window: 1, frame, clicks: 0, strokes: 0 }),
+    },
+    read: async () => "frame",
+    patchMatches: (a, b) => a === b,
+    approve: async (proposal) => {
+      asked.push(proposal);
+      return { clicks: 0, strokes: 0, ...answer };
+    },
+    showLabel() {},
+    delay: async () => {},
+    reviewMode: () => "matters",
+    front: () => ({ id: "brave.exe", name: "Brave" }),
+    inFront: () => state.window,
+    titleOf: () => state.title,
+  });
+  const send = async (step = {}) => {
+    guard.saw("frame");
+    await guard.observe("frame");
+    const click = { action: "click", x: 500, y: 500, effect: "send", ...step };
+    await guard.before(click, async () => {});
+    return asked.length;
+  };
+  return { asked, guard, send, state };
+}
+
+test("“Allow for this task” covers more messages in the same browser window", async () => {
+  const { asked, guard, send, state } = chats();
+  assert.equal(await send(), 1);
+  assert.equal(asked[0].again, true);
+  assert.equal(await send(), 1);
+  assert.equal(await send({ x: 300 }), 1);
+  // Paying or deleting there asks as before, and so does a window beside it.
+  assert.equal(await send({ effect: "pay" }), 2);
+  assert(!asked.at(-1).again);
+  assert.equal(await send({ x: 800 }), 3);
+  assert(!asked.at(-1).again);
+  // Mail can be in another tab of that window.
+  state.title = "Inbox (3) - Gmail";
+  assert.equal(await send(), 4);
+  assert(!asked.at(-1).again);
+  // Another window has its own first question, and so has the next request.
+  Object.assign(state, { window: "two", title: "Google Gemini" });
+  assert.equal(await send(), 5);
+  assert.equal(await send(), 5);
+  guard.reset();
+  assert.equal(await send(), 6);
+});
+
+test("“Allow once” covers one message", async () => {
+  const { send } = chats({ answer: {} });
+  assert.equal(await send(), 1);
+  assert.equal(await send(), 2);
+});
+
+test("only a plain send in a browser can be allowed for the task", () => {
+  const brave = { id: "brave.exe" };
+  for (const name of ["Send message", "Send", "Submit", undefined])
+    assert(sendsMore(brave, name && item(name), "Claude"), name);
+  for (const name of ["Publish", "Post", "Share", "Stop response"])
+    assert(!sendsMore(brave, item(name), "Claude"), name);
+  for (const title of ["", "Gmail", "WhatsApp", "Home / X", "Outlook"])
+    assert(!sendsMore(brave, item("Send"), title), title);
+  assert(!sendsMore({ id: "slack.exe" }, item("Send"), "Claude"));
+  assert(!sendsMore(null, item("Send"), "Claude"));
+
+  const shown = question(
+    { step: run, item: item("Send"), kind: "send", app: brave, again: true },
+    translate,
+    { voice: true, keys: "Ctrl + Shift + Enter" },
+  );
+  assert.deepEqual(
+    [shown.title, shown.yes, shown.again],
+    ["Send this?", "Allow once", "Allow for this task"],
+  );
+  assert.match(shown.details, /send more in this window until the task ends/);
+  // The voice still allows one message.
+  assert.equal(shown.spoken, true);
+});
+
+test("the AI can wait up to 15 seconds for an answer", () => {
+  const wait = (seconds) => {
+    const steps = [{ action: "wait", effect: "none", seconds }];
+    validate(steps);
+    return steps[0].seconds;
+  };
+  assert.deepEqual([wait(8), wait(60), wait()], [8, 15, undefined]);
+  for (const wrong of [-1, "long"])
+    assert.throws(() => wait(wrong), /Wait 1–15 seconds/);
 });

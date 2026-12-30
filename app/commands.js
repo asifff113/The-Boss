@@ -415,6 +415,8 @@ const offered = (name) =>
 const { effects } = require("./controls/cost");
 const number = { type: "number", minimum: 0, maximum: 1000 };
 const maxSteps = 8;
+// An answer from another AI takes a while. More than this needs a new look.
+const longestWait = 15;
 // An AI that never finishes would click and cost money forever. Each request
 // gets this many rounds. Then the person decides if it should go on.
 const maxRounds = 20;
@@ -476,12 +478,13 @@ const tool = {
               description:
                 "Only for scroll. Goes on to the end of the page or list in one step, down or, with a negative dy, up. Use it instead of many scrolls when the person wants to go through a whole page.",
             },
-            ...(ownRecorder && {
-              seconds: {
-                type: "number",
-                description: "Recording length, 1–15 seconds",
-              },
-            }),
+            seconds: {
+              type: "number",
+              description:
+                "Only for wait" +
+                (ownRecorder ? " and record" : "") +
+                ". 1–15 seconds. Without it, wait takes less than one.",
+            },
             effect: {
               type: "string",
               enum: effects,
@@ -702,6 +705,14 @@ function validate(steps) {
         "Unsupported action",
         "Use open with “screen recording” to record the screen.",
       );
+    if (a === "wait" && s.seconds != null) {
+      if (!Number.isFinite(s.seconds) || s.seconds < 0)
+        throw new InvalidPlan(
+          "Wait 1–15 seconds",
+          "Give seconds as a number, or leave it out.",
+        );
+      s.seconds = Math.min(s.seconds, longestWait);
+    }
     if (
       a === "record" &&
       (!Number.isInteger(s.seconds) || s.seconds < 1 || s.seconds > 15)

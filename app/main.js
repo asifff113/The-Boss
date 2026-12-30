@@ -922,6 +922,7 @@ const guard = new Guard({
   clicks: () => driver.clicks?.(),
   strokes: () => driver.strokes?.(),
   inFront: frontNow,
+  titleOf: (window) => (windows ? openWindows.title(window) : ""),
   reviewMode,
   patchMatches: (...args) => {
     const same = patchMatches(...args);
@@ -3909,7 +3910,12 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       continue;
     }
     if (a === "wait") {
-      await delay(400);
+      const until = performance.now() + Math.max(400, (s.seconds ?? 0) * 1000);
+      // In short parts, so Stop ends a long one at once.
+      for (let left; (left = until - performance.now()) > 0;) {
+        await delay(Math.min(left, 200));
+        if (token !== epoch) throw Error("Cancelled");
+      }
       if (windowOnly.active) await check();
       continue;
     }
