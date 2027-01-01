@@ -73,22 +73,20 @@ test("a spoken stop works only alone", () => {
     assert.equal(spokenStop(text), false, text);
 });
 
-test("README animations and play previews link to their own players", () => {
+test("the README walkthrough links to its video and uses local media", () => {
   const root = join(__dirname, "..");
   const page = readFileSync(join(root, "README.md"), "utf8");
+  const preview = "docs/demo/tb-walkthrough.gif";
+  const video = "docs/demo/tb-walkthrough.mp4";
   assert.match(
     page,
-    /href="https:\/\/saadkamal\.github\.io\/tb\/#demo"><img src="docs\/demo\/tb\.gif"/,
+    /\]\(docs\/demo\/tb-walkthrough\.gif\)\]\(docs\/demo\/tb-walkthrough\.mp4\?raw=true\)/,
   );
-  for (const [demo, anchor] of [
-    ["shopping", "demo"],
-    ["stargazing", "stargazing"],
-  ])
-    assert.ok(
-      page.includes(
-        `/demo/${demo}-preview.jpg)](https://saadkamal.github.io/tb/#${anchor})`,
-      ),
-      demo,
-    );
+  for (const file of [preview, video])
+    assert.ok(existsSync(join(root, file)), file);
+});
+
+test("the repository has no separate language documentation directory", () => {
+  const root = join(__dirname, "..");
   assert.ok(!existsSync(join(root, "docs/languages")));
 });

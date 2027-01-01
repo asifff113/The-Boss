@@ -1,22 +1,14 @@
-<p align="center">
-  <a href="https://saadkamal.github.io/tb/"><img src="docs/social.png" width="600" alt="TB — Your computer, by voice. Open source. Use your ChatGPT plan, your own key or local AI."></a>
-</p>
-
-# The best open-source alternative to OpenAI Skydive
+# TB
 
 **TB is a free AI desktop agent for macOS, Windows and Linux.** Tell it what to do by voice or text. It can open apps, point to buttons, click, scroll and type across windows. Sign in with ChatGPT, use your own API key, or [keep everything on your computer](docs/local.md). Voice works as soon as you install it on Mac and Windows.
 
-**[Download TB](#download)** · [33-second demo](https://saadkamal.github.io/tb/#demo) · [Quick start](#quick-start) · [Compare with Skydive](#tb-vs-openai-skydive) · [FAQ](#frequently-asked-questions)
+**[Download TB](#download)** · [Watch the walkthrough](#see-tb-in-action) · [Quick start](#quick-start) · [FAQ](#frequently-asked-questions)
 
-**📣 [Thank you, and where I want to take TB](ANNOUNCEMENT.md).** A note from Saad to everyone who’s using TB or helping to build it.
-
-[Community discussions](https://github.com/asifff113/The-Boss/discussions) · [Roadmap and where to help](ROADMAP.md) · [Product guide](PRODUCT.md) · [Every screen](design/SCREENS.md) · [Contributing](CONTRIBUTING.md) · [Security and privacy](SECURITY.md) · [How decisions are made](GOVERNANCE.md)
+[Community discussions](https://github.com/asifff113/The-Boss/discussions) · [Roadmap](ROADMAP.md) · [Product guide](PRODUCT.md) · [Contributing](CONTRIBUTING.md) · [Security and privacy](SECURITY.md)
 
 <p align="center">
-  <a href="https://saadkamal.github.io/tb/#demo"><img src="docs/demo/tb.gif" width="640" alt="Asked to pull up reviews for a pink camera, TB opens the review and spots that it covers the white version."></a>
+  <a href="#see-tb-in-action"><img src="docs/social.png" width="800" alt="The TB command bar above a sample monthly budget, with the question Where did I go over budget?"></a>
 </p>
-
-**“Can you pull up the reviews?”** I was shopping for a pink camera. TB found the only review and pointed out that it was for the white version. [How I recorded it](#shopping-by-voice).
 
 <p align="center">
   <a href="https://github.com/asifff113/The-Boss/actions/workflows/ci.yml"><img alt="Build and test" src="https://github.com/asifff113/The-Boss/actions/workflows/ci.yml/badge.svg"></a>
@@ -27,17 +19,13 @@
 
 ## Download
 
-[TB 0.9.45](https://github.com/asifff113/The-Boss/releases/tag/v0.9.45) · [SHA-256 checksums](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/SHA256SUMS) · [Build from source](#build-from-source)
+**[Find published installers and checksums on GitHub Releases](https://github.com/asifff113/The-Boss/releases)** · [Build from source](#build-from-source)
 
-| Desktop               | Download                                                                                                                                                                                                                       | First launch                                                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| macOS · Apple Silicon | [**Mac installer (.dmg)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-mac-arm64.dmg) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-mac-arm64.zip)       | Open the DMG and drag TB to Applications.                                                                           |
-| Windows · x64         | [**Windows installer (.exe)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-win-x64-Setup.exe) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-win-x64.zip) | Run Setup. For the ZIP, extract the whole folder and open `TB.exe`.                                                 |
-| Linux · x64           | [**AppImage**](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-linux-x64.AppImage) · [tar.gz](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-linux-x64.tar.gz)        | Install the [desktop tools](docs/linux.md) and make the AppImage executable. For tar.gz, extract it and run `./tb`. |
-
-**The Mac and Windows downloads are signed.** Apple also notarized the Mac app and disk image.
-
-**A Windows PC with an ARM processor?** Use the same Windows download. It includes ARM programs for speech and the private AI, and TB picks them by itself.
+| Desktop | What to look for | First launch |
+| --- | --- | --- |
+| Windows · x64 | Setup EXE or ZIP | Run Setup. For the ZIP, extract the whole folder and open `TB.exe`. |
+| macOS · Apple Silicon | DMG or ZIP | Open the DMG and drag TB to Applications. |
+| Linux · x64 | AppImage or tar.gz | Install the [desktop tools](docs/linux.md) and make the AppImage executable. For the archive, extract it and run `./tb`. |
 
 **Updating from 0.8.0 or earlier?** Your AI, keys and settings stay. The app looks different and setup is new, so you may want to run **Settings → More → Set up again**. Leave Smart App Control enabled on Windows.
 
@@ -63,10 +51,6 @@ Keep the AppImage in a folder you can write to. The Windows ZIP, the Linux archi
 
 Open TB and follow setup. It tries your microphone, helps you choose an AI, turns on what your computer needs to allow and lets you practice three short requests.
 
-<p align="center">
-  <img src="docs/screenshots/setup-ai.png" width="640" alt="Choose your AI: use ChatGPT, keep it on this Mac, use an API key or connect your own server">
-</p>
-
 | Choose | What it means |
 | --- | --- |
 | **Use ChatGPT** | Sign in with the account you have. Requests count toward your plan. Best for most people. |
@@ -83,7 +67,7 @@ Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> (<kbd>⌃</kbd> <kbd>Space</kbd> on a M
 
 For hands-free commands, turn on **Settings → Voice → Listen for “Hey TB”**. This is off by default. Say **“Hey TB”** followed by one command, or say both together. TB checks for the phrase on this computer. Conversation without it leaves the current task alone. **Stop** or hiding the bar turns the listener off until you reopen the bar.
 
-On Windows, long tasks can continue across model round limits while TB has recent verified progress in the same window. Type **Pause** and use **Carry on** to resume when you’re ready. A task with an uncertain result waits for you to check it.
+On Windows, long tasks can continue across model round limits while TB has recent verified progress in the same window. Type **Pause** and use **Carry on** to resume when you’re ready. When you reopen TB after quitting, it can offer to recover unfinished work. A task with an uncertain result waits for you to check it.
 
 With several displays, TB works on the one you’re using. To keep it on one, choose **Settings → More → Screen to share until you quit**. You can [keep typing in another app](docs/commands.md#your-mouse-and-tb) while TB reads the screen or presses a supported button.
 
@@ -116,75 +100,44 @@ TB listens in English, answers in English and shows only English. It always read
 
 [See how well the speech models recognize short commands](docs/benchmarks/whisper.md).
 
-## TB vs. OpenAI Skydive
+## See TB in action
 
-Both apps let you control your desktop by voice or text. With TB, you choose the model and whether it processes your screen and audio locally or in the cloud.
+[![TB checks a sample budget, then shows the optional wake phrase and the Carry on prompt](docs/demo/tb-walkthrough.gif)](docs/demo/tb-walkthrough.mp4?raw=true)
 
-|                  | TB                                                                                                               | OpenAI Skydive                                        |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Desktop          | [macOS, Windows and Linux downloads](#download)                                                                       | ChatGPT desktop app for macOS 26 or later             |
-| Access           | Free under the [MIT license](LICENSE). Built-in commands need no account. Hosted models can cost extra.               | Eligible ChatGPT Pro plans and Business Premium seats |
-| Voice and screen | [Speech on your computer](docs/local.md), screenshots on demand, or a live conversation with Gemini or OpenAI                      | Live screen video and microphone audio in voice mode  |
-| Models           | [ChatGPT, Gemini, OpenAI Realtime, OpenRouter, TrustedRouter, local models and compatible APIs](#choose-a-connection) | OpenAI models in ChatGPT                              |
-
-Skydive availability varies by region. See [OpenAI’s access guide](https://learn.chatgpt.com/docs/features/skydive) and [launch announcement](https://openai.com/index/meet-skydive/) for the December 2026 details.
-
-[Tokenstrom’s comparison of open-source Skydive alternatives](https://tokenstrom.com/posts/skydive-for-free-the-open-source-clones-compared-and-where-local-hits/) recommends TB for Windows and Linux. You can [check the latency measurements](#how-fast-is-it) and [inspect the test setup](https://saadkamal.github.io/tb/inside-tb/).
-
-## Shopping by voice
-
-I asked TB to open Chrome, find a pink Instax Mini 13 at JB Hi-Fi and check the review. Then I asked it to add the camera to my cart and show me the result. I stopped before checkout.
-
-[![Watch the 33-second TB demo of shopping by voice on Linux](docs/demo/shopping-preview.jpg)](https://saadkamal.github.io/tb/#demo)
-
-[**Watch with captions · 33 seconds**](https://saadkamal.github.io/tb/#demo) · [Download the MP4](https://saadkamal.github.io/tb/demo/shopping.mp4) · [Latency tests](#how-fast-is-it)
-
-I recorded this on Linux with ChatGPT and GPT-6.3 Astra in Fast mode. The run took 73 seconds. I trimmed the pauses and added a generated voiceover and music.
-
-## From 2048 to a new wallpaper
-
-**“Hey TB, can you open Chrome?”** I play a few moves, hand over the game, then ask TB to put a screenshot of the board beside a poem in LibreOffice. We plan a night of stargazing in Excalidraw and pick a new desktop background from the Webb gallery.
-
-[![Play the 3 minute 40 second TB desktop demo on Linux](docs/demo/stargazing-preview.jpg)](https://saadkamal.github.io/tb/#stargazing)
-
-[**Watch with captions · 3 min 40 s**](https://saadkamal.github.io/tb/#stargazing) · [MP4](https://saadkamal.github.io/tb/demo/stargazing.mp4) · [How I recorded it and image credits](https://saadkamal.github.io/tb/#recording)
-
-I edited together several real Linux runs, shortened the waits and added a voiceover. For unedited timings, see [the latency tests](#how-fast-is-it).
+[Watch the 17-second MP4](docs/demo/tb-walkthrough.mp4?raw=true). This silent walkthrough uses TB’s Windows interface and sample data.
 
 ## Inside TB
 
 <table>
 <tr><td width="50%"><img src="docs/screenshots/bar-typing.png" alt="The small bar with a typed question about a budget"></td><td width="50%"><img src="docs/screenshots/bar-reply.png" alt="The bar with a short answer below it"></td></tr>
 <tr><td align="center">Type or say what you want</td><td align="center">Read the answer and ask more</td></tr>
-<tr><td><img src="docs/screenshots/setup-welcome.png" alt="Setup opens on a night sky over mountains"></td><td><img src="docs/screenshots/setup-access.png" alt="Setup shows what TB is allowed to do"></td></tr>
-<tr><td align="center">Set up by voice</td><td align="center">Stay in control of what it can do</td></tr>
-<tr><td><img src="docs/screenshots/settings-main.png" alt="Settings inside the bar, with your AI, voice, when to ask, access and the shortcut"></td><td><img src="docs/screenshots/settings-ask.png" alt="Choose when TB asks: only when it matters, every click and keystroke, or never"></td></tr>
-<tr><td align="center">Change one thing at a time</td><td align="center">Decide when it asks first</td></tr>
+<tr><td><img src="docs/screenshots/settings-voice.png" alt="TB Voice settings with Listen for Hey TB and local transcription enabled"></td><td><img src="docs/screenshots/task-recovery.png" alt="TB asks whether to carry on with the last task and offers Dismiss and Carry on"></td></tr>
+<tr><td align="center">Choose how TB listens</td><td align="center">Resume unfinished work</td></tr>
 </table>
 
-These screenshots show TB on macOS with sample data. [See every screen](design/SCREENS.md).
+The screenshots show TB on Windows with sample data.
 
 ## How fast is it?
 
-**“Scroll down” took 266 ms** on my Mac with local Whisper and my ChatGPT subscription connected. I measured from the last voiced audio block to the first changed pixels in an offscreen Electron window. I picked GPT-6.1 Terra for harder requests. The scroll itself used **zero screenshots, zero model calls and no OpenAI API key**. With just Whisper, the median was 267 ms.
+In the [published scroll benchmark](docs/fast-voice.md), **“Scroll down” took 266 ms** on a Mac with local Whisper and a ChatGPT subscription connected. The test measured from the last voiced audio block to the first changed pixels in an offscreen Electron window. The scroll itself used **zero screenshots, zero model calls and no OpenAI API key**. With just Whisper, the median was 267 ms.
 
-All 20 warm scrolls went the right way in **262–271 ms**. I used generated speech on an M3 Max. A real microphone, OS input and physical display add work. Finding a button or finishing a task takes a different test.
+All 20 warm scrolls went the right way in **262–271 ms**. The test used generated speech on an M3 Max. A real microphone, OS input and physical display add work. Finding a button or finishing a task takes a different test.
 
-**[Get the same setup, see how it works and rerun the test →](docs/fast-voice.md)** · [Raw data](docs/benchmarks/README.md) · [Engineering blog](https://saadkamal.github.io/tb/inside-tb/)
+**[Rerun the benchmark](docs/fast-voice.md)** · [Raw data](docs/benchmarks/README.md) · [Engineering notes](docs/inside-tb/README.md)
 
 ### Which setup should I use?
 
-| I want to…                            | I’d start with                                                                                                                                       | What I measured                                                                                                      |
+| Goal                                  | Setup                                                                                                                                               | Benchmark                                                                                                            |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Get started with live screen sharing  | A [Google AI Studio key](https://aistudio.google.com/apikey) with **Live conversation** turned on. One connection handles voice and screen updates.                 | **1.31 s** to request a label after a color change.                                                                  |
-| Navigate quickly with my ChatGPT plan | **ChatGPT**, with **Turn speech into text on this computer** on. Select Terra if your account offers it.                                                                       | **266 ms** to see a scroll in the test window. A request that needs ChatGPT takes longer.                            |
-| Keep speech and images on my computer | **Keep it on this Mac** or **this PC**, which uses Qwen3-VL 2B. I timed the same model in [Ollama](docs/local.md#ollama). | **1.14 s** for the 2B model to point at a control from a screenshot. Built-in scroll commands skip the vision model. |
+| Navigate with a ChatGPT plan | **ChatGPT**, with **Turn speech into text on this computer** on. Select Terra if your account offers it. | **266 ms** to see a scroll in the test window. A request that needs ChatGPT takes longer. |
+| Keep speech and images on your computer | **Keep it on this Mac** or **this PC**, which uses Qwen3-VL 2B. The benchmark used the same model in [Ollama](docs/local.md#ollama). | **1.14 s** for the 2B model to point at a control from a screenshot. Built-in scroll commands skip the vision model. |
 
-Those are three different tasks. [How I timed each one](docs/latency.md)
+[How each task was timed](docs/latency.md)
 
 ### What if the screen changes while I talk?
 
-I asked Gemini Live to label the background color on a simulated desktop. Halfway through the voice clip, I switched the screen from blue to red. **All eight runs came back red**, four per model.
+The test asked Gemini Live to label the background color on a simulated desktop. Halfway through the voice clip, the screen switched from blue to red. **All eight runs came back red**, four per model.
 
 | Live model                       | Time to connect | End of speech to first action request |
 | -------------------------------- | --------------: | ------------------------------------: |
@@ -195,7 +148,7 @@ These are medians from real API calls with generated speech. Setup happens once 
 
 ### How fast are local models?
 
-I asked each model to point at seven controls in the [original screenshots](docs/benchmarks/screenshots/). The clock starts with an image in memory and stops when TB has checked the proposed mark. Every attempt counts, including misses.
+Each model had to point at seven controls in the [original screenshots](docs/benchmarks/screenshots/). The clock starts with an image in memory and stops when TB has checked the proposed mark. Every attempt counts, including misses.
 
 | Vision model                                                                    | Median wait | Points inside the control |
 | ------------------------------------------------------------------------------- | ----------: | ------------------------: |
@@ -205,19 +158,15 @@ I asked each model to point at seven controls in the [original screenshots](docs
 | Qwen3-VL 4B · Ollama                                                            |      2.33 s |                       7/7 |
 | Qwen3-VL 8B · Ollama                                                            |      4.94 s |                       7/7 |
 
-**MiniCPM Live** answered a different question. I changed the color of a circle while speaking. It named the new color in all six warm trials, with a median wait of **1.31 s** for text. Studio’s Memory Saver reduced the server’s sampled peak from **11.47 to 9.89 GiB** in a separate session. MiniCPM can answer questions on its own. For desktop actions, choose a vision model and Whisper.
+**MiniCPM Live** was tested with a circle that changed colors during speech. It named the new color in all six warm trials, with a median wait of **1.31 s** for text. Studio’s Memory Saver reduced the server’s sampled peak from **11.47 to 9.89 GiB** in a separate session. MiniCPM can answer questions on its own. For desktop actions, choose a vision model and Whisper.
 
-[Run locally](docs/local.md) · [How I timed each task and corrected a scoring error](docs/latency.md#local-models) · [Raw results](docs/benchmarks/)
+[Run locally](docs/local.md) · [Timing and scoring](docs/latency.md#local-models) · [Raw results](docs/benchmarks/)
 
-### Does it work like [Skydive](https://learn.chatgpt.com/docs/features/skydive)?
+### How do local commands run?
 
-[OpenAI’s Skydive](https://openai.com/index/meet-skydive/) streams screen video and voice to the model while it works. TB’s closest option is **Gemini Live**. It streams speech and checks for screen changes about once a second. A change immediately after a frame can take nearly a second to show up.
-
-For “scroll down” I took a shortcut. Whisper starts transcribing while TB waits for the pause at the end of the command. If you keep talking, TB throws away that early transcript. If you stop and the command matches, it can scroll immediately.
+For “scroll down,” Whisper starts transcribing while TB waits for the pause at the end of the command. If you keep talking, TB throws away that early transcript. When you stop and the words match a built-in command, it can scroll immediately.
 
 ![TB starts local transcription during the pause. An exact command scrolls locally. Requests that need vision take a separate route.](docs/voice-paths.svg)
-
-[OpenAI’s speed test](https://openai.com/index/meet-skydive/) starts with new information on screen and ends with a click. My scroll test starts with the end of speech and measures a page moving. The results can’t establish which app is faster.
 
 ## Choose a connection
 
@@ -255,7 +204,7 @@ On Linux, the app doesn’t include speech recognition yet. [Add Whisper](docs/l
 
 TB is free. Built-in commands and [local models](docs/local.md) have no API fees. ChatGPT uses your plan’s allowance.
 
-For paid APIs, I assumed 30 six-second voice commands per hour, one action and a follow-up per command, and a new session every three commands.
+The paid API estimates assume 30 six-second voice commands per hour, one action and a follow-up per command, and a new session every three commands.
 
 | Connection                               | 1 hour | 5 hours | 8 hours |
 | ---------------------------------------- | -----: | ------: | ------: |
@@ -289,7 +238,7 @@ Try `open downloads`, `next tab`, `zoom in`, `double click` and `bold the select
 | `start screen recording`                          | On Windows, start the Windows recorder. Say `stop screen recording` to save. |
 | `record 3`                                        | On Mac and Linux, save a silent WebM in Movies or Videos. Choose 1–15 seconds. |
 
-I ran `label` 20 times on an Apple Silicon Mac with the bar already open. The median was **7.7 ms** and the 95th percentile was **10.1 ms** from submission to the overlay update, before the screen refreshed. Try `npm run smoke` on your machine.
+The benchmark ran `label` 20 times on an Apple Silicon Mac with the bar already open. The median was **7.7 ms** and the 95th percentile was **10.1 ms** from submission to the overlay update, before the screen refreshed. Try `npm run smoke` on your machine.
 
 ## Frequently asked questions
 
@@ -331,7 +280,7 @@ Try **“Point to the mute button.”** TB can mark the control on screen. It ca
 Use Node.js 24 and npm. On Linux, install the [desktop tools](docs/linux.md) first.
 
 ```sh
-git clone https://github.com/asifff113/The-Boss.git
+git clone https://github.com/asifff113/The-Boss.git tb
 cd tb
 node scripts/check-lockfile.js
 npm ci --ignore-scripts
@@ -350,9 +299,7 @@ npm start
 | `npm run dist`                 | Build installers and archives for your platform.                                                                                        |
 | `npm run test:local -- ollama` | [Test a local model](docs/latency.md#local-models) on the sample screenshots.                                                           |
 
-If you try TB on a new desktop, I’d love to hear which shortcuts worked and whether the clicks landed where you expected. [Report a bug](https://github.com/asifff113/The-Boss/issues/new?template=bug.yml) or [find your way around the code](CONTRIBUTING.md).
-
-I built TB with **[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) in Codex**. Astra wrote the app and tests, helped me cut latency and packaged the builds for all three platforms. [You choose the model](#choose-a-connection) when you run it.
+When you report a problem, include your platform, TB version, and the command you tried. [Report a bug](https://github.com/asifff113/The-Boss/issues/new?template=bug.yml) or [find your way around the code](CONTRIBUTING.md).
 
 ## License
 
