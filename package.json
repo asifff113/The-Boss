@@ -1,7 +1,7 @@
 {
   "name": "tb",
   "productName": "TB",
-  "version": "0.9.45",
+  "version": "0.9.46",
   "private": true,
   "description": "Control your desktop by voice or text",
   "author": "asifff113",
@@ -12,7 +12,7 @@
     "test": "node --test",
     "pack": "npm run servers && electron-builder --dir --config.appId=com.asifff113.tb.dev --config.mac.extendInfo.CFBundleDisplayName=\"TB Dev\"",
     "dist": "npm run servers && electron-builder",
-    "servers": "node scripts/whisper.js && node scripts/llama.js && node scripts/windows-helper.js",
+    "servers": "node scripts/whisper.js && node scripts/llama.js && node scripts/windows-helper.js && node scripts/tinyasr.js",
     "servers:arm64": "node scripts/whisper.js --arm64 && node scripts/llama.js --arm64",
     "whisper": "node scripts/whisper.js",
     "test:whisper": "node scripts/check-whisper.js",
@@ -129,6 +129,14 @@
           "to": "hearing",
           "filter": [
             "silero_vad.onnx"
+          ]
+        },
+        {
+          "from": "vendor/tinyasr/win-${arch}",
+          "to": "tinyasr",
+          "filter": [
+            "tinyasr-worker.exe",
+            "LICENSE"
           ]
         }
       ],

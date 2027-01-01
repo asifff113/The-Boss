@@ -1,6 +1,6 @@
 # Linux and Omarchy
 
-The 0.9.45 Linux x64 downloads support **X11**, and **Omarchy with Hyprland** on one active display. On X11 with several displays, TB works on the one you’re using. You can also use the [GNOME desktop portal on Wayland](#gnome-on-wayland) or try a limited local mode on [niri and Sway](#niri-and-sway). KDE Plasma and COSMIC on Wayland aren’t supported yet. If your login screen offers an X11 session, use that one. Run TB as your regular user.
+The 0.9.46 Linux x64 downloads support **X11**, and **Omarchy with Hyprland** on one active display. On X11 with several displays, TB works on the one you’re using. You can also use the [GNOME desktop portal on Wayland](#gnome-on-wayland) or try a limited local mode on [niri and Sway](#niri-and-sway). KDE Plasma and COSMIC on Wayland aren’t supported yet. If your login screen offers an X11 session, use that one. Run TB as your regular user.
 
 ## 1. Install the desktop tools
 
@@ -23,7 +23,7 @@ For the tray icon, your desktop needs a status notifier host. To save an API key
 
 ## 2. Install TB
 
-Download the Linux x64 AppImage or tar.gz archive and `SHA256SUMS` from [TB 0.9.45](https://github.com/asifff113/The-Boss/releases/tag/v0.9.45). From your downloads folder, verify the file you downloaded.
+Download the Linux x64 AppImage or tar.gz archive and `SHA256SUMS` from [TB 0.9.46](https://github.com/asifff113/The-Boss/releases/tag/v0.9.46). From your downloads folder, verify the file you downloaded.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -36,8 +36,8 @@ Check that the exact filename you downloaded shows `OK`. Choose one installation
 Keep the AppImage in a writable directory. Run these commands from that directory.
 
 ```sh
-chmod +x TB-0.9.45-linux-x64.AppImage
-./TB-0.9.45-linux-x64.AppImage
+chmod +x TB-0.9.46-linux-x64.AppImage
+./TB-0.9.46-linux-x64.AppImage
 ```
 
 The AppImage keeps itself up to date if it’s in a folder you can write to. Once a day, it gets new versions from GitHub and installs them when you quit. A message tells you before the first check. You can turn it off under **Settings → More → Updates**, or choose **Check for updates** there or in the tray. For the Omarchy bindings below, use the full path to the AppImage in place of `tb`.
@@ -48,8 +48,8 @@ If your distribution can’t run AppImages, unpack the archive and link the exec
 
 ```sh
 mkdir -p ~/.local/opt ~/.local/bin
-tar -xzf TB-0.9.45-linux-x64.tar.gz -C ~/.local/opt
-ln -s ~/.local/opt/TB-0.9.45-linux-x64/tb ~/.local/bin/tb
+tar -xzf TB-0.9.46-linux-x64.tar.gz -C ~/.local/opt
+ln -s ~/.local/opt/TB-0.9.46-linux-x64/tb ~/.local/bin/tb
 ~/.local/bin/tb
 ```
 

@@ -91,6 +91,7 @@ const {
 } = require("./local-services");
 const { DownloadedWhisper, WhisperServer } = require("./whisper");
 const { VoiceModel } = require("./voice-model");
+const { TinyAsrModel } = require("./tinyasr");
 const { Ear } = require("./ear");
 const { Speech } = require("./speech");
 const { CommandMic } = require("./command-mic");
@@ -348,8 +349,14 @@ function packagedWhisper() {
   whisper = server;
   // Choosing another voice is only possible where TB brings the program for it.
   const models = path.join(app.getPath("userData"), "models");
+  const tinyasrFolder = path.join(models, "tinyasr");
   const folder = path.join(models, "parakeet");
   const smallFolder = path.join(models, "whisper-small");
+  const tinyasrModel = new TinyAsrModel({
+    dir: packagedPrograms("tinyasr"),
+    folder: tinyasrFolder,
+    words: startApps.names,
+  });
   const voiceModel = new VoiceModel({
     folder,
     supported:
@@ -365,6 +372,7 @@ function packagedWhisper() {
   voices = new Voices({
     servers: {
       whisper,
+      tinyasr: tinyasrModel,
       parakeet: voiceModel,
       small: new DownloadedWhisper(programs, {
         folder: smallFolder,
@@ -382,7 +390,12 @@ function packagedWhisper() {
         }),
       ]),
     ),
-    folders: { whisper: programs, parakeet: folder, small: smallFolder },
+    folders: {
+      whisper: programs,
+      tinyasr: tinyasrFolder,
+      parakeet: folder,
+      small: smallFolder,
+    },
     installed: app.isPackaged,
     config: () => config,
     save: (changes) => write({ ...config, ...changes }),

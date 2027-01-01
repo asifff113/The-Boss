@@ -9,7 +9,7 @@ const options = {
   wakeVoice: flag,
   localVoice: flag,
   voiceModel: (value) =>
-    ["", "parakeet", "small", "groq", "openai"].includes(value),
+    ["", "tinyasr", "parakeet", "small", "groq", "openai"].includes(value),
   speechPause: (value) => ["", "short", "long"].includes(value),
   slow: flag,
   shareControls: flag,

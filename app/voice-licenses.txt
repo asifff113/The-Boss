@@ -1,3 +1,9 @@
+Speech recognition with TinyASR
+
+TinyASR by Telegram (https://github.com/dkaraush/tinyasr)
+Models: https://huggingface.co/TelegramMessenger/TinyASR
+Licensed under the Apache License 2.0, below.
+
 Speech recognition with Parakeet
 
 The model isn't part of TB. People download it, or TB reads the copy that

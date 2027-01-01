@@ -1,0 +1,16 @@
+[package]
+name = "tinyasr-worker"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Standalone stdin/stdout worker and benchmark CLI for TinyASR in TB."
+
+[dependencies]
+tinyasr = { path = "tinyasr" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

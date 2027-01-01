@@ -297,9 +297,9 @@ function voiceModels() {
   clearTimeout(voiceTimer);
   const { voices } = prefs;
   if (!voices || prefs.hears === "ai") return [];
-  const { whisper, parakeet, small, cloud } = voices;
+  const { whisper, tinyasr, parakeet, small, cloud } = voices;
   const problem = cloud[voices.chosen]?.problem;
-  if ([whisper, parakeet, small].some(downloading))
+  if ([whisper, tinyasr, parakeet, small].filter(Boolean).some(downloading))
     voiceTimer = setTimeout(async () => {
       const next = await sky.invoke("settings").catch(() => null);
       if (next && page === "voice") applyPrefs(next);
@@ -315,6 +315,20 @@ function voiceModels() {
           detail: tr(whisper.here ? "Comes with TB" : "Download it first."),
           disabled: !whisper.here,
         },
+        ...(tinyasr
+          ? [
+              {
+                value: "tinyasr",
+                title: tr("TinyASR by Telegram"),
+                detail: tr(
+                  tinyasr.here
+                    ? "Tiny and fast (~36 MB). Runs on your CPU."
+                    : "Tiny and fast (~36 MB). Runs on your CPU. Download it first.",
+                ),
+                disabled: !tinyasr.here,
+              },
+            ]
+          : []),
         {
           value: "parakeet",
           title: tr("Parakeet by NVIDIA"),
@@ -365,6 +379,7 @@ function voiceModels() {
         }),
         "warn",
       ),
+    ...(tinyasr ? voiceDownload("tinyasr", "TinyASR", tinyasr) : []),
     ...voiceDownload("parakeet", "Parakeet", parakeet),
     ...voiceDownload("small", "Whisper Small", small),
     ...voiceDownload("whisper", "Whisper", whisper),
@@ -381,11 +396,21 @@ function voiceModels() {
         "button.link",
         {
           onclick: quietly(() =>
+            sky.invoke("openLink", "https://github.com/dkaraush/tinyasr"),
+          ),
+        },
+        tr("About TinyASR"),
+      ),
+      h(
+        "button.link",
+        {
+          onclick: quietly(() =>
             sky.invoke("openLink", "https://github.com/asifff113/freevoice"),
           ),
         },
         tr("About FreeVoice"),
       ),
+      tinyasr && voiceDelete("tinyasr", "TinyASR", tinyasr),
       voiceDelete("parakeet", "Parakeet", parakeet),
       voiceDelete("small", "Whisper Small", small),
       voiceDelete("whisper", "Whisper", whisper),

@@ -5,6 +5,7 @@ const { files, model, modelDigest, forArm } = require("../app/whisper");
 const { program } = require("../app/on-device");
 const { helperFile } = require("../app/controls/windows");
 const ear = require("../app/ear");
+const tinyasr = require("../app/tinyasr");
 
 // The programs beside the app are signed with it. Compare each whole folder, so
 // nothing left over from an earlier build can ship. Returns the ones for Windows
@@ -23,6 +24,7 @@ function verifyPrograms(
     ...(platform === "win32" && {
       controls: [helperFile],
       hearing: [ear.model],
+      ...(arch === "x64" && { tinyasr: tinyasr.files(platform, arch) }),
     }),
   };
   for (const [name, expected] of Object.entries(folders)) {

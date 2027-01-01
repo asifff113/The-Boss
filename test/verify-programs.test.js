@@ -9,6 +9,7 @@ const { files, model } = require("../app/whisper");
 const { program } = require("../app/on-device");
 const { helperFile } = require("../app/controls/windows");
 const { model: detector } = require("../app/ear");
+const { files: tinyasrFiles } = require("../app/tinyasr");
 const { build } = require("../package.json");
 
 const digest = createHash("sha256").update("model").digest("hex");
@@ -20,7 +21,11 @@ for (const [platform, key, arch] of [
   const folders = {
     whisper: files(platform, arch),
     llama: [program(platform), "LICENSE"],
-    ...(key === "win" && { controls: [helperFile], hearing: [detector] }),
+    ...(key === "win" && {
+      controls: [helperFile],
+      hearing: [detector],
+      ...(arch === "x64" && { tinyasr: tinyasrFiles(platform, arch) }),
+    }),
   };
   test(`${key} ${arch} packages only the expected speech and model files`, (t) => {
     const root = fs.mkdtempSync(join(tmpdir(), "tb-programs-"));
@@ -50,7 +55,7 @@ for (const [platform, key, arch] of [
       fs.unlinkSync(needed);
       assert.throws(
         check,
-        /Missing (?:whisper|llama|controls|hearing) component/,
+        /Missing (?:whisper|llama|controls|hearing|tinyasr) component/,
       );
       fs.writeFileSync(needed, name === "hearing" ? "model" : "fixture");
     }
@@ -59,6 +64,7 @@ for (const [platform, key, arch] of [
   });
   test(`${key} ${arch} has a package rule for every native file`, () => {
     for (const { to, filter } of build[key].extraResources) {
+      if (key === "win" && arch === "arm64" && to === "tinyasr") continue;
       const allowed =
         key === "win" && arch === "arm64"
           ? filter.filter((name) => name !== "whisper-server-compat.exe")
@@ -92,6 +98,7 @@ test("the Windows package can carry programs for Windows on ARM", (t) => {
   for (const file of [program("win32"), "LICENSE"]) put("llama", file);
   put("controls", helperFile);
   put("hearing", detector);
+  for (const file of tinyasrFiles("win32", "x64")) put("tinyasr", file);
   const check = (arch) => verifyPrograms(root, "win32", arch, digest, digest);
   assert.deepEqual(check("x64"), []);
   put("whisper", "whisper-server-arm64.exe");
