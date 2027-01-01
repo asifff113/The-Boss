@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld("sky", {
         "audio",
         "wakeAudio",
         "wakeOff",
+        "listeningAudio",
+        "listeningOff",
+        "listeningArm",
         "voiceRelease",
         "command",
         "next",
@@ -27,6 +30,7 @@ contextBridge.exposeInMainWorld("sky", {
       [
         "voice",
         "wakeVoice",
+        "listening",
         "settings",
         "set",
         "connect",

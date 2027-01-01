@@ -7,6 +7,9 @@ const options = {
   voice: flag,
   autoListen: flag,
   wakeVoice: flag,
+  // Absent means the existing one-command mode, for everybody who never chose.
+  voiceMode: (value) => ["", "one", "keep"].includes(value),
+  wakeFree: flag,
   localVoice: flag,
   voiceModel: (value) =>
     ["", "tinyasr", "parakeet", "small", "groq", "openai"].includes(value),

@@ -11,6 +11,8 @@ const icon = (body) => {
 const icons = {
   go: '<path d="m9.5 6 6 6-6 6"/>',
   mic: '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  micOff:
+    '<path d="m3 3 18 18M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V6a3 3 0 0 0-5.94-.6M5 11a7 7 0 0 0 11.95 4.95M19 11a7 7 0 0 1-.46 2.5M12 18v3"/>',
   back: '<path d="m14.5 6-6 6 6 6"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor" stroke="none"/>',
   gear: '<path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',

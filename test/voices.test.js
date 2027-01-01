@@ -286,3 +286,76 @@ test("the downloaded model runs from its own folder", (t) => {
   // Never a full path, which could hold characters the program can't open.
   assert.equal(args[args.indexOf("--model") + 1], "small.bin");
 });
+
+test("TinyASR works on its own when Whisper Base, Small and Parakeet are absent", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tb-tinyasr-alone-"));
+  t.after(() => {
+    usePackagedWhisper(null);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const folders = {
+    whisper: path.join(root, "whisper"),
+    tinyasr: path.join(root, "tinyasr"),
+    parakeet: path.join(root, "parakeet"),
+    small: path.join(root, "small"),
+  };
+  for (const dir of Object.values(folders)) fs.mkdirSync(dir);
+  const whisper = {
+    available: () => false,
+    stop() {},
+    close() {},
+    start: async () => {
+      throw Error("Whisper missing");
+    },
+  };
+  const tinyasr = {
+    available: () => true,
+    ready: () => true,
+    borrows: () => false,
+    stop() {},
+    close() {},
+    start: async () => {},
+    read: async () => "Hey TB",
+  };
+  const parakeet = {
+    available: () => false,
+    ready: () => false,
+    borrows: () => false,
+    stop() {},
+    close() {},
+    start: async () => {
+      throw Error("Parakeet missing");
+    },
+  };
+  const smallServer = {
+    available: () => false,
+    stop() {},
+    close() {},
+    start: async () => {
+      throw Error("Small missing");
+    },
+  };
+  const state = { config: { voiceModel: "tinyasr" }, used: null };
+  const voices = new Voices({
+    servers: { whisper, tinyasr, parakeet, small: smallServer },
+    folders,
+    config: () => state.config,
+    save: (changes) => {
+      state.config = { ...state.config, ...changes };
+    },
+    use(server) {
+      state.used = server;
+      usePackagedWhisper(server);
+    },
+  });
+  await voices.start();
+  assert.equal(state.used, tinyasr);
+  assert.equal(voices.chosen, "tinyasr");
+  assert.equal(whisper.incomplete, true);
+  const reported = voices.state();
+  assert.ok(reported);
+  assert.equal(reported.chosen, "tinyasr");
+  assert.equal(reported.tinyasr.here, true);
+  assert.equal(reported.whisper.here, false);
+  assert.equal(reported.tinyasr.removable, false);
+});

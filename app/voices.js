@@ -134,8 +134,12 @@ class Voices {
       throw Error("Download this voice model first.");
   }
   state() {
-    // Choosing is only offered where TB brings the programs for all of them.
-    if (!this.servers.parakeet.available()) return null;
+    // Choosing is only offered where TB brings the programs for another voice model.
+    if (
+      !this.servers.parakeet?.available() &&
+      !this.servers.tinyasr?.available()
+    )
+      return null;
     const found = { chosen: this.service || this.chosen, cloud: {} };
     for (const [id, voice] of Object.entries(this.cloud))
       found.cloud[id] = {

@@ -938,8 +938,30 @@ const pages = {
         prefs.voice,
         attempt((on) => set("voice", on)),
       ),
+      prefs.voice && h(".lab", null, tr("Listening mode")),
+      prefs.voice &&
+        choices(
+          tr("Listening mode"),
+          [
+            {
+              value: "one",
+              title: tr("One command"),
+              detail: tr("Listens once, then turns off."),
+            },
+            {
+              value: "keep",
+              title: tr("Keep listening until I stop"),
+              detail: tr(
+                "One mic session stays open while TB works and after replies.",
+              ),
+            },
+          ],
+          prefs.voiceMode || "one",
+          attempt((value) => set("voiceMode", value)),
+        ),
       prefs.voice &&
         !prefs.wakeVoice &&
+        prefs.voiceMode !== "keep" &&
         toggles(
           tr("Start listening when TB opens"),
           (prefs.hears === "ai" &&
@@ -968,6 +990,16 @@ const pages = {
           ),
           prefs.wakeVoice === true,
           attempt((on) => set("wakeVoice", on)),
+        ),
+      prefs.voice &&
+        prefs.voiceMode === "keep" &&
+        toggles(
+          tr("Accept follow-ups without “Hey TB”"),
+          tr(
+            "Only clearly directed follow-ups. Side conversation stays local and is dropped.",
+          ),
+          prefs.wakeFree !== false,
+          attempt((on) => set("wakeFree", on)),
         ),
       ...[hearing()].flat(),
       prefs.voice &&
@@ -1413,7 +1445,7 @@ function closeSettings() {
   page = "";
   refresh();
   input.focus();
-  if (prefs?.wakeVoice) {
+  if (prefs?.wakeVoice && !persistent) {
     wakeEnabledHere = true;
     void beginWake();
   }

@@ -7,6 +7,7 @@ const lastBarButton = () => ($("go").hidden ? $("gear") : $("go"));
 const wave = new Wave($("wave"));
 closeReply.append(draw("close"));
 $("go").append(draw("mic"));
+$("mic-off").append(draw("micOff"));
 $("stop").append(draw("stop"));
 
 let prefs,
@@ -21,6 +22,8 @@ let prefs,
   over = false,
   voice = false,
   microphone,
+  persistent = null,
+  persistentStarting,
   micPress,
   wakeStarting,
   wakeEnabledHere = false,
@@ -53,9 +56,10 @@ function wantedWidth() {
   // center would move the microphone out from under the pointer.
   const clear = $("clear").hidden ? 0 : $("clear").offsetWidth + 8;
   const mic = $("go").hidden ? 0 : $("go").offsetWidth + 9;
+  const micOff = $("mic-off").hidden ? 0 : $("mic-off").offsetWidth + 9;
   if (mode === "idle" && (!hint || input.value))
-    return (input.value ? 320 : 240) + clear;
-  if (mode === "listening" && !said) return 190 + clear + mic;
+    return (input.value ? 320 : 240) + clear + micOff;
+  if (mode === "listening" && !said) return 190 + clear + mic + micOff;
   const style = getComputedStyle(input);
   measure.font = style.font || style.fontSize + " sans-serif";
   const extra = { listening: 180, paused: 88 + $("carry").offsetWidth };
@@ -70,7 +74,8 @@ function wantedWidth() {
       Math.ceil(measure.measureText(said || hint).width) +
         (extra[mode] || 118) +
         clear +
-        mic,
+        mic +
+        micOff,
     ),
   );
 }
@@ -153,25 +158,42 @@ function refresh() {
   // Typing works without a microphone. The button then sends what's written.
   const voiceOff =
     !!lesson || prefs?.oneWindow || prefs?.wayland || prefs?.voice === false;
+  $("mic-off").hidden = !persistent || recording || !!lesson;
+  $("mic-off").title = tr("Stop listening");
+  $("mic-off").setAttribute("aria-label", $("mic-off").title);
   $("go").hidden =
     recording ||
-    mode === "done" ||
-    (running && !micPress?.started && (mode !== "working" || voice)) ||
-    (voiceOff && !typed);
+    (mode === "done" && !persistent) ||
+    (running &&
+      !persistent &&
+      !micPress?.started &&
+      (mode !== "working" || voice)) ||
+    (voiceOff && !typed && !persistent);
   $("go").classList.toggle("mic", !typed);
   $("go").classList.toggle("stop", typed);
+  $("go").classList.toggle("live", !!persistent && !persistent.armed && !typed);
+  $("go").classList.toggle(
+    "armed",
+    (!!persistent?.armed || wakeReady) && !typed,
+  );
   $("go").replaceChildren(draw(typed ? "send" : "mic"));
   $("go").title = tr(
     typed
       ? "Send"
-      : wakeReady
+      : persistent?.armed
         ? "Listening for a command"
-        : microphone?.wake
+        : persistent && persistent.wake
           ? "Listening for “Hey TB”"
-          : "Start listening",
+          : persistent
+            ? "Mic on · click to speak"
+            : wakeReady
+              ? "Listening for a command"
+              : microphone?.wake
+                ? "Listening for “Hey TB”"
+                : "Start listening",
   );
   $("go").setAttribute("aria-label", $("go").title);
-  if (mode === "listening") wave.start();
+  if (mode === "listening" || persistent?.armed || wakeReady) wave.start();
   else wave.stop();
   fit();
 }
@@ -412,8 +434,11 @@ function releaseDisplay() {
   frameCanvas.width = 0;
   current?.getTracks().forEach((t) => t.stop());
 }
-function releaseMicrophone() {
+function releaseMicrophone({ keepPersistent = false } = {}) {
+  if (keepPersistent && persistent) return;
   microphone = undefined;
+  persistent = null;
+  persistentStarting = undefined;
   wakeReady = false;
   clearTimeout(audioTimer);
   context?.close();
@@ -422,22 +447,25 @@ function releaseMicrophone() {
   stream = null;
   voice = audioReady = waiting = false;
 }
-function reset() {
-  version++;
+function reset(options) {
+  const keepPersistent = !!(options?.keepListening && persistent);
+  if (!keepPersistent) version++;
   wakeEnabledHere = false;
   if (micPress) {
     clearTimeout(micPress.timer);
     micPress.released = true;
   }
   releaseDisplay();
-  releaseMicrophone();
+  releaseMicrophone({ keepPersistent });
   busy = false;
   if (!["idle", "done", "paused"].includes(mode)) show("idle");
   refresh();
 }
-// Opening Settings ends listening and screen sharing, also when voice is
-// still connecting.
+// Opening Settings ends one-command listening and screen sharing, also when
+// voice is still connecting. A persistent session stays open until changed or
+// stopped explicitly.
 function stopListening() {
+  if (persistent) return;
   suspendWake();
   if (!voice && starting !== version) return;
   reset();
@@ -459,9 +487,23 @@ async function startVoice(automatic, trialId, press) {
   if (press) press.id = session.id;
   await openMicrophone(session, v);
 }
-function wakeUnavailable() {
-  if (mode === "idle") {
-    hint = tr("“Hey TB” needs a microphone and local speech recognition.");
+function micErrorMessage(error) {
+  const name = error?.name || "";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError")
+    return tr("Microphone access is blocked. Allow it in Windows Settings.");
+  if (name === "NotFoundError" || name === "DevicesNotFoundError")
+    return tr("No microphone was found. Connect one and try again.");
+  if (name === "NotReadableError" || name === "AbortError")
+    return tr(
+      "TB couldn’t open the microphone. Check if another app is using it.",
+    );
+  return tr("“Hey TB” needs a microphone and local speech recognition.");
+}
+function wakeUnavailable(message) {
+  if (mode === "idle" || mode === "done" || persistent) {
+    hint =
+      message ||
+      tr("“Hey TB” needs a microphone and local speech recognition.");
     announce(hint);
     refresh();
   }
@@ -474,6 +516,34 @@ function suspendWake() {
   } else if (wakeStarting) sky.send("wakeOff");
   wakeStarting = undefined;
 }
+async function beginPersistent() {
+  if (lesson || persistent || persistentStarting || starting === version)
+    return;
+  suspendWake();
+  clearTimeout(startErrorTimer);
+  if ($("sheet").dataset.kind === "offer") closeSheet();
+  const attempt = (persistentStarting = {});
+  const v = version;
+  try {
+    const session = await sky.invoke("listening");
+    if (v !== version || persistentStarting !== attempt) {
+      if (session?.id !== undefined) sky.send("listeningOff", session.id);
+      return;
+    }
+    if (session?.unavailable) return wakeUnavailable(session.message);
+    if (!session) return;
+    await openMicrophone(session, v);
+  } catch (error) {
+    if (persistentStarting !== attempt) return;
+    const message = micErrorMessage(error);
+    if (persistent?.id !== undefined)
+      sky.send("listeningOff", persistent.id, "permission", message);
+    releaseMicrophone();
+    wakeUnavailable(message);
+  } finally {
+    if (persistentStarting === attempt) persistentStarting = undefined;
+  }
+}
 async function beginWake() {
   if (
     !wakeEnabledHere ||
@@ -484,6 +554,8 @@ async function beginWake() {
     !prefs.onboarded ||
     !prefs.configured ||
     !["ready", "test"].includes(prefs.permissions?.mic) ||
+    persistent ||
+    persistentStarting ||
     microphone ||
     wakeStarting ||
     starting === version ||
@@ -499,12 +571,12 @@ async function beginWake() {
       if (session?.id !== undefined) sky.send("wakeOff", session.id);
       return;
     }
-    if (session?.unavailable) return wakeUnavailable();
+    if (session?.unavailable) return wakeUnavailable(session.message);
     if (session) await openMicrophone(session, v);
-  } catch {
+  } catch (error) {
     if (wakeStarting !== attempt) return;
     suspendWake();
-    wakeUnavailable();
+    wakeUnavailable(micErrorMessage(error));
   } finally {
     if (wakeStarting === attempt) wakeStarting = undefined;
   }
@@ -512,7 +584,16 @@ async function beginWake() {
 async function openMicrophone(session, v) {
   microphone = session;
   const capturing = () => v === version && microphone === session;
-  if (session.wake) refresh();
+  if (session.persistent) {
+    persistent = {
+      id: session.id,
+      rate: session.rate || 16000,
+      armed: session.armed !== false,
+      wake: session.wake === true,
+      wakeFree: session.wakeFree !== false,
+    };
+    refresh();
+  } else if (session.wake) refresh();
   else {
     voice = true;
     show("listening");
@@ -534,26 +615,35 @@ async function openMicrophone(session, v) {
     return;
   }
   stream = mic;
-  function audioFailed() {
+  function audioFailed(reason = "audio") {
     if (!capturing()) return;
+    const message =
+      reason === "device"
+        ? tr("The microphone disconnected. Reconnect it and click the mic.")
+        : tr("No audio arrived from the microphone. Check your mic device.");
+    if (session.persistent) {
+      sky.send("listeningOff", session.id, reason, message);
+      releaseMicrophone();
+      return wakeUnavailable(message);
+    }
     if (session.wake) {
       suspendWake();
-      return wakeUnavailable();
+      return wakeUnavailable(message);
     }
     sky.send("stop", "microphone");
     // Drop queued audio and release capture before the main process replies.
     reset();
   }
   const track = mic.getAudioTracks()[0];
-  if (!track || track.readyState === "ended") return audioFailed();
-  track.onended = audioFailed;
+  if (!track || track.readyState === "ended") return audioFailed("device");
+  track.onended = () => audioFailed("device");
   // Even complete silence produces a block every 20 ms. Start the deadline
   // after permission is granted, and avoid scheduling a timer per block.
   let lastBlock = performance.now();
   function checkAudio() {
     if (!capturing()) return;
     const remaining = 5000 - (performance.now() - lastBlock);
-    if (remaining <= 0) return audioFailed();
+    if (remaining <= 0) return audioFailed("audio");
     audioTimer = setTimeout(checkAudio, remaining);
   }
   checkAudio();
@@ -564,11 +654,12 @@ async function openMicrophone(session, v) {
   });
   if (!capturing()) return;
   const processor = new AudioWorkletNode(audioContext, "pcm");
-  processor.onprocessorerror = audioFailed;
+  processor.onprocessorerror = () => audioFailed("audio");
   processor.port.onmessage = ({ data }) => {
     if (!capturing()) return;
-    if (data?.byteLength !== rate / 25) return audioFailed();
+    if (data?.byteLength !== rate / 25) return audioFailed("audio");
     lastBlock = performance.now();
+    if (session.persistent) return sky.send("listeningAudio", data, session.id);
     if (session.wake) return sky.send("wakeAudio", data, session.id);
     if (!audioReady) {
       audioReady = true;
@@ -609,6 +700,10 @@ $("command").onsubmit = async (e) => {
     }
     refresh();
   } else if (lesson || prefs?.wayland || prefs?.voice === false) return;
+  else if (persistent) {
+    if (!persistent.wake) sky.send("listeningArm", persistent.id);
+    else sky.send("listeningOff", persistent.id, "stopped");
+  } else if (prefs?.voiceMode === "keep") await beginPersistent();
   else if (voice) sky.send("stop");
   else await beginVoice();
 };
@@ -620,6 +715,8 @@ let starting;
 let startErrorTimer;
 async function beginVoice(automatic = false, trialId, press) {
   if (lesson || starting === version) return;
+  if (!trialId && !press && prefs?.voiceMode === "keep")
+    return beginPersistent();
   suspendWake();
   clearTimeout(startErrorTimer);
   if ($("sheet").dataset.kind === "offer") closeSheet();
@@ -643,7 +740,15 @@ async function beginVoice(automatic = false, trialId, press) {
 // end for someone who needs to pause mid-sentence.
 const microphoneButton = $("go");
 microphoneButton.onpointerdown = (event) => {
-  if (voice || micPress || event.button !== 0 || input.value.trim()) return;
+  if (
+    voice ||
+    persistent ||
+    prefs?.voiceMode === "keep" ||
+    micPress ||
+    event.button !== 0 ||
+    input.value.trim()
+  )
+    return;
   const press = (micPress = { pointer: event.pointerId });
   microphoneButton.setPointerCapture(event.pointerId);
   press.timer = setTimeout(() => {
@@ -719,6 +824,14 @@ closeReply.onclick = () => {
   closeSheet();
   refresh();
   sky.send("hide");
+};
+$("mic-off").onclick = () => {
+  if (!persistent) return;
+  sky.send("listeningOff", persistent.id, "stopped");
+  releaseMicrophone();
+  hint = tr("Microphone off");
+  announce(hint);
+  refresh();
 };
 $("stop").onclick = () => sky.send("stop");
 $("carry").onclick = () => sky.send("next", "carry");
@@ -1060,7 +1173,77 @@ sky.on("ui", async (name, data) => {
       refresh();
       break;
     case "wake-unavailable":
-      wakeUnavailable();
+      wakeUnavailable(data?.message);
+      break;
+    case "listening-on":
+      persistent = {
+        id: data.id,
+        rate: data.rate || 16000,
+        armed: data.armed !== false,
+        wake: data.wake === true,
+        wakeFree: data.wakeFree !== false,
+      };
+      hint = data.armed
+        ? tr("Listening for a command")
+        : data.wake
+          ? tr("Listening for “Hey TB”")
+          : tr("Listening until you stop");
+      announce(hint);
+      refresh();
+      break;
+    case "listening-off": {
+      const id = typeof data === "object" && data !== null ? data.id : data;
+      const message =
+        typeof data === "object" && data !== null ? data.message : "";
+      if (persistent && id !== undefined && persistent.id !== id) break;
+      releaseMicrophone();
+      if (message) {
+        hint = message;
+        announce(message);
+      } else if (id !== undefined) {
+        hint = tr("Microphone off");
+        announce(hint);
+      }
+      refresh();
+      break;
+    }
+    case "listening-armed":
+      if (!persistent) break;
+      persistent.armed = data === true;
+      hint = persistent.armed ? tr("Listening for a command") : "";
+      announce(
+        persistent.armed
+          ? tr("Listening for a command")
+          : persistent.wake
+            ? tr("Listening for “Hey TB”")
+            : tr("Listening until you stop"),
+      );
+      refresh();
+      break;
+    case "listening-accepted":
+      if (!persistent) break;
+      persistent.armed = false;
+      if (data?.text) heard = data.text;
+      hint = "";
+      refresh();
+      break;
+    case "listening-state":
+      if (!persistent || !data) break;
+      if (typeof data.wake === "boolean") persistent.wake = data.wake;
+      if (typeof data.wakeFree === "boolean")
+        persistent.wakeFree = data.wakeFree;
+      if (typeof data.armed === "boolean") persistent.armed = data.armed;
+      refresh();
+      break;
+    case "listening-unavailable":
+      wakeUnavailable(data?.message);
+      break;
+    case "listening-note":
+      if (data) {
+        hint = data;
+        announce(data);
+        refresh();
+      }
       break;
     case "answering": {
       clearTimeout(startErrorTimer);
@@ -1126,7 +1309,7 @@ sky.on("ui", async (name, data) => {
       }
       break;
     case "reset":
-      reset();
+      reset(data);
       break;
     case "release":
       // A previous task can finish while the microphone is opening.

@@ -1,13 +1,23 @@
 const { Speech } = require("./speech");
+const { disqualified } = require("./voice-gate");
 
 const rate = 16000;
 const replyFor = 8000;
-const prefix = /^hey[\s,]+t[.\s]*b(?=$|[\s.,!?;:—-])[\s.,!?;:—-]*/i;
+const prefix = /^hey[\s,]*t[.\s-]*b(?=$|[\s.,!?;:—-])[\s.,!?;:—-]*/i;
+const mentionsWake = /\bhey[\s,]*t[.\s-]*b\b/i;
 
 function wakeCommand(text) {
   const words = text.trim();
-  const addressed = prefix.exec(words);
-  if (addressed) return words.slice(addressed[0].length).trim();
+  const first = prefix.exec(words);
+  if (!first) return undefined;
+  let rest = words.slice(first[0].length).trim();
+  // Repeated arming: "Hey TB, Hey TB" -> "" (re-arm); "Hey TB, Hey TB, pause" -> "pause".
+  for (;;) {
+    const again = prefix.exec(rest);
+    if (!again) break;
+    rest = rest.slice(again[0].length).trim();
+  }
+  return rest;
 }
 
 // Only a local transcript goes through this gate. Ordinary room speech has
@@ -60,6 +70,7 @@ class WakePhrase {
     }
   }
   hear(text) {
+    if (disqualified(text)) return;
     const addressed = wakeCommand(text);
     if (addressed === "") {
       if (!this.until) this.armed(true);
@@ -70,7 +81,11 @@ class WakePhrase {
       this.timer.unref?.();
       return;
     }
-    if (addressed === undefined && !(this.until > this.now())) return;
+    if (
+      addressed === undefined &&
+      (mentionsWake.test(text) || !(this.until > this.now()))
+    )
+      return;
     this.reset();
     this.command(addressed ?? text);
   }
