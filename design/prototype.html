@@ -2581,6 +2581,98 @@
       .set .md {
         font-size: var(--size-label);
       }
+      /* research plan review sheet */
+      #dock .sheet.rp-sheet {
+        width: 720px;
+      }
+      .rp-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2) var(--space-4);
+        margin: var(--space-2) 0 var(--space-3);
+        font-size: var(--size-caption);
+        color: var(--color-text-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .rp-meta b {
+        color: var(--color-text);
+        font-weight: 600;
+      }
+      .rp-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: var(--size-caption);
+        margin-bottom: var(--space-3);
+        background: var(--color-well);
+        border: 1px solid var(--color-line);
+        border-radius: var(--radius-tile);
+        overflow: hidden;
+        font-variant-numeric: tabular-nums;
+      }
+      .rp-table th,
+      .rp-table td {
+        text-align: left;
+        padding: var(--space-2) var(--space-2);
+        border-bottom: 1px solid var(--color-line);
+        vertical-align: top;
+      }
+      .rp-table tr:last-child td {
+        border-bottom: 0;
+      }
+      .rp-table th {
+        color: var(--color-text-3);
+        font-weight: 600;
+      }
+      .rp-table td.rp-prompt {
+        color: var(--color-text-2);
+        max-width: 240px;
+      }
+      .rp-table tr.rp-skip td {
+        color: var(--color-text-3);
+        text-decoration: line-through;
+      }
+      .rp-table tr.rp-changed {
+        box-shadow: inset 3px 0 0 var(--color-ice);
+      }
+      .rp-tag {
+        display: inline-block;
+        padding: 0 var(--space-2);
+        border-radius: var(--radius-small);
+        background: var(--color-fill);
+        color: var(--color-text);
+        font-size: var(--size-caption);
+        white-space: nowrap;
+      }
+      .rp-tag-ok {
+        color: var(--color-ok);
+      }
+      .rp-tag-warn {
+        color: var(--color-warn);
+      }
+      .rp-tag-ice {
+        color: var(--color-ice);
+      }
+      .rp-issues {
+        display: grid;
+        gap: var(--space-2);
+        margin: var(--space-3) 0 var(--space-4);
+      }
+      .rp-issue {
+        padding: var(--space-3);
+        border-radius: var(--radius-tile);
+        background: var(--color-well);
+        border: 1px solid var(--color-line);
+        border-left: 3px solid var(--color-warn);
+        font-size: var(--size-label);
+      }
+      .rp-issue b {
+        color: var(--color-warn);
+        display: block;
+      }
+      .rp-issue span {
+        color: var(--color-text-2);
+        font-size: var(--size-caption);
+      }
       .lab {
         font-size: var(--size-caption);
         font-weight: 600;
@@ -4218,6 +4310,27 @@
               );
               dock(bar("idle", "Say “Click 7”", { w: 300 }));
             },
+            "rp-plan": () =>
+              dock(
+                `<div class="glass sheet rp-sheet">${bar("wait", "Preview only · 0 sent")}<div class="body in"><b class="sh">Review research plan</b><p class="sp2">Check each row and prompt before TB starts. Nothing has been sent yet.</p><div class="rp-meta"><span><b>8 sends</b> · 0 sent yet</span><span>Pages 1–6 covered (quoted example excluded)</span><span>Folder: <b>TB Research/tb37a-brief</b></span></div><table class="rp-table" aria-label="Research plan"><thead><tr><th>#</th><th>Destination</th><th>Mode</th><th>Pages</th><th>Prompt preview</th><th>Inputs</th><th>Status</th></tr></thead><tbody><tr><td>1</td><td>Qwen</td><td>Deep Research</td><td>2–3</td><td class="rp-prompt">Compare the three fictional ferry options…</td><td>None</td><td><span class="rp-tag rp-tag-ok">Planned</span></td></tr><tr><td>2</td><td>Claude</td><td>Deep Research</td><td>2–3</td><td class="rp-prompt">Compare the three fictional ferry options…</td><td>None</td><td><span class="rp-tag rp-tag-ok">Planned</span></td></tr><tr><td>3</td><td>ChatGPT</td><td>Deep Research</td><td>2–3</td><td class="rp-prompt">Compare the three fictional ferry options…</td><td>None</td><td><span class="rp-tag rp-tag-ok">Planned</span></td></tr><tr><td>4</td><td>Gemini</td><td>Deep Research</td><td>2–3</td><td class="rp-prompt">Compare the three fictional ferry options…</td><td>None</td><td><span class="rp-tag rp-tag-ok">Planned</span></td></tr><tr><td>5</td><td>Grok</td><td>Search</td><td>2–3</td><td class="rp-prompt">Compare the three fictional ferry options…</td><td>None</td><td><span class="rp-tag rp-tag-ok">Planned</span></td></tr><tr><td>6</td><td>Bot A · bot-northwind</td><td>Deep Research</td><td>5</td><td class="rp-prompt">Northwind bot: list charging schedules…</td><td>None</td><td><span class="rp-tag rp-tag-ok">Planned</span></td></tr><tr><td>7</td><td>Bot B · bot-tidewater</td><td>Search</td><td>5</td><td class="rp-prompt">Tidewater bot: crew training hours…</td><td>None</td><td><span class="rp-tag rp-tag-ok">Planned</span></td></tr><tr><td>8</td><td>Bot C · bot-lantern</td><td>Chat</td><td>5</td><td class="rp-prompt">Lantern bot: spare-parts suppliers…</td><td>None</td><td><span class="rp-tag rp-tag-ok">Planned</span></td></tr></tbody></table><div class="two">${b1("Don’t start", 'data-m="rp-cancel"')}${b2("Start research", 'data-m="rp-edit"')}</div></div></div>`,
+              ),
+            "rp-edit": () =>
+              dock(
+                `<div class="glass sheet rp-sheet">${bar("wait", "Review changes")}<div class="body in"><b class="sh">Review changed rows</b><p class="sp2">Only the rows you changed need approval again. Completed rows stay untouched.</p><div class="rp-meta"><span><b>4 unchanged</b></span><span><b>1 skipped</b></span><span><b>3 revised</b></span><span>0 new sends until approved</span></div><table class="rp-table" aria-label="Changed rows"><thead><tr><th>#</th><th>Destination</th><th>Mode</th><th>Prompt update</th><th>Status</th></tr></thead><tbody><tr><td>1–4</td><td>Qwen, Claude, ChatGPT, Gemini</td><td>Unchanged</td><td class="rp-prompt">Revision 1 kept as sent</td><td><span class="rp-tag rp-tag-ok">Unchanged</span></td></tr><tr class="rp-skip"><td>5</td><td>Grok</td><td>Search</td><td class="rp-prompt">Removed from run</td><td><span class="rp-tag rp-tag-warn">Skipped</span></td></tr><tr class="rp-changed"><td>6</td><td>Bot A · bot-northwind</td><td>Deep Research</td><td class="rp-prompt">Revision 2 · added Bangladesh line</td><td><span class="rp-tag rp-tag-ice">Re-review</span></td></tr><tr class="rp-changed"><td>7</td><td>Bot B · bot-tidewater</td><td>Search</td><td class="rp-prompt">Revision 2 · added Bangladesh line</td><td><span class="rp-tag rp-tag-ice">Re-review</span></td></tr><tr class="rp-changed"><td>8</td><td>Bot C · bot-lantern</td><td>Chat</td><td class="rp-prompt">Revision 2 · added Bangladesh line</td><td><span class="rp-tag rp-tag-ice">Re-review</span></td></tr></tbody></table><div class="two">${b1("Keep previous plan", 'data-m="rp-plan"')}${b2("Approve changes", 'data-m="idle"')}</div></div></div>`,
+              ),
+            "rp-cancel": () =>
+              dock(
+                note(
+                  "Plan not started",
+                  "Nothing was sent. Your research plan is still here if you want to edit or run it later.",
+                  b1("Close", 'data-m="idle"') +
+                    b2("Back to plan", 'data-m="rp-plan"'),
+                ),
+              ),
+            "rp-review": () =>
+              dock(
+                `<div class="glass sheet rp-sheet">${bar("wait", "Review required · 0 sent")}<div class="body in"><b class="sh">Check brief before starting</b><p class="sp2">TB found two things that need your answer before anything can be sent.</p><div class="rp-meta"><span><b>0 sent</b></span><span>Pages 1–3 checked</span><span>Blocked until fixed</span></div><div class="rp-issues"><div class="rp-issue"><b>Page 2 could not be read</b><span>Scanned page with no text layer. Add readable text or review it manually.</span></div><div class="rp-issue"><b>Choose exact bots for row 6</b><span>The brief says “the Tidewater bot or the other ferry bot”. TB never guesses between similar names.</span></div></div><div class="two">${b1("Cancel", 'data-m="rp-cancel"')}${b2("Fix in table", 'data-m="rp-plan"')}</div></div></div>`,
+              ),
           })[m]();
         },
       };
@@ -6562,6 +6675,35 @@
               "Can’t update itself",
               "For a copy that runs from a disk image or an unpacked archive.",
               () => mode("elsewhere"),
+            ],
+          ],
+        ],
+        [
+          "Research plan",
+          [
+            [
+              "research-plan",
+              "Review research plan",
+              "Editable table showing exact prompts, pages, modes and 0 sent before start.",
+              () => mode("rp-plan"),
+            ],
+            [
+              "research-plan-edit",
+              "Review changed rows",
+              "Shows which rows were skipped or revised before approving changes.",
+              () => mode("rp-edit"),
+            ],
+            [
+              "research-plan-cancel",
+              "Plan not started",
+              "Confirms nothing was sent and keeps the plan.",
+              () => mode("rp-cancel"),
+            ],
+            [
+              "research-plan-review",
+              "Check brief before starting",
+              "Stops with 0 sent when a page is unreadable or a recipient is ambiguous.",
+              () => mode("rp-review"),
             ],
           ],
         ],
