@@ -1,6 +1,6 @@
-# TEB
+# TB
 
-**TEB is an independent desktop AI project maintained by [asifff113](https://github.com/asifff113).** Its app, TB, can open apps, point to buttons, click, scroll, and type across windows on macOS, Windows, and Linux. Give it instructions by voice or text. Sign in with ChatGPT, use your own API key, or [keep speech and model processing on your computer](docs/local.md).
+**TB is an independent desktop AI project maintained by [asifff113](https://github.com/asifff113).** Its app, TB, can open apps, point to buttons, click, scroll, and type across windows on macOS, Windows, and Linux. Give it instructions by voice or text. Sign in with ChatGPT, use your own API key, or [keep speech and model processing on your computer](docs/local.md).
 
 **[Download TB](#download)** · [Watch the walkthrough](#see-tb-in-action) · [Quick start](#quick-start) · [FAQ](#frequently-asked-questions)
 
