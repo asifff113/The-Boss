@@ -1,0 +1,40 @@
+{
+  "install": {
+    "version": "0.9.48",
+    "expectedVersion": "0.9.48",
+    "previousVersion": null,
+    "kind": "fresh",
+    "selected": { "voice": true, "provider": "chatgpt", "device": "mic-2" },
+    "kept": { "voice": true, "provider": "chatgpt", "device": "mic-2" }
+  },
+  "devices": [{ "id": "mic-1" }, { "id": "mic-2" }],
+  "selectedDeviceId": "mic-2",
+  "permission": "ready",
+  "capture": { "state": "idle" },
+  "recognizer": { "ready": true },
+  "helpers": [
+    { "name": "whisper", "present": true, "running": true },
+    { "name": "llama", "present": true, "running": false }
+  ],
+  "models": [
+    {
+      "name": "ggml-base-q5_1",
+      "status": "passed",
+      "digestOk": true,
+      "sizeOk": true
+    },
+    { "name": "parakeet", "status": "untested" }
+  ],
+  "desktopRows": [
+    { "name": "Screen capture", "ok": true, "detail": "discarded" },
+    { "name": "Display", "ok": true, "detail": "800 x 500" },
+    { "name": "Keyboard focus", "ok": false, "skipped": true },
+    { "name": "Pointer", "ok": true },
+    { "name": "Voice", "ok": true },
+    { "name": "Private row", "ok": false, "detail": "sk-live-secret-value" }
+  ],
+  "credentials": { "chatgpt": "sk-live-secret-value" },
+  "token": "sk-live-secret-value",
+  "path": "C:\\Users\\Someone\\AppData\\Roaming\\tb\\preferences.json",
+  "audio": "recorded-bytes"
+}
