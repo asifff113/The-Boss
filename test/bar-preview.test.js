@@ -1561,7 +1561,7 @@ test("keep-listening mode uses one control that becomes a square Stop listening 
   assert.equal(get("stop").title, "Cancel task");
   assert.equal(get("stop").firstChild.id, "close");
 
-  // Done and Reply: square stays visible without reopening capture.
+  // Done, Reply, and Paused: square stays visible without reopening capture.
   await ui("busy", false);
   await ui("end", { kind: "done", text: "Done" });
   assert.equal(get("go").hidden, false);
@@ -1570,6 +1570,17 @@ test("keep-listening mode uses one control that becomes a square Stop listening 
   await ui("end", { kind: "reply", text: "Here is the answer." });
   assert.equal(get("go").hidden, false);
   assert.equal(get("go").title, "Stop listening");
+  await ui("end", { kind: "paused", text: "Paused" });
+  assert.equal(get("go").hidden, false);
+  assert.equal(get("go").title, "Stop listening");
+  assert.equal(get("go").firstChild.id, "stop");
+  assert.equal(opens, 1);
+
+  // Disarming via listening-state clears a stale "Listening for a command" hint.
+  await ui("listening-armed", true);
+  assert.equal(read("hint"), "Listening for a command");
+  await ui("listening-state", { wake: false, wakeFree: true, armed: false });
+  assert.equal(read("hint"), "");
 
   // Recoverable failure reset with keepListening preserves capture.
   await ui("reset", { keepListening: true });
@@ -1600,4 +1611,12 @@ test("keep-listening mode uses one control that becomes a square Stop listening 
   assert.equal(get("go").firstChild.id, "mic");
   assert.equal(get("stop").title, "Stop");
   assert.equal(get("stop").firstChild.id, "stop");
+
+  // Finishing the task or reopening the bar does not reopen capture after Stop.
+  await ui("busy", false);
+  await ui("end", { kind: "done", text: "Done" });
+  await ui("opened");
+  await new Promise(setImmediate);
+  assert.equal(opens, 1);
+  assert.equal(get("go").title, "Start listening");
 });

@@ -9,7 +9,7 @@ process.on("uncaughtException", (error) => {
 setTimeout(() => {
   console.error("Continuous voice regression timed out");
   process.exit(1);
-}, 90000).unref();
+}, 150000).unref();
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -312,18 +312,53 @@ async function verify() {
     "Active capture control must be a square",
   );
 
-  // 3. Command 1: initial command -> TB reaches Done -> square stays visible.
+  // 3. First utterance bare/repeated wake arms without submitting a task, then
+  // one command runs and disarms -> TB reaches Done -> square stays visible.
   ended.length = 0;
+  const actionsBeforeFirstWake = routedActions.length;
+  await speak("Hey TV");
+  await until(
+    async () => (await controlState()).goArmed,
+    "first utterance Hey TV arms",
+  );
+  assert.equal((await controlState()).hint, "Listening for a command");
+  assert.equal(
+    routedActions.length,
+    actionsBeforeFirstWake,
+    "Bare Hey TV just after clicking mic must submit no task",
+  );
+  await speak("Hey TB, Hey TV");
+  assert.equal(
+    (await controlState()).goArmed,
+    true,
+    "Repeated wake just after clicking mic re-arms",
+  );
+  assert.equal(
+    routedActions.length,
+    actionsBeforeFirstWake,
+    "Repeated wake just after clicking mic submits no task",
+  );
   await speak("Scroll down");
   await until(() => ended.length >= 1, "command 1 Done");
   assert.equal(routedActions.at(-1).kind, "scroll");
   assert.equal(routedActions.at(-1).dy, 600);
   state = await controlState();
+  assert.equal(state.goArmed, false, "Wake window disarms after one command");
   assert.equal(state.mode, "done");
   assert.equal(state.goHidden, false);
   assert.equal(state.goTitle, "Stop listening");
   assert.equal(state.goIsSquare, true);
   assert.equal(state.opens, 1);
+  // Vague unaddressed follow-up after the single command submits nothing.
+  const actionsAfterCmd1 = routedActions.length;
+  await speak("Open the other tab");
+  assert.equal(
+    routedActions.length,
+    actionsAfterCmd1,
+    "At most one command runs per wake arming",
+  );
+  // Advance past chatterFor (20 s) so Step 4's unprefixed command runs in a clean session.
+  clockOffset += 25_000;
 
   // 4. Command 2: unprefixed "Open Calculator" immediately after Done!
   ended.length = 0;
@@ -415,6 +450,8 @@ async function verify() {
     "click that",
     "Stop",
     "Stop the video",
+    "The TV is on",
+    "She said 'Hey TV'",
     "he said open calculator",
     "um",
   ]) {
@@ -435,6 +472,26 @@ async function verify() {
     true,
     "Active task must remain intact",
   );
+
+  // Bare "Hey TV" while busy arms wake without disturbing the running task.
+  await speak("Hey TV");
+  assert.equal(
+    (await controlState()).goArmed,
+    true,
+    "Hey TV while busy arms wake",
+  );
+  assert.equal(
+    routedActions.length,
+    actionsBeforeBusy + 1,
+    "Bare Hey TV while busy submits no extra action",
+  );
+  assert.equal(
+    (await controlState()).busy,
+    true,
+    "Active task stays busy after bare Hey TV",
+  );
+  // Expire the 8 s wake window while keeping recent side talk inside chatterFor (20 s / 60 s).
+  clockOffset += 9000;
 
   // Release the busy task and let it finish cleanly.
   releaseTask();
@@ -576,6 +633,31 @@ async function verify() {
   await run('sky.invoke("set", "wakeVoice", true)');
   await wait(80);
 
+  // 9b. Idle after five minutes: unaddressed command must not auto-execute,
+  // while inline "Hey TV, open TV settings" preserves the suffix.
+  clockOffset += 5 * 60 * 1000 + 5000;
+  const actionsBeforeStale = routedActions.length;
+  await speak("Open Calculator");
+  assert.equal(
+    routedActions.length,
+    actionsBeforeStale,
+    "After five minutes idle, unaddressed command must not auto-execute",
+  );
+  ended.length = 0;
+  await speak("Hey TV, open TV settings");
+  await until(() => ended.length >= 1, "Hey TV inline after 5 min idle");
+  assert.equal(routedActions.at(-1).kind, "ai");
+  assert.equal(routedActions.at(-1).text, "open TV settings");
+
+  // Square "Stop listening" stays visible when paused.
+  await run('finish({ kind: "paused", text: "Paused" }); 0');
+  state = await controlState();
+  assert.equal(state.mode, "paused");
+  assert.equal(state.goHidden, false, "Square visible while Paused");
+  assert.equal(state.goTitle, "Stop listening");
+  assert.equal(state.goIsSquare, true);
+  await run('show("idle"); 0');
+
   // 10. Task-cancel button (#stop) cancels only the task and leaves mic open.
   slowActionGate = new Promise((resolve) => {
     releaseTask = resolve;
@@ -646,6 +728,17 @@ async function verify() {
     () => ended.length >= 1,
     "running task finishes after Stop listening",
   );
+  await until(
+    async () => (await controlState()).mode === "idle",
+    "return to idle after task completes post-Stop",
+  );
+  state = await controlState();
+  assert.equal(
+    state.persistentOpen,
+    false,
+    "Mic must not reopen after Stop listening when task finishes",
+  );
+  assert.equal(state.opens, 1, "No extra mic opening after Stop listening");
 
   // 12. Square "Stop listening" usable from Done and from idle.
   await run('$("go").click()');
@@ -667,6 +760,45 @@ async function verify() {
     async () => (await controlState()).mode === "idle",
     "return to idle before idle Stop check",
   );
+  await run('$("go").click()');
+  await until(
+    async () => (await controlState()).persistentOpen,
+    "reopen for inline first-utterance check",
+  );
+  const opensBeforeInlineStop = (await controlState()).opens;
+  ended.length = 0;
+  await speak("Hey TV, open TV settings");
+  await until(() => ended.length >= 1, "inline first-utterance Hey TV command");
+  assert.equal(routedActions.at(-1).kind, "ai");
+  assert.equal(routedActions.at(-1).text, "open TV settings");
+  assert.equal(
+    (await controlState()).goArmed,
+    false,
+    "Inline wake clears explicit arming",
+  );
+  const actionsAfterInline = routedActions.length;
+  await speak("Open the other tab");
+  assert.equal(
+    routedActions.length,
+    actionsAfterInline,
+    "Second unaddressed utterance after inline first-utterance wake is ignored",
+  );
+  await speak("Hey TV, stop listening");
+  await until(
+    async () => !(await controlState()).persistentOpen,
+    "mic off via Hey TV stop listening",
+  );
+  state = await controlState();
+  assert.equal(state.goIsMic, true);
+  assert.equal(state.goTitle, "Start listening");
+  await wait(250);
+  assert.equal(
+    (await controlState()).opens,
+    opensBeforeInlineStop,
+    "Mic must not reopen after Hey TV stop listening",
+  );
+
+  // Reopen once more and verify square "Stop listening" from idle.
   await run('$("go").click()');
   await until(
     async () => (await controlState()).persistentOpen,

@@ -412,11 +412,9 @@ function gate({ text, state, hooks = {} }) {
   if (why) return { accept: false, reason: why };
   const lower = plain(said);
 
-  // 1. Explicit arming or a held button. One utterance, then it is spent.
-  if (state.armedUntil > now)
-    return { accept: true, method: "explicit", text: said, reason: "armed" };
-
-  // 2. The wake phrase, exactly as the wake listener has always read it.
+  // Leading wake phrases run before explicit arming so a bare wake right
+  // after clicking the mic arms the eight-second window instead of submitting
+  // a task, and an inline wake strips its prefix while preserving the rest.
   if (state.wakeEnabled) {
     const parseWake = hooks.wakeCommand ?? defaultWakeCommand;
     const addressed = parseWake(said);
@@ -424,6 +422,14 @@ function gate({ text, state, hooks = {} }) {
       return { accept: false, reason: "wake-armed", wake: true };
     if (typeof addressed === "string" && addressed)
       return { accept: true, method: "wake", text: addressed, reason: "wake" };
+  }
+
+  // 1. Explicit arming or a held button. One utterance, then it is spent.
+  if (state.armedUntil > now)
+    return { accept: true, method: "explicit", text: said, reason: "armed" };
+
+  // 2. The eight-second wake window after a bare wake phrase.
+  if (state.wakeEnabled) {
     // The phrase inside a sentence is somebody talking about it.
     if (mentionsWake.test(said) || thirdPerson.test(lower))
       return { accept: false, reason: "not-addressed" };
