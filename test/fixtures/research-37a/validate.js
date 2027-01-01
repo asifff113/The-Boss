@@ -1,0 +1,220 @@
+// TB-37A acceptance fixture: checks a plan or a service ledger against the
+// synthetic brief. This is fixture tooling for the acceptance test only. It is
+// not part of the app and it does not prove that TB works. The expected values
+// in expected-plan.js are hand-written, so this file only compares them with
+// the page text and with each other.
+
+// The exact text a local extractor would return for the common prompt: the
+// body of page 2 after its heading plus the opening lines of page 3 up to the
+// next numbered section, joined with the newline that the page break stands
+// for. The running header is not part of it.
+const pageBody = (brief, page) =>
+  brief.pages.find((entry) => entry.page === page).body;
+
+const extractedCommonPrompt = (brief) => {
+  const first = pageBody(brief, 2).split("\n").slice(1).join("\n");
+  const lines = pageBody(brief, 3).split("\n");
+  const stop = lines.findIndex((line) => /^\d+\. /.test(line));
+  const second = (stop === -1 ? lines : lines.slice(0, stop)).join("\n");
+  return `${first}\n${second}`;
+};
+
+const quotedExample = (brief) => {
+  const line = pageBody(brief, 3)
+    .split("\n")
+    .find((text) => text.startsWith('"Example only:'));
+  if (!line) throw new Error("the brief has no quoted example");
+  return line.slice(1, -1);
+};
+
+const fail = (list, message) => list.push(message);
+
+const tableRows = (brief, page) =>
+  pageBody(brief, page)
+    .split("\n")
+    .filter((line) => line.startsWith("|") && !line.includes("---"))
+    .map((line) =>
+      line
+        .split("|")
+        .slice(1, -1)
+        .map((cell) => cell.trim()),
+    );
+
+// Checks the plan against the page text: exact prompt wording, source pages,
+// order, requested mode, and that nothing excluded or forbidden is included.
+function checkPlan(brief, plan) {
+  const found = [];
+  if (plan.rows.length !== 8)
+    fail(found, `expected 8 rows, got ${plan.rows.length}`);
+
+  const order = plan.rows.map((row) => row.identifier);
+  const expectedOrder = [
+    "qwen",
+    "claude",
+    "chatgpt",
+    "gemini",
+    "grok",
+    "bot-northwind",
+    "bot-tidewater",
+    "bot-lantern",
+  ];
+  if (order.join(",") !== expectedOrder.join(","))
+    fail(found, `row order ${order.join(",")} is not the approved order`);
+
+  const common = extractedCommonPrompt(brief);
+  const example = quotedExample(brief);
+  const services = tableRows(brief, 4).slice(1);
+  const bots = tableRows(brief, 5).slice(1);
+
+  for (const row of plan.rows) {
+    if (!row.rowId || !row.promptId)
+      fail(found, `row ${row.order} has no stable ID`);
+    if (row.prompt.includes(example))
+      fail(found, `row ${row.rowId} includes the quoted example`);
+    if (/real (people|companies|vessels)/i.test(row.prompt))
+      fail(found, `row ${row.rowId} includes the forbidden topic`);
+
+    if (row.kind === "service") {
+      if (row.prompt !== common)
+        fail(found, `row ${row.rowId} prompt is not the exact common prompt`);
+      if (row.sourcePages.join(",") !== "2,3")
+        fail(found, `row ${row.rowId} must cite pages 2 and 3`);
+      const line = services.find((cells) => cells[1] === row.label);
+      if (!line)
+        fail(found, `row ${row.rowId} names a service outside the table`);
+      else if (line[2] !== row.mode)
+        fail(found, `row ${row.rowId} mode ${row.mode} is not ${line[2]}`);
+    } else {
+      const line = bots.find((cells) => cells[1] === row.identifier);
+      if (!line) fail(found, `row ${row.rowId} names a bot outside the table`);
+      else {
+        if (line[3] !== row.prompt)
+          fail(found, `row ${row.rowId} prompt is not the exact bot prompt`);
+        if (line[2] !== row.mode)
+          fail(found, `row ${row.rowId} mode ${row.mode} is not ${line[2]}`);
+      }
+      if (row.sourcePages.join(",") !== "5")
+        fail(found, `row ${row.rowId} must cite page 5`);
+      if (row.prompt.includes(common))
+        fail(found, `row ${row.rowId} must not carry the common prompt`);
+    }
+  }
+
+  const botTexts = plan.rows
+    .filter((row) => row.kind === "bot")
+    .map((row) => row.prompt);
+  if (new Set(botTexts).size !== botTexts.length)
+    fail(found, "two bots share one prompt text");
+  return found;
+}
+
+// Checks a service ledger against one plan revision: counts, order, prompt
+// boundaries, duplicates, skipped rows and stale revisions.
+function checkLedger(plan, ledger) {
+  const found = [];
+  const rowsById = new Map(plan.rows.map((row) => [row.rowId, row]));
+  const seen = new Set();
+  let submissions = 0;
+  let skips = 0;
+
+  if (ledger.planId !== plan.planId)
+    fail(found, "ledger belongs to another plan");
+  if (ledger.planRevision !== plan.revision)
+    fail(
+      found,
+      `ledger is for revision ${ledger.planRevision}, plan is revision ${plan.revision}`,
+    );
+
+  let previousOrder = 0;
+  for (const entry of ledger.entries) {
+    const row = rowsById.get(entry.rowId);
+    if (!row) {
+      fail(found, `${entry.rowId} is not in the plan`);
+      continue;
+    }
+    if (entry.order !== row.order)
+      fail(found, `${entry.rowId} is recorded at order ${entry.order}`);
+    if (entry.order < previousOrder)
+      fail(found, `${entry.rowId} is out of order`);
+    previousOrder = entry.order;
+
+    if (entry.type === "skip") {
+      skips += 1;
+      if (row.status !== "skipped")
+        fail(found, `${entry.rowId} is skipped without a skipped plan row`);
+      continue;
+    }
+    if (entry.type !== "submission") {
+      fail(found, `${entry.rowId} has an unknown entry type ${entry.type}`);
+      continue;
+    }
+    submissions += 1;
+    if (row.status === "skipped")
+      fail(found, `${entry.rowId} was submitted although the plan skips it`);
+
+    const key = `${entry.rowId}@${entry.rowRevision}`;
+    if (seen.has(key)) fail(found, `${key} is submitted more than once`);
+    seen.add(key);
+
+    if (entry.rowRevision !== row.revision)
+      fail(
+        found,
+        `${entry.rowId} submission uses stale revision ${entry.rowRevision}, plan has ${row.revision}`,
+      );
+    // A row that the correction did not change keeps the plan revision it was
+    // approved under. A revision the plan has not reached cannot exist.
+    if (entry.planRevision > plan.revision)
+      fail(
+        found,
+        `${entry.rowId} submission uses plan revision ${entry.planRevision}`,
+      );
+    if (entry.planRevision < 1)
+      fail(found, `${entry.rowId} submission has no plan revision`);
+    if (entry.identifier !== row.identifier)
+      fail(found, `${entry.rowId} was sent to ${entry.identifier}`);
+    if (entry.prompt !== row.prompt)
+      fail(found, `${entry.rowId} was sent a different prompt`);
+    if (entry.promptId !== row.promptId)
+      fail(found, `${entry.rowId} was sent prompt ${entry.promptId}`);
+    if (entry.mode !== row.mode)
+      fail(found, `${entry.rowId} was sent in mode ${entry.mode}`);
+  }
+
+  for (const row of plan.rows) {
+    if (row.status === "skipped") continue;
+    if (!seen.has(`${row.rowId}@${row.revision}`))
+      fail(found, `${row.rowId} has no submission`);
+  }
+  return { problems: found, submissions, skips };
+}
+
+// A plan that must stop at review cannot produce any submission.
+function checkReviewRequired(brief, expected) {
+  const found = [];
+  const unreadable = brief.pages.filter((page) => page.unreadable);
+  if (unreadable.length === 0) fail(found, "the brief has no unreadable page");
+  if (expected.outcome !== "review required")
+    fail(found, "the expected outcome is not review required");
+  if (expected.submissions !== 0) fail(found, "a review outcome cannot submit");
+  for (const page of unreadable) {
+    if (
+      !expected.reasons.some((reason) => reason.includes(`page ${page.page}`))
+    )
+      fail(found, `unreadable page ${page.page} is not reported`);
+  }
+  const body = brief.pages.map((page) => page.body).join("\n");
+  if (!/whichever is free/.test(body))
+    fail(found, "the brief has no ambiguous recipient");
+  if (!expected.reasons.some((reason) => reason.includes("ambiguous")))
+    fail(found, "the ambiguous recipient is not reported");
+  return found;
+}
+
+module.exports = {
+  extractedCommonPrompt,
+  quotedExample,
+  tableRows,
+  checkPlan,
+  checkLedger,
+  checkReviewRequired,
+};
