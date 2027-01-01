@@ -13,6 +13,7 @@ const { Subscription } = require("../app/codex");
 const { Gemini } = require("../app/gemini");
 const { windowsApps, openWindowsApp } = require("../app/windows-apps");
 const startApps = require("../app/start-apps");
+const commands = require("../app/commands");
 
 // Run the real request, review and input code on a simulated Windows desktop.
 // Time only passes while TB waits, so every race here happens every time.
@@ -204,6 +205,21 @@ function desktop(t, { gap = 8, access } = {}) {
       },
     },
     "./native": driver,
+    "./commands": {
+      ...commands,
+      local: (input, platform = "win32") => commands.local(input, platform),
+      LocalCommands: class extends commands.LocalCommands {
+        constructor(now) {
+          super(now, "win32");
+        }
+      },
+      validate: (steps, platform = "win32") =>
+        commands.validate(steps, platform),
+      validateModel: (steps, platform = "win32") =>
+        commands.validateModel(steps, platform),
+      modelSteps: (steps, client, binding, platform = "win32") =>
+        commands.modelSteps(steps, client, binding, platform),
+    },
     "./setup-window": {},
     "./presence": {},
     "./windows-apps": {
@@ -2918,5 +2934,66 @@ test("a named tab is selected without the mouse, and no other instead", async (t
     assert.deepEqual(desk.opened, []);
     assert.equal(desk.clicks, 0);
     if (words) assert.match(JSON.stringify(desk.ended), words);
+  }
+});
+
+test("LocalCommands and validate honor an explicit platform argument", (t) => {
+  t.after(() => startApps.keep([]));
+  startApps.keep([{ Name: "Claude", AppID: "Claude_1!Claude" }], () => []);
+
+  const winLocal = new commands.LocalCommands(undefined, "win32");
+  assert.deepEqual(winLocal.match("go to the Claude desktop app"), {
+    action: "open",
+    text: "Claude",
+  });
+  assert.deepEqual(winLocal.match("open Edge"), {
+    action: "open",
+    text: "edge",
+  });
+  assert.deepEqual(
+    winLocal.match("go to the second grok tab in the brave browser"),
+    { action: "open", text: "brave, tab 2 “grok”" },
+  );
+  assert.deepEqual(
+    commands.validate([{ action: "open", text: "Edge" }], "win32"),
+    [{ action: "open", text: "edge" }],
+  );
+  assert.deepEqual(
+    commands.validateModel([{ action: "open", text: "Edge" }], "win32"),
+    [{ action: "open", text: "edge", effect: "none" }],
+  );
+  assert.deepEqual(
+    commands.validate(
+      [{ action: "open", text: 'Brave, tab 2 "grok"' }],
+      "win32",
+    ),
+    [{ action: "open", text: "brave, tab 2 “grok”" }],
+  );
+
+  for (const platform of ["linux", "darwin"]) {
+    const otherLocal = new commands.LocalCommands(undefined, platform);
+    assert.equal(otherLocal.match("go to the Claude desktop app"), undefined);
+    assert.equal(otherLocal.match("open Edge"), undefined);
+    assert.equal(
+      otherLocal.match("go to the second grok tab in the brave browser"),
+      undefined,
+    );
+    assert.throws(
+      () => commands.validate([{ action: "open", text: "Edge" }], platform),
+      /Unsupported app/,
+    );
+    assert.throws(
+      () =>
+        commands.validate(
+          [{ action: "open", text: 'Brave, tab 2 "grok"' }],
+          platform,
+        ),
+      /Unsupported app/,
+    );
+    assert.throws(
+      () =>
+        commands.validateModel([{ action: "open", text: "Edge" }], platform),
+      /Unsupported app/,
+    );
   }
 });
