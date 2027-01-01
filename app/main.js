@@ -4438,7 +4438,17 @@ async function execute(
             const saved = persistTasks({ active: task });
             if (!saved.ok) {
               task.restore(prior);
-              throw Error(tr("Paused · Couldn’t save the task checkpoint."));
+              // On Linux desktops without an OS keyring (basic_text),
+              // safeStorage is unavailable from the start. Keep surfacing
+              // recoverySaveFailed when idle without breaking ordinary
+              // non-sensitive actions; always pause if a sensitive action is
+              // pending, a prior checkpoint exists, or a real write failed.
+              if (
+                dispatch ||
+                saved.reason !== "encryption_unavailable" ||
+                (taskStore && fs.existsSync(taskStore.file))
+              )
+                throw Error(tr("Paused · Couldn’t save the task checkpoint."));
             }
           }
         },

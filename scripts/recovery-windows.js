@@ -245,6 +245,31 @@ function createSyntheticProvider() {
   };
 }
 
+async function waitForLocalState(profileDir, timeoutMs = 20_000) {
+  // Electron 45 writes Chromium's Local State (holding safeStorage's
+  // DPAPI-wrapped os_crypt.encrypted_key) ~10s after launch on a fresh profile.
+  // A hard kill before that first flush discards the profile's key forever.
+  const localState = path.join(profileDir, "Local State");
+  const start = Date.now();
+  await waitFor(
+    () => {
+      try {
+        const data = JSON.parse(fs.readFileSync(localState, "utf8"));
+        return (
+          typeof data?.os_crypt?.encrypted_key === "string" &&
+          data.os_crypt.encrypted_key.length > 0
+        );
+      } catch {
+        return false;
+      }
+    },
+    "Chromium Local State os_crypt key flush",
+    timeoutMs,
+    150,
+  );
+  console.log(`Local State key flushed in ${Date.now() - start} ms`);
+}
+
 async function launchTB(profileDir, providerPort) {
   fs.mkdirSync(profileDir, { recursive: true });
   const prefsFile = path.join(profileDir, "preferences.json");
@@ -411,6 +436,7 @@ async function run() {
       });
 
       const tb1 = (activeTB = await launchTB(profileDir, providerPort));
+      await waitForLocalState(profileDir);
       assert.equal(provider.requests.length, 0);
       await fixture.focus();
       await wait(300);
@@ -521,6 +547,7 @@ async function run() {
       });
 
       const tb1 = (activeTB = await launchTB(profileDir, providerPort));
+      await waitForLocalState(profileDir);
       await fixture.focus();
       await wait(300);
       await tb1.show();
@@ -621,6 +648,7 @@ async function run() {
       });
 
       const tb1 = (activeTB = await launchTB(profileDir, providerPort));
+      await waitForLocalState(profileDir);
       await fixture.focus();
       await wait(300);
       await tb1.show();
