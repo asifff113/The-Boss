@@ -120,6 +120,12 @@ const {
   Task,
   corrects,
   taskCommand,
+  findTasks,
+  namedTask,
+  pickTask,
+  titledTasks,
+  taskTitle,
+  most: mostTasks,
   listTasks,
   goBackTo,
   inspectUncertain,
@@ -831,6 +837,11 @@ function sameTarget(a, b) {
     a.title === b.title
   );
 }
+const queuedItem = ({ id, text, after }) => ({
+  id,
+  text,
+  ...(after ? { after } : {}),
+});
 function persistTasks({ active = underway } = {}) {
   if (!taskStore) return { ok: true };
   // Never overwrite a saved checkpoint before the user answers recovery.
@@ -838,7 +849,7 @@ function persistTasks({ active = underway } = {}) {
   const snapshot = {
     active: active ? active.toJSON() : null,
     paused: agenda.paused.map((task) => task.toJSON()),
-    next: agenda.next.map(({ id, text }) => ({ id, text })),
+    next: agenda.next.map(queuedItem),
   };
   const result = taskStore.save(snapshot);
   recoverySaveFailed = !result.ok;
@@ -871,7 +882,7 @@ function loadRecovery() {
   const { state } = loaded;
   const active = state.active ? Task.fromJSON(state.active) : null;
   const paused = state.paused.map((item) => Task.fromJSON(item));
-  const next = state.next.map(({ id, text }) => ({ id, text }));
+  const next = state.next.map(queuedItem);
   const task = active ?? paused.at(-1) ?? null;
   recovery = {
     status: "ok",
@@ -888,7 +899,9 @@ function adoptRecoveryIntoAgenda() {
   if (!recovery || recovery.status !== "ok") return false;
   const { active, paused, next } = recovery;
   agenda.paused = [...paused];
-  if (active) agenda.pause(active);
+  // With no place among the paused ones, it stays the current task.
+  if (active && agenda.full) underway = active;
+  else if (active) agenda.pause(active);
   agenda.next = [...next];
   recovery = null;
   return true;
@@ -1014,9 +1027,14 @@ function listTaskWindows() {
 function dismissRecovery() {
   clearPersistedTasks();
 }
-async function carryOnRecovery({ pick } = {}) {
+async function carryOnRecovery({ pick, id } = {}) {
   if (!recovery || recovery.status !== "ok" || busy || reviewing() || lesson)
     return;
+  // Chosen by name. The window question that may follow is about this one.
+  if (id)
+    recovery.task =
+      [recovery.active, ...recovery.paused].find((item) => item?.id === id) ??
+      recovery.task;
   const { task, active, paused, next } = recovery;
   if (!task) {
     if (!next.length) return dismissRecovery();
@@ -1123,16 +1141,14 @@ async function carryOnRecovery({ pick } = {}) {
     task.window = { window: chosen.window, file: chosen.file };
     task.target = chosen.info;
   }
-  const restPaused =
-    active === task ? [...paused] : paused.filter((item) => item !== task);
-  agenda.paused = restPaused;
+  agenda.paused = paused.filter((item) => item !== task);
+  if (active && active !== task) agenda.pause(active);
   agenda.next = [...next];
   recovery = null;
   const uncertain = task.unverified > 0 || task.pending.length > 0;
   if (uncertain) {
-    agenda.pause(task);
-    persistTasks({ active: null });
     rememberRequest(task.text, task);
+    setAside(task);
     request.readOnly = true;
     request.recoveryTask = task;
     return run(inspectUncertain(task.text, task));
@@ -1155,7 +1171,8 @@ function rememberTaskWindow(task) {
     }
   }
 }
-function rememberRequest(text, resuming) {
+// Whether these words start other work beside what’s under way.
+function startsApart(text) {
   const side = recording.recordingCommand(spoken(text));
   // The rest of a sentence, said after a pause, comes with its beginning.
   const longer =
@@ -1167,6 +1184,29 @@ function rememberRequest(text, resuming) {
   const lasting = !shortcuts.keeps(underway?.text ?? "")?.sure;
   const separate =
     underway && !longer && (side || (lasting && (added || !corrects(text))));
+  return { side, lasting, separate };
+}
+// The work under way would have to wait, and there’s no place for it.
+const noRoom = (text) => agenda.full && !!startsApart(text).separate;
+const fullList = () =>
+  tr(
+    "TB already has {most} paused tasks, so it didn’t start this one. Say “never mind” to drop the current task, or “carry on” to finish it.",
+    { most: mostTasks },
+  );
+const fullQueue = () =>
+  tr("TB already has {most} queued tasks, so it didn’t add this one.", {
+    most: mostTasks,
+  });
+const fitsPaused = (task) => agenda.paused.includes(task) || !agenda.full;
+// A task being checked waits with the paused ones. With no place there, it
+// stays the current one.
+function setAside(task) {
+  underway = fitsPaused(task) ? null : task;
+  if (!underway) agenda.pause(task);
+  persistTasks({ active: underway });
+}
+function rememberRequest(text, resuming) {
+  const { side, lasting, separate } = startsApart(text);
   if (separate && !resuming) agenda.pause(underway);
   const connection = taskConnection();
   const same =
@@ -1201,7 +1241,7 @@ function sameTaskWindow(original) {
 }
 async function goBack(task, foregroundOnly = false) {
   if (task.connection !== taskConnection() || reviewing()) return;
-  const fromAgenda = agenda.last === task;
+  const fromAgenda = agenda.paused.includes(task);
   const token = epoch;
   const { text, window: original } = task;
   if (windows && (fromAgenda || !busy) && (original || task.unverified)) {
@@ -1215,18 +1255,20 @@ async function goBack(task, foregroundOnly = false) {
       token !== epoch ||
       busy ||
       reviewing() ||
-      (fromAgenda && agenda.last !== task)
+      (fromAgenda && !agenda.paused.includes(task))
     )
       return;
     if (!sameTaskWindow(original) || openWindows.active() !== original.window)
       return end("paused", tr("Paused · The target changed. Ask again."));
   }
-  if (fromAgenda && !agenda.resume(task)) return;
+  if (fromAgenda && !agenda.take(task.id)) return;
+  // The task that was current waits. Taking one out first leaves room for it.
+  if (underway && underway !== task && !shortcuts.keeps(underway.text)?.sure)
+    agenda.pause(underway);
   persistTasks({ active: task });
   rememberRequest(text, task);
   if (task.recovered && (task.unverified > 0 || task.pending.length > 0)) {
-    agenda.pause(task);
-    persistTasks({ active: null });
+    setAside(task);
     request.readOnly = true;
     request.recoveryTask = task;
     return run(inspectUncertain(text, task));
@@ -1245,6 +1287,7 @@ function continueLongTask(message) {
     !windows ||
     !busy ||
     !task?.canContinue() ||
+    agenda.full ||
     task.connection !== taskConnection() ||
     reviewing() ||
     guard.blocked ||
@@ -1301,8 +1344,13 @@ function manageTask({ kind, text }) {
     return;
   }
   if (kind === "after") {
-    agenda.queue(text);
+    const queued = agenda.queue(text);
     persistTasks({ active: underway });
+    if (!queued) {
+      tell(fullQueue());
+      // Work that’s running goes on as it is.
+      if (busy) return;
+    }
   }
   const task = underway ?? agenda.last;
   if (!task) return;
@@ -1331,11 +1379,147 @@ function describeTasks(running = false) {
   );
 }
 // Beside work under way: it doesn’t end the request or change the bar’s state.
-function showTasks() {
-  ui("tasks", {
-    text: describeTasks(busy && !!underway),
-    ...(recovery ? { offer: recoveryOffer() } : {}),
-  });
+function tell(text) {
+  ui("tasks", { text, ...(recovery ? { offer: recoveryOffer() } : {}) });
+}
+const showTasks = () => tell(describeTasks(busy && !!underway));
+
+// “Resume invoices” and “queue … after reports”. When the words fit more than
+// one task, the question which one lasts until the next request.
+let choosing;
+// Changes nothing itself. Says what to do, or nothing for an ordinary request.
+function nameTask(text) {
+  if (
+    lesson ||
+    recovery?.status === "unreadable" ||
+    shortcuts.match(text) ||
+    shortcuts.keeps(text)?.sure ||
+    recording.recordingCommand(spoken(text)) ||
+    numberCommand(text, numbers.active) !== undefined ||
+    isWorkflow(text)
+  )
+    return;
+  const entries = titledTasks(
+    recovery ?? {
+      active: underway,
+      paused: agenda.paused,
+      next: agenda.next,
+    },
+  );
+  const answered = choosing && pickTask(text, choosing.choices);
+  if (answered) {
+    const { command } = choosing;
+    if (answered.length !== 1) {
+      const choices = answered.length ? answered : choosing.choices;
+      return {
+        say: whichOne(command, choices),
+        choosing: { command, choices },
+      };
+    }
+    // The choice holds for that task only, and only as it was.
+    const [chosen] = answered;
+    const now = entries.find((entry) => entry.item.id === chosen.item.id);
+    if (!now || now.where !== chosen.where || now.item.text !== chosen.text)
+      return {
+        say: tr(
+          "“{task}” isn’t waiting any more. Say “show tasks” to see what is.",
+          { task: chosen.title },
+        ),
+      };
+    return nameAction(command, { ...now, title: chosen.title });
+  }
+  const command = namedTask(text);
+  if (!command) return;
+  // “Go back to the inbox” can be about the current work’s own screen.
+  const pool =
+    command.kind === "queue"
+      ? entries
+      : entries.filter(
+          ({ where }) =>
+            where === "paused" ||
+            (where === "current" && (command.explicit || !command.back)),
+        );
+  const matches = findTasks(pool, command.name);
+  if (!matches.length) {
+    if (!command.explicit) return;
+    const values = { name: command.name };
+    return {
+      say:
+        command.kind === "queue"
+          ? tr(
+              "No unfinished task matches “{name}”. Say “show tasks” to see them.",
+              values,
+            )
+          : tr(
+              "No paused task matches “{name}”. Say “show tasks” to see them.",
+              values,
+            ),
+    };
+  }
+  if (command.kind === "queue" && !command.text)
+    return {
+      say: tr("Say what to queue, such as “queue email Sam after reports”."),
+    };
+  if (matches.length === 1) return nameAction(command, matches[0]);
+  const choices = matches.map((entry) => ({ ...entry, text: entry.item.text }));
+  return {
+    say: whichOne(command, choices),
+    choosing: { command, choices },
+  };
+}
+const whichOne = (command, choices) =>
+  [
+    command.kind === "queue"
+      ? tr(
+          "More than one task matches, so nothing is queued yet. Say the name of one:",
+        )
+      : tr("More than one task matches. Say “resume” and the name of one:"),
+    ...choices.map(({ title }) => "- **" + title + "**"),
+  ].join("\n");
+function nameAction(command, { item, title }) {
+  if (command.kind === "queue")
+    return { go: () => queueBehind(command.text, item, title) };
+  if (item.connection !== taskConnection())
+    return {
+      say: tr(
+        "“{task}” started with a different AI or model. Switch back to it to carry the task on.",
+        { task: title },
+      ),
+    };
+  // Saved tasks get their checks when TB carries on with them.
+  if (recovery) return { go: () => carryOnRecovery({ id: item.id }) };
+  // A spoken command is heard while TB is busy hearing it, so only a check
+  // that’s still running is in the way.
+  if (busy && !underway && request?.recoveryTask)
+    return {
+      say: tr(
+        "TB is still checking your last action. Try again when it’s done.",
+      ),
+    };
+  return { go: () => resumeTask(item) };
+}
+function resumeTask(task) {
+  if (reviewing()) return;
+  // Work that’s running stops here and waits. Nothing is lost.
+  if (busy && underway !== task) manageTask({ kind: "pause" });
+  return goBack(task);
+}
+// A new request behind a named task. Work that was under way goes on.
+function queueBehind(text, target, title) {
+  const current = recovery ? null : underway;
+  adoptRecoveryIntoAgenda();
+  const queued = agenda.queue(text, target.id);
+  persistTasks({ active: underway });
+  tell(
+    queued
+      ? tr("Queued “{task}” to run after “{after}”.", {
+          task: taskTitle(text),
+          after: title,
+        })
+      : fullQueue(),
+  );
+  // Opening the microphone had paused it.
+  if (current && !busy) return goBack(current);
 }
 // Once a request is finished, what was meant to follow it starts, and then the
 // work that was paused for it. After “never mind”, it only gets a button.
@@ -3214,6 +3398,7 @@ function stop(message = "") {
     agenda.clear();
     clearPersistedTasks();
     request = undefined;
+    choosing = undefined;
   } else {
     persistTasks({ active: underway });
   }
@@ -3279,6 +3464,9 @@ function finish(message, kind = "done") {
           }
         : null;
   persistentMic.retime(epoch);
+  // An answer now belongs to the AI’s question.
+  if (choice?.token === epoch || /[?？]\s*$/.test(message ?? ""))
+    choosing = undefined;
   // The AI found that a later request had changed this one.
   if (request?.task?.since.length && message && isOver(message)) {
     message = tr("Done");
@@ -3345,15 +3533,17 @@ function finish(message, kind = "done") {
   } else if (request?.recoveryTask) {
     const kept = request.recoveryTask;
     request = undefined;
-    underway = null;
-    agenda.pause(kept);
-    persistTasks({ active: null });
+    setAside(kept);
     if (kind === "done" || kind === "reply") {
       end("notice", {
         title: tr("Check your last action first"),
         text: message || tr("TB didn’t repeat the unconfirmed action."),
         left: { label: tr("Drop it"), act: "drop" },
-        right: { label: tr("OK"), act: "dismiss" },
+        // “Dismiss” would end a task that stayed the current one.
+        right: {
+          label: tr("OK"),
+          act: underway ? "recover:defer" : "dismiss",
+        },
       });
     } else {
       end(kind, message);
@@ -5314,6 +5504,7 @@ function connect() {
         drawing.clears(spoken(text)) ||
         task?.kind === "list" ||
         !!(task && managesTasks(task)) ||
+        !!nameTask(text) ||
         numberCommand(text, numbers.active) !== undefined ||
         isWorkflow(text)
       );
@@ -5360,12 +5551,27 @@ function connect() {
         acted = false;
         return describeTasks();
       }
+      const named = nameTask(text);
+      choosing = named?.choosing;
+      if (named) {
+        const token = epoch;
+        managing = true;
+        acted = false;
+        if (named.say) return named.say;
+        setImmediate(() => token === epoch && named.go());
+        return tr("OK");
+      }
       if (task && managesTasks(task)) {
         const token = epoch;
         managing = true;
         // This request ends first.
         setImmediate(() => token === epoch && manageTask(task));
         return tr("OK");
+      }
+      if (noRoom(text)) {
+        managing = true;
+        acted = false;
+        return fullList();
       }
       rememberRequest(text);
       acted = false;
@@ -6190,12 +6396,16 @@ function submitRequest(input, editor) {
   const work = taskCommand(input);
   // Before anything that would adopt saved tasks or start a request.
   if (work?.kind === "list") return showTasks();
+  const named = nameTask(input);
+  choosing = named?.choosing;
+  if (named) return named.say ? tell(named.say) : void named.go();
   if (recovery?.status === "ok") {
     if (work?.kind === "resume") return void carryOnRecovery();
     if (work?.kind === "drop") return void dismissRecovery();
     adoptRecoveryIntoAgenda();
   }
   if (work && managesTasks(work)) return void manageTask(work);
+  if (noRoom(input)) return tell(fullList());
   rememberRequest(input);
   return run(input, request.number);
 }
@@ -6437,8 +6647,14 @@ async function run(input, command) {
       }
       const client = connect();
       waiting = true;
-      // “Look again” only checks the last one.
-      underway = request?.readOnly ? null : (request?.task ?? null);
+      // “Look again” only checks the last one. A task being checked that has
+      // no place among the paused ones stays the current one meanwhile.
+      const checked = request?.recoveryTask;
+      underway = !request?.readOnly
+        ? (request?.task ?? null)
+        : checked && !fitsPaused(checked)
+          ? checked
+          : null;
       underway?.begin();
       if (underway) {
         rememberTaskWindow(underway);

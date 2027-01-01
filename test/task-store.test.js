@@ -233,6 +233,62 @@ test("queued tasks keep their IDs, and a checkpoint without them still loads", (
   assert.equal(write([{ id: 5, text: "x" }]).status, "unreadable");
 });
 
+test("work queued behind a task keeps that task’s ID", (t) => {
+  const file = path.join(makeTempDir(t), "tasks.json");
+  const store = new TaskStore({ file, storage: fakeStorage() });
+  const next = [{ id: "b", text: "email it", after: "a" }];
+  assert.equal(store.save({ active: sampleTask(), paused: [], next }).ok, true);
+  assert.deepEqual(store.load().state.next, next);
+  for (const after of [5, ""]) {
+    store.save({
+      active: sampleTask(),
+      paused: [],
+      next: [{ id: "b", text: "email it", after }],
+    });
+    assert.deepEqual(store.load().state.next, [], String(after));
+  }
+});
+
+test("every place for a task fits in the checkpoint, however long the words", (t) => {
+  const file = path.join(makeTempDir(t), "tasks.json");
+  const store = new TaskStore({ file, storage: fakeStorage() });
+  const long = (length) => "অ".repeat(length);
+  const task = (id) => ({
+    ...sampleTask(),
+    id: String(id),
+    text: long(LIMITS.text),
+    connection: long(LIMITS.connection),
+    target: {
+      handle: long(LIMITS.handle),
+      file: long(LIMITS.file),
+      exePath: long(LIMITS.exePath),
+      pid: 4242,
+      started: long(LIMITS.started),
+      title: long(LIMITS.title),
+    },
+    since: Array(LIMITS.since).fill(long(LIMITS.sinceText)),
+    steps: Array(LIMITS.steps).fill({
+      action: long(LIMITS.label),
+      effect: long(LIMITS.label),
+      observed: true,
+    }),
+  });
+  const saved = store.save({
+    active: task("active"),
+    paused: Array.from({ length: LIMITS.tasks }, (_, i) => task(i)),
+    next: Array.from({ length: LIMITS.queue }, (_, i) => ({
+      id: "queued-" + i,
+      text: long(LIMITS.text),
+      after: "0",
+    })),
+  });
+  assert.equal(saved.ok, true, saved.reason);
+  const loaded = store.load();
+  assert.equal(loaded.status, "ok", loaded.reason);
+  assert.equal(loaded.state.paused.length, LIMITS.tasks);
+  assert.equal(loaded.state.next.length, LIMITS.queue);
+});
+
 test("window matching rejects handle-only, title-only, process-only, and duplicate candidates", () => {
   const saved = sampleTask().target;
   const exact = { ...saved };

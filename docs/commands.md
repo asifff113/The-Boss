@@ -103,11 +103,27 @@ Check the steps below the bar. You can edit the whole command before you save it
 
 ## See unfinished tasks
 
-Type `show tasks`, `show my tasks`, `list tasks` or `what tasks are waiting`. TB lists the current task, then paused tasks with the latest first, then the ones you added with “after that”, in the order they run. For each it shows a short title, the status, how many steps changed something on the screen and what happens next. “A sensitive action needs checking” means that TB couldn’t confirm the result of a step such as a send. Check it yourself before you carry on. A visible change on its own doesn’t prove that a step worked.
+Type `show tasks`, `show my tasks`, `list tasks` or `what tasks are waiting`. TB lists the current task, then paused tasks with the latest first, then the queued ones, in the order they run. For each it shows a short title, the status, how many steps changed something on the screen and what happens next. “A sensitive action needs checking” means that TB couldn’t confirm the result of a step such as a send. Check it yourself before you carry on. A visible change on its own doesn’t prove that a step worked.
 
 The list only reads. It doesn’t contact an AI, take a screenshot, send input or change any task. While TB works, the bar has no text field, so ask with “Hey TB” or **Keep listening until I stop**. Pressing the microphone pauses the work first, as it does for any request. After a restart, the list shows the saved tasks while **Carry on** or **Dismiss** still waits. Close the list with <kbd>Esc</kbd> or open TB again to get back to the question.
 
-This works with typed commands and with speech that becomes text on your computer. If **Settings → Voice** says an AI hears you directly, your words go to that AI. There’s no way yet to pick a task from the list by name.
+This works with typed commands and with speech that becomes text on your computer. If **Settings → Voice** says an AI hears you directly, your words go to that AI.
+
+### Pick a task by name
+
+| Type | What happens |
+| --- | --- |
+| `resume invoices` · `carry on with the invoices task` · `go back to invoices` | Carry on with the paused task that has all those words. The one that’s running is paused. |
+| `queue email Sam after reports` · `after the reports task, email Sam` | Start “email Sam” once the task about reports is finished or dropped. |
+
+- The whole sentence has to match. If no task has the words, as often with `resume the video`, it goes to your AI as usual. A sentence that says “task” is answered by TB: it tells you that none matches.
+- `go back to invoices` leaves the current task out, because it can mean a page in the app you’re using. Say `go back to the invoices task`, or `resume invoices`.
+- If more than one task fits, TB lists them and changes nothing. Answer with `resume` and the name, with `number 2` or `the second one` for tasks that share a name, or with more words, such as `the Sam one`. Your next request ends the question.
+- The same AI connection, window and safety checks apply as for `carry on`. Picking a task never approves or repeats a sensitive action.
+
+### When the lists are full
+
+TB keeps up to 20 paused tasks besides the current one, and up to 20 queued ones. When a list is full, it doesn’t take another one. It says so and drops nothing. Say `carry on` to finish the current task, or `never mind` to drop it.
 
 ## Open an app or a folder
 

@@ -5,8 +5,9 @@ const { saveFile } = require("./save-file");
 const VERSION = 1;
 const ENCODING = "safeStorage";
 const LIMITS = {
-  fileBytes: 128 * 1024,
-  plaintextBytes: 64 * 1024,
+  // Room for every place for a task, with each field as long as it may be.
+  fileBytes: 2 * 1024 * 1024,
+  plaintextBytes: 1024 * 1024,
   tasks: 20,
   queue: 20,
   text: 2000,
@@ -199,7 +200,10 @@ function sanitizeQueueItem(raw) {
     allowEmpty: false,
   });
   if (!id) return null;
-  return { id, text };
+  if (raw.after === undefined) return { id, text };
+  // The task this one waits for.
+  const after = boundString(raw.after, LIMITS.id, { allowEmpty: false });
+  return after ? { id, text, after } : null;
 }
 
 function sanitizeState(raw, { strict = false } = {}) {

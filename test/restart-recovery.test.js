@@ -105,7 +105,7 @@ async function runWorkerMain(dir, mode) {
   ipcMain.handle = () => {};
   const appEvents = new EventEmitter();
 
-  if (mode === "resume-ambiguous-target") {
+  if (mode === "resume-ambiguous-target" || mode === "named-reopen-window") {
     liveWindows = [
       { ...originalWin, pid: 5001, started: "133800000000000099" },
       secondWin,
@@ -205,8 +205,12 @@ async function runWorkerMain(dir, mode) {
     bringForward: async () => false,
   });
 
-  const modelName =
-    mode === "resume-changed-connection" ? "other-model" : "gpt-6.1-terra";
+  let modelName = [
+    "resume-changed-connection",
+    "named-reopen-connection",
+  ].includes(mode)
+    ? "other-model"
+    : "gpt-6.1-terra";
   const { sharesNames } = require("../app/providers");
   stub("../app/providers", {
     sharesNames,
@@ -711,6 +715,328 @@ async function runWorkerMain(dir, mode) {
     return;
   }
 
+  // Typed words. Requests to the AI only settle when the test finishes them.
+  const say = async (text) => {
+    void harness.submit(text);
+    await settle();
+    await settle();
+  };
+  const texts = (items) => items.map((item) => item.text);
+  const view = () => {
+    const { underway, paused, next, busy, recovery } = harness.tasks();
+    const now = recovery ?? { active: underway, paused, next };
+    return {
+      current: (recovery ? now.active : underway)?.text ?? null,
+      paused: texts(now.paused),
+      queued: texts(now.next),
+      busy,
+    };
+  };
+  const everything = () => {
+    const { recovery } = harness.tasks();
+    const now = recovery ?? harness.tasks();
+    const task = (item) =>
+      item && {
+        id: item.id,
+        text: item.text,
+        completed: item.completed,
+        unverified: item.unverified,
+        target: item.target?.handle ?? null,
+        pid: item.target?.pid ?? null,
+      };
+    return {
+      current: task(recovery ? recovery.active : now.underway) ?? null,
+      paused: now.paused.map(task),
+      queued: now.next.map(({ id, text, after }) => ({ id, text, after })),
+    };
+  };
+  const untouched = async (text) => {
+    const before = [view(), requests.length, driverInputs];
+    await say(text);
+    assert.deepStrictEqual(
+      [view(), requests.length, driverInputs],
+      before,
+      text,
+    );
+    return listings.at(-1)?.text;
+  };
+  // Stops the process the way “Quit” does, with the last request unfinished.
+  const leave = (result) => {
+    harness.quit();
+    requests.at(-1)?.client.error("Paused · Quit");
+    requests.at(-1)?.completion.resolve();
+    emit(result);
+  };
+  const lastRequest = () => requests.at(-1).text;
+
+  if (mode === "named-seed") {
+    await say("Tidy the photo folder");
+    harness.recordRows(1, 3);
+    await say("Draft the quarterly report");
+    harness.recordRows(4, 5);
+    await say("Queue send a summary email after the report");
+    const queued = view();
+    await say("Resume the photo folder");
+    const resumed = view();
+    const prompt = lastRequest();
+    harness.recordRows(6, 7);
+    leave({ queued, resumed, prompt, saved: everything() });
+    return;
+  }
+
+  if (mode === "named-reopen") {
+    const loaded = everything();
+    await say("Go back to the quarterly report");
+    const resumed = everything();
+    const prompt = lastRequest();
+    await finishRequest(0, "Report drafted");
+    await settle();
+    await settle();
+    emit({
+      startupRequests,
+      loaded,
+      resumed,
+      prompt,
+      ran: requests.map((request) => request.text),
+      after: view(),
+    });
+    return;
+  }
+
+  if (mode === "named-reopen-window") {
+    const before = view();
+    await say("Resume the quarterly report");
+    emit({
+      startupRequests,
+      requests: requests.length,
+      driverInputs,
+      title: offers.at(-1)?.title,
+      unchanged: JSON.stringify(view()) === JSON.stringify(before),
+    });
+    return;
+  }
+
+  if (mode === "named-reopen-connection") {
+    const before = view();
+    await say("Resume the quarterly report");
+    emit({
+      requests: requests.length,
+      driverInputs,
+      message: listings.at(-1)?.text,
+      unchanged: JSON.stringify(view()) === JSON.stringify(before),
+    });
+    return;
+  }
+
+  if (mode === "named-duplicate") {
+    await say("Send the invoices");
+    await say("Tidy the photo folder");
+    await say("Send the invoices");
+    await say("Plan the week");
+    const ids = harness.tasks().paused.map((task) => task.id);
+    const asked = await untouched("Resume invoices");
+    const missing = await untouched("Resume the tax task");
+    await untouched("Resume invoices");
+    const again = await untouched("number 7");
+    await say("number 2");
+    const chosen = {
+      current: harness.tasks().underway.id,
+      paused: harness.tasks().paused.map((task) => task.id),
+      planned: view().paused.at(-1),
+    };
+    // Words that fit no task are ordinary requests.
+    const ordinary = [];
+    for (const text of ["Resume the video", "Continue with the next page"]) {
+      await say(text);
+      ordinary.push(lastRequest());
+    }
+    // Spoken, after the microphone took over.
+    harness.takeOver();
+    const { client } = requests.at(-1);
+    const count = requests.length;
+    const spoken = client.workflow("Hey TB, resume the invoices.");
+    client.done(spoken);
+    await settle();
+    await say("the first one");
+    emit({
+      ids,
+      asked,
+      missing,
+      again,
+      chosen,
+      ordinary,
+      spoken,
+      spokenRequests: requests.length - count,
+      current: harness.tasks().underway.id,
+    });
+    return;
+  }
+
+  if (mode === "named-stale") {
+    await say("Send the invoices");
+    await say("Tidy the photo folder");
+    await say("Send the invoices");
+    await say("Plan the week");
+    await say("Resume invoices");
+    // Finishing goes back to the latest paused task by itself.
+    await finishRequest(requests.length - 1, "Done");
+    await wait(1800);
+    await settle();
+    const returned = view();
+    const count = requests.length;
+    const gone = await untouched("number 1");
+    const sent = requests.length - count;
+    await say("Resume invoices");
+    await finishRequest(requests.length - 1, "Which folder, 1 or 2?");
+    await say("2");
+    emit({ returned, gone, sent, answer: lastRequest() });
+    return;
+  }
+
+  if (mode === "named-spoken") {
+    await say("Tidy the photo folder");
+    await say("Draft the quarterly report");
+    await say("Never mind");
+    const dropped = view();
+    const count = requests.length;
+    const client = harness.connect();
+    const answer = client.workflow("Hey TB, resume the photo folder.");
+    client.done(answer);
+    await settle();
+    await settle();
+    emit({
+      dropped,
+      answer,
+      requests: requests.length - count,
+      prompt: lastRequest(),
+      after: view(),
+    });
+    return;
+  }
+
+  if (mode === "named-window") {
+    await say("Tidy the photo folder");
+    await say("Draft the quarterly report");
+    liveWindows = [secondWin];
+    activeWin = secondWin.window;
+    const count = requests.length;
+    await say("Resume the photo folder");
+    emit({
+      requests: requests.length - count,
+      driverInputs,
+      end: ends.at(-1),
+      after: view(),
+    });
+    return;
+  }
+
+  if (mode === "named-connection") {
+    await say("Tidy the photo folder");
+    await say("Draft the quarterly report");
+    modelName = "other-model";
+    const message = await untouched("Resume the photo folder");
+    emit({ message, after: view() });
+    return;
+  }
+
+  if (mode === "named-uncertain-seed") {
+    await say("Send the final invoice");
+    harness.dispatchSensitive("click", "send", () => {
+      recordFixture({ kind: "send", target: "invoice" });
+    });
+    await say("Tidy the photo folder");
+    leave({});
+    return;
+  }
+
+  if (mode === "named-uncertain-reopen") {
+    await say("Resume the final invoice");
+    const prompt = lastRequest();
+    let blocked = false;
+    try {
+      await harness.runBatch([
+        { action: "click", x: 10, y: 10, effect: "send" },
+      ]);
+    } catch (error) {
+      blocked = /Look again only checks the result/.test(error.message);
+    }
+    await finishRequest(0, "The invoice is still a draft.");
+    emit({
+      prompt,
+      blocked,
+      driverInputs,
+      requests: requests.length,
+      after: everything(),
+    });
+    return;
+  }
+
+  const shelves = async () => {
+    for (let i = 1; i <= 20; i++) await say("Check shelf " + i);
+  };
+
+  if (mode === "named-full-seed") {
+    await shelves();
+    await say("Check shelf 21");
+    const full = view();
+    const refused = await untouched("Water the plants");
+    harness.takeOver();
+    const { client } = requests.at(-1);
+    const before = view();
+    const spoken = client.workflow("Water the plants");
+    client.done(spoken);
+    await settle();
+    assert.deepStrictEqual(view(), before, "spoken");
+    await say("Resume shelf 3");
+    leave({ full, refused, spoken, swapped: view() });
+    return;
+  }
+
+  if (mode === "named-full-reopen") {
+    const loaded = view();
+    await say("Water the plants");
+    const refused = listings.at(-1)?.text;
+    const kept = view();
+    const count = requests.length;
+    await say("Resume shelf 5");
+    leave({ loaded, refused, kept, count, swapped: view() });
+    return;
+  }
+
+  if (mode === "named-full-uncertain-seed") {
+    await shelves();
+    await say("Send the final invoice");
+    harness.dispatchSensitive("click", "send", () => {
+      recordFixture({ kind: "send", target: "invoice" });
+    });
+    leave({});
+    return;
+  }
+
+  if (mode === "named-full-uncertain-reopen") {
+    harness.next("recover:carry");
+    await settle();
+    const refused = await untouched("Water the plants");
+    await finishRequest(0, "The invoice is still a draft.");
+    const notice = ends.at(-1);
+    harness.next(notice.notice.right.act);
+    await settle();
+    leave({ refused, driverInputs, after: view() });
+    return;
+  }
+
+  if (mode === "named-queue-full") {
+    await say("Draft the quarterly report");
+    for (let i = 1; i <= 20; i++) await say("After that, file box " + i);
+    const full = view();
+    await say("After that, file box 21");
+    const first = listings.at(-1)?.text;
+    const kept = view();
+    await say("Queue file box 22 after the report");
+    emit({ full, first, second: listings.at(-1)?.text, kept, after: view() });
+    return;
+  }
+
   throw Error("Unknown mode: " + mode);
 }
 
@@ -977,5 +1303,172 @@ if (process.argv[2] === "--worker") {
     const after = await runWorker(dir, "expect-empty");
     assert.equal(after.code, 0, after.stderr);
     assert.equal(after.lines.at(-1).offer, null);
+  });
+
+  async function result(dir, mode) {
+    const run = await runWorker(dir, mode);
+    assert.equal(run.code, 0, run.stderr);
+    return run.lines.at(-1);
+  }
+  const shelf = (...numbers) => numbers.map((n) => "Check shelf " + n);
+  const to = (last, first = 1) =>
+    shelf(...Array.from({ length: last - first + 1 }, (_, i) => first + i));
+
+  test("resume by name, quit and reopen keep the choice, order, targets and progress", async (t) => {
+    const dir = makeDir(t);
+    const first = await result(dir, "named-seed");
+    assert.deepEqual(first.queued.queued, ["send a summary email"]);
+    assert.equal(first.resumed.current, "Tidy the photo folder");
+    assert.deepEqual(first.resumed.paused, ["Draft the quarterly report"]);
+    assert.match(first.prompt, /Tidy the photo folder$/);
+    const { current, paused, queued } = first.saved;
+    assert.equal(current.completed, 5);
+    assert.equal(paused[0].completed, 2);
+    assert.equal(current.target, "901");
+    assert.equal(paused[0].target, "901");
+    assert.equal(queued[0].after, paused[0].id);
+
+    const second = await result(dir, "named-reopen");
+    assert.equal(second.startupRequests, 0);
+    assert.deepEqual(second.loaded, first.saved);
+    assert.equal(second.resumed.current.id, paused[0].id);
+    assert.equal(second.resumed.current.completed, 2);
+    assert.deepEqual(
+      second.resumed.paused.map((task) => [task.id, task.completed]),
+      [[current.id, 5]],
+    );
+    assert.deepEqual(second.resumed.queued, queued);
+    assert.match(second.prompt, /Draft the quarterly report$/);
+    // The queued work runs once the named task is done.
+    assert.equal(second.ran[1], "send a summary email");
+    assert.deepEqual(second.after.paused, ["Tidy the photo folder"]);
+  });
+
+  test("resume by name after a restart keeps the window and connection checks", async (t) => {
+    for (const [mode, shown, expected] of [
+      ["named-reopen-window", "title", /window|Target/],
+      ["named-reopen-connection", "message", /different AI or model/],
+    ]) {
+      const dir = makeDir(t);
+      await result(dir, "named-seed");
+      const second = await result(dir, mode);
+      assert.equal(second.requests, 0, mode);
+      assert.equal(second.driverInputs, 0, mode);
+      assert.match(second[shown], expected);
+      assert.equal(second.unchanged, true, mode);
+    }
+  });
+
+  test("two tasks with one name are listed, never guessed", async (t) => {
+    const run = await result(makeDir(t), "named-duplicate");
+    const [older, , newer] = run.ids;
+    assert.match(run.asked, /Send the invoices \(1\)/);
+    assert.match(run.asked, /Send the invoices \(2\)/);
+    assert.match(run.missing, /No paused task matches “tax”/);
+    assert.match(run.again, /Send the invoices \(2\)/);
+    assert.equal(run.chosen.current, older);
+    assert.deepEqual(run.chosen.paused.slice(1, 2), [newer]);
+    assert.equal(run.chosen.paused.length, 3);
+    assert.equal(run.chosen.planned, "Plan the week");
+    assert.deepEqual(run.ordinary, [
+      "Resume the video",
+      "Continue with the next page",
+    ]);
+    assert.match(run.spoken, /Send the invoices \(1\)/);
+    assert.equal(run.spokenRequests, 1);
+  });
+
+  test("a choice that no longer holds is refused, and a question keeps its answer", async (t) => {
+    const run = await result(makeDir(t), "named-stale");
+    assert.equal(run.returned.current, "Send the invoices");
+    assert.equal(run.sent, 0);
+    assert.match(run.gone, /isn’t waiting any more/);
+    assert.equal(run.answer, "2");
+  });
+
+  test("a spoken name resumes that task", async (t) => {
+    const run = await result(makeDir(t), "named-spoken");
+    assert.equal(run.dropped.current, null);
+    assert.deepEqual(run.dropped.paused, ["Tidy the photo folder"]);
+    assert.equal(run.answer, "OK");
+    assert.equal(run.requests, 1);
+    assert.match(run.prompt, /Tidy the photo folder$/);
+    assert.equal(run.after.current, "Tidy the photo folder");
+    assert.deepEqual(run.after.paused, []);
+  });
+
+  test("resume by name in a changed window pauses without input", async (t) => {
+    const run = await result(makeDir(t), "named-window");
+    assert.equal(run.requests, 0);
+    assert.equal(run.driverInputs, 0);
+    assert.equal(run.end.kind, "paused");
+    assert.match(run.end.text, /target changed/);
+    assert.equal(run.after.current, "Draft the quarterly report");
+    assert.deepEqual(run.after.paused, ["Tidy the photo folder"]);
+  });
+
+  test("resume by name on another connection says so and changes nothing", async (t) => {
+    const run = await result(makeDir(t), "named-connection");
+    assert.match(run.message, /different AI or model/);
+    assert.equal(run.after.current, "Draft the quarterly report");
+    assert.equal(run.after.busy, true);
+  });
+
+  test("a recovered uncertain task resumed by name is only checked", async (t) => {
+    const dir = makeDir(t);
+    await result(dir, "named-uncertain-seed");
+    const run = await result(dir, "named-uncertain-reopen");
+    assert.match(run.prompt, /without taking any action/);
+    assert.equal(run.blocked, true);
+    assert.equal(run.driverInputs, 0);
+    assert.equal(run.requests, 1);
+    assert.deepEqual(
+      run.after.paused.map((task) => [task.text, task.unverified]),
+      [
+        ["Tidy the photo folder", 0],
+        ["Send the final invoice", 1],
+      ],
+    );
+  });
+
+  test("a full paused list refuses new work and keeps everything", async (t) => {
+    const dir = makeDir(t);
+    const first = await result(dir, "named-full-seed");
+    assert.deepEqual(first.full.paused, to(20));
+    assert.equal(first.full.current, "Check shelf 21");
+    assert.match(first.refused, /20 paused tasks/);
+    assert.match(first.spoken, /20 paused tasks/);
+    assert.equal(first.swapped.current, "Check shelf 3");
+    assert.deepEqual(first.swapped.paused, [...to(2), ...to(21, 4)]);
+
+    const second = await result(dir, "named-full-reopen");
+    assert.deepEqual(second.loaded.paused, first.swapped.paused);
+    assert.match(second.refused, /20 paused tasks/);
+    assert.equal(second.count, 0);
+    assert.equal(second.kept.current, "Check shelf 3");
+    assert.deepEqual(second.kept.paused, first.swapped.paused);
+    assert.equal(second.swapped.current, "Check shelf 5");
+    assert.equal(second.swapped.paused.length, 20);
+    assert.equal(second.swapped.paused.at(-1), "Check shelf 3");
+  });
+
+  test("checking an uncertain task with a full paused list drops nothing", async (t) => {
+    const dir = makeDir(t);
+    await result(dir, "named-full-uncertain-seed");
+    const run = await result(dir, "named-full-uncertain-reopen");
+    assert.match(run.refused, /20 paused tasks/);
+    assert.equal(run.driverInputs, 0);
+    assert.equal(run.after.current, "Send the final invoice");
+    assert.deepEqual(run.after.paused, to(20));
+  });
+
+  test("a full queue refuses the new task and keeps everything", async (t) => {
+    const run = await result(makeDir(t), "named-queue-full");
+    assert.equal(run.full.queued.length, 20);
+    assert.match(run.first, /20 queued tasks/);
+    assert.match(run.second, /20 queued tasks/);
+    assert.deepEqual(run.kept.queued, run.full.queued);
+    assert.deepEqual(run.after.queued, run.full.queued);
+    assert.equal(run.after.current, "Draft the quarterly report");
   });
 }
