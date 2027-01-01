@@ -1,5 +1,3 @@
-<!-- Thank you for helping! Until 31 December 2026 we’re focusing on fixing bugs. For a new feature, please open an issue instead and let me build it for you. Here’s why: https://github.com/asifff113/The-Boss/blob/main/ANNOUNCEMENT.md -->
-
 <!-- Please start the title with one of these, so it’s easy to see what your PR is about:
 [BUG - WIN]    a bug on Windows
 [BUG - MACOS]  a bug on a Mac

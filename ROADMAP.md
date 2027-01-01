@@ -2,8 +2,6 @@
 
 **First, make everyday commands dependable.** You should be able to install TB, open an app, scroll a page, type in the intended window and stop the moment you take over. A missed command is frustrating. A command that reaches the wrong window can do harm. We fix that risk first.
 
-Until 31 December 2026, we’re focusing on fixing bugs instead of adding new features. [Here’s why, and how you can help](ANNOUNCEMENT.md).
-
 The [latest release](https://github.com/asifff113/The-Boss/releases/latest) tells you what you can download. A change merged into `main` can still be waiting for a release. [Join the discussion about priorities](https://github.com/asifff113/The-Boss/discussions/296) or read the [original roadmap conversation](https://github.com/asifff113/The-Boss/issues/144).
 
 ## Now · 0.9.18 and reliability

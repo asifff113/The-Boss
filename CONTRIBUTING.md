@@ -1,14 +1,8 @@
-# Contributing to TB
+# Contributing to TEB
 
-If a click lands a few pixels off on your display or TB cuts you off mid-sentence, I’d like to hear about it. A [bug report](https://github.com/asifff113/The-Boss/issues/new?template=bug.yml) with a command I can try is a good place to start.
-
-## What helps most right now
-
-Thank you for wanting to help. Until 31 December 2026 we’re focusing on fixing bugs, so that anyone can install TB and start using it. [My announcement](ANNOUNCEMENT.md) explains why.
-
-- **Found a bug?** [Open an issue](https://github.com/asifff113/The-Boss/issues/new?template=bug.yml) with your system, your version and what you did just before it happened. If you know the cause or the fix, explain that too.
-- **Want a new feature?** [Open an issue](https://github.com/asifff113/The-Boss/issues/new?template=proposal.yml) and tell me what you’re trying to do and why it’s hard today. I’ll build new features myself for now, so that everything fits together.
-- **Want to send a bug fix as a PR?** Open or find the issue first and link it. I may write the fix myself based on your idea, and I’ll credit you when I do.
+- **Found a bug?** [Open an issue](https://github.com/asifff113/The-Boss/issues/new?template=bug.yml) with your system, app version, and steps to reproduce it.
+- **Want to improve the app?** [Open a proposal](https://github.com/asifff113/The-Boss/issues/new?template=proposal.yml) with the task you want to accomplish and an example of what gets in the way.
+- **Sending a fix?** Link the issue when one exists. Include the tests you ran.
 
 ## Find work and coordinate
 

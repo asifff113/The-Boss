@@ -15,8 +15,9 @@ const title = heading.match(/!\[([^\]]+)\]\(cover\.png\)/)?.[1];
 if (!title) throw Error("Use the article title as the cover alt text.");
 const date = byline.replaceAll("*", "");
 const repo = "https://github.com/asifff113/The-Boss";
-const base = "https://saadkamal.github.io/tb/";
-const url = base + "inside-tb/";
+const url = repo + "/blob/main/docs/inside-tb/README.md";
+const image =
+  "https://raw.githubusercontent.com/asifff113/The-Boss/main/docs/inside-tb/cover.png";
 const { Resvg } = require("@resvg/resvg-js");
 // GitHub renders Markdown with its own styles. Reuse the site's illustration
 // for a linked cover there and as the article's social preview.
@@ -115,7 +116,7 @@ save(
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
 <meta property="og:url" content="${url}">
-<meta property="og:image" content="${url}cover.png">
+<meta property="og:image" content="${image}">
 <meta property="og:image:alt" content="${title}">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
@@ -123,7 +124,7 @@ save(
 <link rel="icon" href="../icon.svg">
 <link rel="stylesheet" href="post.css">
 <script defer src="explorer.js"></script>
-<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "BlogPosting", headline: title, description, author: { "@type": "Person", name: "Saad Kamal", url: "https://github.com/saadkamal" }, datePublished: "2026-12-15", image: url + "cover.png", url, mainEntityOfPage: url })}</script>
+<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "BlogPosting", headline: title, description, author: { "@type": "Person", name: "Saad Kamal" }, datePublished: "2026-12-15", image, url, mainEntityOfPage: url })}</script>
 </head>
 <body>
 <header>

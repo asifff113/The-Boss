@@ -361,15 +361,6 @@ for (const button of $$("[data-say]"))
 addEventListener("resize", () => mark.hidden || outline());
 desk.classList.add("resting", "open");
 
-// Chapter links play in the video above them.
-for (const link of $$(".chapters a"))
-  link.onclick = (event) => {
-    const video = $("#stargazing video");
-    event.preventDefault();
-    video.currentTime = Number(link.hash.slice(3));
-    video.play();
-  };
-
 // Offer the right file first. This stays in the browser.
 const agent = navigator.userAgent;
 const system = /Android|iPhone|iPad|Mobile/.test(agent)
