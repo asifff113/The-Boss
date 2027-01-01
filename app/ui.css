@@ -378,6 +378,42 @@ button.ln:disabled {
 .md:disabled {
   opacity: 0.55;
 }
+.voice-row {
+  margin: 0 -8px;
+  padding: 0 8px;
+}
+.voice-main {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+.voice-main .md {
+  flex: 1;
+  margin: 0;
+  width: auto;
+}
+.voice-act {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+.voice-act .btn.sm {
+  min-height: 28px;
+  padding: 3px 11px;
+  white-space: nowrap;
+}
+.voice-act .link {
+  font-size: var(--size-caption);
+  white-space: nowrap;
+}
+.voice-row .prog {
+  margin: 2px 0 6px 33px;
+}
+.voice-row .tip {
+  margin: 0 0 8px 33px;
+  padding: 0;
+}
 
 /* Fields, notes and progress */
 .field,
