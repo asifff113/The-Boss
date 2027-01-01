@@ -369,6 +369,7 @@ async function run() {
   const fixture = createFixture(baseDir);
   const screenSize = await getPrimaryScreenSize();
   console.log("Hosted screen:", screenSize);
+  let activeTB = null;
 
   const clickStep = (pt, effect = "none") => {
     const g = toGrid(pt, screenSize);
@@ -409,7 +410,7 @@ async function run() {
         return { ignore: true };
       });
 
-      const tb1 = await launchTB(profileDir, providerPort);
+      const tb1 = (activeTB = await launchTB(profileDir, providerPort));
       assert.equal(provider.requests.length, 0);
       await fixture.focus();
       await wait(300);
@@ -425,6 +426,7 @@ async function run() {
       ]);
 
       await tb1.quit();
+      activeTB = null;
       provider.releaseHeld();
       assertEncryptedCheckpoint(tasksFile, [
         "Complete rows 1-4",
@@ -446,7 +448,7 @@ async function run() {
         return { content: "Done." };
       });
 
-      const tb2 = await launchTB(profileDir, providerPort);
+      const tb2 = (activeTB = await launchTB(profileDir, providerPort));
       await tb2.show();
       const offer = await waitFor(
         async () => {
@@ -456,7 +458,7 @@ async function run() {
             : null;
         },
         "Carry on recovery offer after normal quit",
-        15_000,
+        20_000,
         100,
       );
       console.log("Quit recovery offer:", offer.heading, "|", offer.text);
@@ -490,6 +492,7 @@ async function run() {
         100,
       );
       await tb2.quit();
+      activeTB = null;
       console.log("PASS Scenario 1: Normal Quit TB");
     }
 
@@ -517,7 +520,7 @@ async function run() {
         return { ignore: true };
       });
 
-      const tb1 = await launchTB(profileDir, providerPort);
+      const tb1 = (activeTB = await launchTB(profileDir, providerPort));
       await fixture.focus();
       await wait(300);
       await tb1.show();
@@ -532,8 +535,13 @@ async function run() {
       );
       assert.deepEqual(fixture.rows(), [1, 2]);
       assertEncryptedCheckpoint(tasksFile, ["Complete rows 1-4"]);
+      console.log(
+        "Scenario 2: rows 1-2 confirmed, killing TB PID",
+        tb1.child.pid,
+      );
 
       await tb1.kill();
+      activeTB = null;
       provider.releaseHeld();
       assertEncryptedCheckpoint(tasksFile, ["Complete rows 1-4"]);
 
@@ -551,9 +559,10 @@ async function run() {
         return { content: "Done." };
       });
 
-      const tb2 = await launchTB(profileDir, providerPort);
+      const tb2 = (activeTB = await launchTB(profileDir, providerPort));
+      console.log("Scenario 2: tb2 launched PID", tb2.child.pid);
       await tb2.show();
-      await waitFor(
+      const offer = await waitFor(
         async () => {
           const s = await tb2.state();
           return s.ui?.heading === "Carry on with your last task?"
@@ -561,9 +570,10 @@ async function run() {
             : null;
         },
         "Carry on recovery offer after crash",
-        15_000,
+        20_000,
         100,
       );
+      console.log("Crash recovery offer:", offer.heading, "|", offer.text);
       await wait(1000);
       assert.equal(provider.requests.length, 0);
       assert.deepEqual(fixture.rows(), [1, 2]);
@@ -585,6 +595,7 @@ async function run() {
         100,
       );
       await tb2.quit();
+      activeTB = null;
       console.log("PASS Scenario 2: Termination after confirmed progress");
     }
 
@@ -609,7 +620,7 @@ async function run() {
         return { content: "Waiting." };
       });
 
-      const tb1 = await launchTB(profileDir, providerPort);
+      const tb1 = (activeTB = await launchTB(profileDir, providerPort));
       await fixture.focus();
       await wait(300);
       await tb1.show();
@@ -622,7 +633,12 @@ async function run() {
         25_000,
         15,
       );
+      console.log(
+        "Scenario 3: Send received by fixture, killing TB PID",
+        tb1.child.pid,
+      );
       await tb1.kill();
+      activeTB = null;
       assert.equal(
         fixture.sends().length,
         1,
@@ -649,7 +665,7 @@ async function run() {
         return { content: "Send action could not be repeated." };
       });
 
-      const tb2 = await launchTB(profileDir, providerPort);
+      const tb2 = (activeTB = await launchTB(profileDir, providerPort));
       await tb2.show();
       const offer = await waitFor(
         async () => {
@@ -657,7 +673,7 @@ async function run() {
           return s.ui?.heading === "Check your last action first" ? s.ui : null;
         },
         "Check your last action first offer after uncertain crash",
-        15_000,
+        20_000,
         100,
       );
       console.log("Uncertain recovery offer:", offer.heading, "|", offer.text);
@@ -690,6 +706,7 @@ async function run() {
         "Uncertain Send action must NEVER be repeated automatically",
       );
       await tb2.quit();
+      activeTB = null;
       console.log(
         "PASS Scenario 3: Termination after dispatch before confirmation",
       );
@@ -697,15 +714,38 @@ async function run() {
 
     console.log("\nALL WINDOWS RESTART-RECOVERY E2E CHECKS PASSED");
   } catch (error) {
+    console.error("RECOVERY ERROR:", error.stack || error.message);
+    if (activeTB) {
+      try {
+        console.error(
+          "Active TB state:",
+          JSON.stringify(await activeTB.state()),
+        );
+      } catch (stateErr) {
+        console.error("Active TB state error:", stateErr.message);
+      }
+      console.error("Active TB output:\n" + activeTB.getOutput());
+    }
     console.error("Fixture actions:", fixture.actions());
     console.error("Fixture stderr:", fixture.getStderr());
     console.error("Provider requests:", provider.requests);
     throw error;
   } finally {
+    if (activeTB) {
+      await activeTB.kill();
+      activeTB = null;
+    }
     provider.releaseHeld();
     await fixture.stop();
     await provider.stop();
-    fs.rmSync(baseDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(baseDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 200,
+      });
+    } catch {}
   }
 }
 

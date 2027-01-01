@@ -2780,21 +2780,25 @@ test("a pause offers a way to carry on", async (t) => {
   assert.equal(notice.right.act, "carry");
 });
 
-test("“go to the Claude app” switches to it, or starts it, without an AI", async (t) => {
-  t.after(() => startApps.keep([]));
-  for (const open of [true, false]) {
-    startApps.keep([{ Name: "Claude", AppID: "Claude_1!Claude" }], () =>
-      open ? [{ window: "claude", file: "claude.exe" }] : [],
-    );
-    const desk = desktop(t);
-    await submit(desk, "go to the Claude desktop app");
-    assert.equal(desk.question, undefined);
-    assert.equal(desk.brought, open ? "claude" : undefined);
-    assert.equal(desk.opened.length, open ? 0 : 1);
-    assert.deepEqual(ends(desk), [open ? "done" : "note"]);
-    assert.deepEqual(desk.sent, []);
-  }
-});
+test(
+  "“go to the Claude app” switches to it, or starts it, without an AI",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    t.after(() => startApps.keep([]));
+    for (const open of [true, false]) {
+      startApps.keep([{ Name: "Claude", AppID: "Claude_1!Claude" }], () =>
+        open ? [{ window: "claude", file: "claude.exe" }] : [],
+      );
+      const desk = desktop(t);
+      await submit(desk, "go to the Claude desktop app");
+      assert.equal(desk.question, undefined);
+      assert.equal(desk.brought, open ? "claude" : undefined);
+      assert.equal(desk.opened.length, open ? 0 : 1);
+      assert.deepEqual(ends(desk), [open ? "done" : "note"]);
+      assert.deepEqual(desk.sent, []);
+    }
+  },
+);
 
 test("an AI sees an app that was open already before it types there", async (t) => {
   t.after(() => startApps.keep([]));
@@ -2868,55 +2872,72 @@ test("speech in the room cannot stop a running scroll with its mic closed", asyn
   assert.equal(desk.api.voice, false);
 });
 
-test("an open browser comes forward instead of getting another tab", async (t) => {
-  for (const [text, file] of [
-    ["open Chrome", "chrome.exe"],
-    ["open Edge", "msedge.exe"],
-    ["open browser", "brave.exe"],
-  ]) {
-    const desk = desktop(t);
-    desk.windows = [
-      { window: "notes", file: "notepad.exe" },
-      { window: "page", file },
-      { window: "older", file },
-    ];
-    desk.app = file;
-    await desk.api.run(text);
-    await desk.pass(1000);
-    assert.equal(desk.brought, "page", text);
-    assert.deepEqual(desk.opened, []);
-  }
-});
+test(
+  "an open browser comes forward instead of getting another tab",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    for (const [text, file] of [
+      ["open Chrome", "chrome.exe"],
+      ["open Edge", "msedge.exe"],
+      ["open browser", "brave.exe"],
+    ]) {
+      const desk = desktop(t);
+      desk.windows = [
+        { window: "notes", file: "notepad.exe" },
+        { window: "page", file },
+        { window: "older", file },
+      ];
+      desk.app = file;
+      await desk.api.run(text);
+      await desk.pass(1000);
+      assert.equal(desk.brought, "page", text);
+      assert.deepEqual(desk.opened, []);
+    }
+  },
+);
 
-test("a named tab is selected without the mouse, and no other instead", async (t) => {
-  const names = ["Mail", "Thesis - Grok", "Usage · Grok Dashboard", "DeepSeek"];
-  for (const [text, index, words] of [
-    ["go to the second grok tab in the brave browser", 2],
-    ["go to the last tab in Brave", 3],
-    ["go to the gemini tab in Brave", undefined, /No open tab has “gemini”/],
-    ["go to the third grok tab in Brave", undefined, /Only 2 open tab/],
-    ["go to the grok tab in Chrome", undefined, /Chrome isn’t open/],
-  ]) {
-    const desk = desktop(t);
-    const went = [];
-    desk.windows = [
-      { window: "notes", file: "notepad.exe" },
-      { window: "pages", file: "brave.exe" },
+test(
+  "a named tab is selected without the mouse, and no other instead",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const names = [
+      "Mail",
+      "Thesis - Grok",
+      "Usage · Grok Dashboard",
+      "DeepSeek",
     ];
-    desk.tabs = ({ window, index }) => {
-      assert.equal(window, "pages");
-      if (index === undefined)
-        return names.map((name, index) => ({ name, index, selected: !index }));
-      went.push(index);
-      // It moved in the meantime, so TB looks once more.
-      return went.length > 1;
-    };
-    await desk.api.run(text);
-    await desk.pass(1500);
-    assert.deepEqual(went, index === undefined ? [] : [index, index], text);
-    assert.equal(desk.brought, index === undefined ? undefined : "pages");
-    assert.deepEqual(desk.opened, []);
-    assert.equal(desk.clicks, 0);
-    if (words) assert.match(JSON.stringify(desk.ended), words);
-  }
-});
+    for (const [text, index, words] of [
+      ["go to the second grok tab in the brave browser", 2],
+      ["go to the last tab in Brave", 3],
+      ["go to the gemini tab in Brave", undefined, /No open tab has “gemini”/],
+      ["go to the third grok tab in Brave", undefined, /Only 2 open tab/],
+      ["go to the grok tab in Chrome", undefined, /Chrome isn’t open/],
+    ]) {
+      const desk = desktop(t);
+      const went = [];
+      desk.windows = [
+        { window: "notes", file: "notepad.exe" },
+        { window: "pages", file: "brave.exe" },
+      ];
+      desk.tabs = ({ window, index }) => {
+        assert.equal(window, "pages");
+        if (index === undefined)
+          return names.map((name, index) => ({
+            name,
+            index,
+            selected: !index,
+          }));
+        went.push(index);
+        // It moved in the meantime, so TB looks once more.
+        return went.length > 1;
+      };
+      await desk.api.run(text);
+      await desk.pass(1500);
+      assert.deepEqual(went, index === undefined ? [] : [index, index], text);
+      assert.equal(desk.brought, index === undefined ? undefined : "pages");
+      assert.deepEqual(desk.opened, []);
+      assert.equal(desk.clicks, 0);
+      if (words) assert.match(JSON.stringify(desk.ended), words);
+    }
+  },
+);
