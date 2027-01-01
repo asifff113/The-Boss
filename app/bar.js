@@ -312,6 +312,7 @@ function showReply(text) {
 function notice({
   title,
   text,
+  body,
   left,
   middle,
   right,
@@ -341,10 +342,11 @@ function notice({
   openSheet(
     "notice",
     h("b.sh", null, title),
-    h("p.sp2", { dir: "auto" }, text),
+    text && h("p.sp2", { dir: "auto" }, text),
+    body && reply(body),
     progress !== undefined &&
       h(".prog", null, h("i", { style: `width:${progress}%` })),
-    (left || right) && two(...buttons.filter(Boolean)),
+    (left || middle || right) && two(...buttons.filter(Boolean)),
   );
   updateRequest = request;
   announce(title + ". " + text);

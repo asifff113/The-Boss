@@ -43,6 +43,7 @@ Type each line separately in the bar. The first line saves the definition withou
 
 ```text
 save workflow find-text ["find on page","type {{query}}"]
+preview workflow find-text with ferry tickets
 run workflow find-text with ferry tickets
 list workflows
 delete workflow find-text
@@ -76,6 +77,7 @@ For example, `expect unchecked Preview` needs a unique **Preview** control that 
 
 To look for a label that starts with a check word or “named”, use `expect named Selected photos` or `wait for named Selected photos`. Existing saved names, values supplied when you run a workflow, and names after `click` keep their literal meaning.
 
+- `preview workflow <name>` (with optional `with <value>` or JSON inputs) inspects the saved steps read-only against the current window before running anything. It shows the chosen window, passing checks, missing or ambiguous controls, actions that need review, and later steps that depend on an earlier screen change and require a fresh check during execution. Preview never clicks, types, scrolls, switches windows, launches apps, changes the clipboard, or contacts a model. Choose **Run** to execute through the normal workflow executor (which rechecks the target window and keeps every approval), or **Cancel** / Escape to dismiss.
 - `wait` pauses for 400 ms. `wait for` looks for a uniquely named accessible control for about four seconds. `expect` checks once.
 - `click Reports` looks up the control again before the click. Consecutive conditions and the next action must match the same active window. A search that times out or stops early can’t establish a unique match. If the search can’t finish, try narrowing the view in the app before running the workflow again.
 - Clicks, typing, most keyboard shortcuts, recording and copying screen regions require approval even if you’ve reduced prompts for model actions. Press Escape or Stop to interrupt. A failed check skips the remaining steps. Completed steps stay in effect.

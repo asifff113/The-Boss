@@ -328,6 +328,7 @@ class Guard {
     this.typed = null;
     this.typedBefore = false;
     this.backgroundWindow = this.backgroundAnchor = null;
+    this.lastMap = null;
     this.concurrent = false;
   }
   get signal() {
@@ -403,7 +404,7 @@ class Guard {
   }
   // A local name search must be able to rule out a second match. Only the
   // kind of search, never the requested words, goes to the desktop helper.
-  map({ at = this.backgroundAnchor, named = false } = {}) {
+  map({ at = this.backgroundAnchor, named = false, readOnly = false } = {}) {
     const bounds = this.bounds();
     const { signal } = this;
     const snapshot = (async () => {
@@ -429,7 +430,7 @@ class Guard {
       )
         return null;
       if (signal.aborted) return null;
-      if (at && found?.window) {
+      if (at && found?.window && !readOnly) {
         this.backgroundWindow ??= found.window;
         if (this.backgroundWindow !== found.window) return null;
         this.backgroundAnchor = at;
@@ -441,7 +442,18 @@ class Guard {
       () => "",
     );
     return snapshot.then((s) => {
+      const truncated = !!(
+        s &&
+        (s.truncated ||
+          (named && Array.isArray(s.controls) && s.controls.length > 512))
+      );
       const items = bounds ? controlMap(s, bounds, named) : [];
+      this.lastMap = {
+        window: typeof s?.window === "string" ? s.window : "",
+        truncated,
+        available:
+          !!s && typeof s.window === "string" && Array.isArray(s.controls),
+      };
       if (at) for (const item of items) item.target.at = at;
       return items;
     });
