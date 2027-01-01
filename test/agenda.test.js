@@ -255,6 +255,18 @@ test("the person settles restored actions, and a new one is uncertain again", ()
   assert.equal(Task.fromJSON(restored.toJSON()).needsCheck, true);
 });
 
+test("a failed save puts a visibly changed action back to unconfirmed", () => {
+  const task = new Task("Send the draft", "local");
+  const send = task.dispatch("click", "send");
+  const before = task.snapshot();
+  task.verify("click", send);
+  assert.equal(task.sent.length, 1);
+  task.restore(before);
+  assert.equal(task.sent.length, 0);
+  assert.equal(task.pending.length, 1);
+  assert.equal(task.unverified, 1);
+});
+
 test("rollbackDispatch removes an unsent pending record cleanly", () => {
   const task = new Task("Send mail", "local");
   const pending = task.dispatch("click", "send");

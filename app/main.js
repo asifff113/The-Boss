@@ -198,7 +198,7 @@ const {
   browserMessage,
 } = require("./browser-commands");
 const browser = createBrowser();
-const { Guard, needsReview, needsFocus } = require("./controls/guard");
+const { Guard, mutates, needsReview, needsFocus } = require("./controls/guard");
 const { bindScreen, jpeg, compositorDetail } = require("./controls/detail");
 const { Answer } = require("./controls/answer");
 const {
@@ -777,6 +777,10 @@ const agenda = new Agenda();
 let taskStore = null;
 let recovery = null;
 let recoverySaveFailed = false;
+let recoverySaveError = null;
+// The save problem they have already dismissed. It’s news again once a save works.
+let dismissedSaveError = null;
+let quitting = false;
 // Set while a spoken command about the work itself ends its own short request.
 let managing = false;
 // Store task context only with the connection for which it was given.
@@ -840,12 +844,33 @@ function persistTasks({ active = underway } = {}) {
   };
   const result = taskStore.save(snapshot);
   recoverySaveFailed = !result.ok;
+  recoverySaveError = result.ok ? null : result.reason;
+  if (result.ok) dismissedSaveError = null;
   return result;
 }
 function clearPersistedTasks() {
-  recovery = null;
-  recoverySaveFailed = false;
-  return taskStore ? taskStore.clear() : { ok: true };
+  if (quitting) return { ok: false, reason: "quitting" };
+  const result = taskStore ? taskStore.clear() : { ok: true };
+  if (result.ok) {
+    recovery = null;
+    recoverySaveFailed = false;
+    recoverySaveError = null;
+  } else {
+    recoverySaveFailed = true;
+    recoverySaveError = result.reason;
+  }
+  return result;
+}
+function checkpointSaveNotice() {
+  if (!recoverySaveFailed || recoverySaveError === dismissedSaveError)
+    return null;
+  return {
+    title: tr("Couldn’t save task checkpoint"),
+    text: tr(
+      "TB kept the last valid checkpoint. Restart recovery may miss recent progress until saving works again.",
+    ),
+    right: { label: tr("Dismiss"), act: "recover:save-dismiss" },
+  };
 }
 function loadRecovery() {
   if (!taskStore || waylandOnly) {
@@ -900,9 +925,13 @@ function recoveryOffer() {
   if (recovery.status === "unreadable")
     return {
       title: tr("Couldn’t restore last task"),
-      text: tr(
-        "The saved task record couldn’t be read. Dismiss it to start fresh.",
-      ),
+      text: recovery.clearFailed
+        ? tr(
+            "TB couldn’t remove the unreadable task record. Check permissions on your profile folder and try Dismiss again.",
+          )
+        : tr(
+            "The saved task record couldn’t be read. Dismiss it to start fresh.",
+          ),
       right: { label: tr("Dismiss"), act: "recover:dismiss" },
     };
   const { task, next } = recovery;
@@ -1011,7 +1040,19 @@ function listTaskWindows() {
   return found;
 }
 function dismissRecovery() {
-  clearPersistedTasks();
+  // Asked while going back to one task, so the others stay.
+  if (recovery?.later) {
+    const { task } = recovery;
+    agenda.paused = agenda.paused.filter((item) => item !== task);
+    recovery = null;
+    return persistTasks({ active: underway });
+  }
+  const result = clearPersistedTasks();
+  if (!result.ok && recovery?.status === "unreadable") {
+    recovery.clearFailed = true;
+    showRecoveryNotice();
+  }
+  return result;
 }
 async function carryOnRecovery({ pick } = {}) {
   if (!recovery || recovery.status !== "ok" || busy || reviewing() || lesson)
@@ -1039,10 +1080,11 @@ async function carryOnRecovery({ pick } = {}) {
     if (pick === "active") {
       const current = origin();
       const info = current ? describeTaskWindow(current) : null;
-      if (info && info.handle) {
+      if (info && info.handle && info.file) {
         const found = liveWindows.find(
           (entry) =>
             entry.info.handle === info.handle &&
+            entry.info.file.toLowerCase() === info.file.toLowerCase() &&
             (!info.pid || entry.info.pid === info.pid) &&
             (!info.started || entry.info.started === info.started),
         );
@@ -1058,13 +1100,8 @@ async function carryOnRecovery({ pick } = {}) {
       const pickedEntry = recovery.candidates?.[pick];
       if (pickedEntry) {
         chosen =
-          liveWindows.find(
-            (entry) =>
-              entry.info.handle === pickedEntry.info.handle &&
-              entry.info.file.toLowerCase() ===
-                pickedEntry.info.file.toLowerCase() &&
-              entry.info.pid === pickedEntry.info.pid &&
-              entry.info.started === pickedEntry.info.started,
+          liveWindows.find((entry) =>
+            sameTarget(entry.info, pickedEntry.info),
           ) ?? null;
       }
       if (!chosen) {
@@ -1112,14 +1149,17 @@ async function carryOnRecovery({ pick } = {}) {
       task.connection !== taskConnection()
     )
       return;
-    if (openWindows.active() !== chosen.window) {
+    const liveActive = openWindows.active();
+    const liveInfo = liveActive ? describeTaskWindow(liveActive) : null;
+    if (liveActive !== chosen.window || !sameTarget(liveInfo, chosen.info)) {
       recovery.mode = "target";
-      recovery.candidates = [chosen];
+      recovery.candidates = liveInfo ? [chosen] : [];
       showRecoveryNotice();
       return;
     }
     task.window = { window: chosen.window, file: chosen.file };
-    task.target = chosen.info;
+    task.target = liveInfo;
+    task.needsTargetCheck = true;
   }
   const restPaused =
     active === task ? [...paused] : paused.filter((item) => item !== task);
@@ -1138,7 +1178,14 @@ async function carryOnRecovery({ pick } = {}) {
   rememberRequest(task.text, task);
   return run(goBackTo(task.text, task, false));
 }
-function rememberTaskWindow(task) {
+function revalidateRecoveredTarget(task) {
+  if (!windows || !task?.needsTargetCheck || !task.target) return true;
+  const activeWin = openWindows.active();
+  const liveInfo = activeWin ? describeTaskWindow(activeWin) : null;
+  const match = matchTaskWindow(task.target, liveInfo ? [liveInfo] : []);
+  return match.status === "matched";
+}
+function rememberTaskWindow(task, { persist = true } = {}) {
   if (!windows || !task) return;
   const window = openWindows.active();
   if (task.window?.window === window && task.target?.handle) return;
@@ -1148,7 +1195,7 @@ function rememberTaskWindow(task) {
     const nextTarget = describeTaskWindow(window, found.file);
     if (nextTarget && !sameTarget(task.target, nextTarget)) {
       task.target = nextTarget;
-      persistTasks({ active: task });
+      if (persist) persistTasks({ active: task });
     }
   }
 }
@@ -1203,6 +1250,29 @@ async function goBack(task, foregroundOnly = false, settles = false) {
   const fromAgenda = agenda.last === task;
   const token = epoch;
   const { text, window: original } = task;
+  // Work saved before a restart has no window here yet, when something else was
+  // asked for first. Find it again, or ask, as the offer after a restart does.
+  if (
+    windows &&
+    fromAgenda &&
+    !busy &&
+    !lesson &&
+    task.recovered &&
+    task.target &&
+    !original
+  ) {
+    recovery = {
+      status: "ok",
+      active: null,
+      paused: [...agenda.paused],
+      next: [...agenda.next],
+      task,
+      candidates: null,
+      mode: "offer",
+      later: true,
+    };
+    return carryOnRecovery();
+  }
   if (windows && (fromAgenda || !busy) && (original || task.unverified)) {
     if (
       !foregroundOnly &&
@@ -1219,9 +1289,21 @@ async function goBack(task, foregroundOnly = false, settles = false) {
       return;
     if (!sameTaskWindow(original) || openWindows.active() !== original.window)
       return end("paused", tr("Paused · The target changed. Ask again."));
+    if (task.target?.started) {
+      // The title can change meanwhile. The window and its process can't.
+      const live = describeTaskWindow(openWindows.active());
+      if (
+        !live ||
+        !sameTarget({ ...live, title: task.target.title }, task.target)
+      )
+        return end("paused", tr("Paused · The target changed. Ask again."));
+      task.target = live;
+    }
   }
   if (fromAgenda && !agenda.resume(task)) return;
   if (settles) task.settle();
+  if (task.recovered && windows && task.target && !original)
+    task.needsTargetCheck = true;
   persistTasks({ active: task });
   rememberRequest(text, task);
   if (task.needsCheck) {
@@ -1866,6 +1948,8 @@ function tellNews() {
     showRecoveryNotice();
     return;
   }
+  const unsaved = checkpointSaveNotice();
+  if (unsaved) return ui("offer", unsaved);
   // They’ve read enough when setup closes. It waits for the next time.
   if (quietOpen) return void (quietOpen = false);
   if (config.asksLess === false)
@@ -3169,6 +3253,7 @@ function closeWhenIdle() {
   }, 90000);
 }
 function stop(message = "") {
+  if (quitting) return;
   if (continueLongTask(message)) return;
   closeWakeCapture();
   commandMic.cancel();
@@ -3182,7 +3267,7 @@ function stop(message = "") {
   if (!message) {
     underway = null;
     agenda.clear();
-    clearPersistedTasks();
+    if (recovery?.status !== "unreadable") clearPersistedTasks();
     request = undefined;
   } else {
     persistTasks({ active: underway });
@@ -3234,6 +3319,7 @@ function listeningTip() {
 const ranHere = (request) =>
   !!request && (request.number !== undefined || isWorkflow(request.text));
 function finish(message, kind = "done") {
+  if (quitting) return;
   // A wake-free follow-up or next command may build on what TB just finished.
   const finishedAt = Date.now();
   persistentLastSpoke = finishedAt;
@@ -4245,6 +4331,12 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
     throw Error("Paused · Another action is pending.");
   const token = (executing = epoch);
   const task = !localOnly && !resolveStep ? underway : null;
+  if (
+    task?.needsTargetCheck &&
+    steps.some(mutates) &&
+    !revalidateRecoveredTarget(task)
+  )
+    throw Error(tr("Paused · The target changed. Ask again."));
   countInput();
   try {
     const hiding = hideThinkingBar();
@@ -4501,6 +4593,11 @@ async function execute(
     }
     const a = s.action;
     if (token !== epoch) throw Error("Cancelled");
+    if (task?.needsTargetCheck && mutates(s)) {
+      if (!revalidateRecoveredTarget(task))
+        throw Error(tr("Paused · The target changed. Ask again."));
+      task.needsTargetCheck = false;
+    }
     const pointerInput = a.includes("click") || a === "scroll";
     physical = pointerInput || ["press", "type", "move", "open"].includes(a);
     // What TB does next can change the page under its drawing.
@@ -4651,7 +4748,7 @@ async function execute(
           onDispatch:
             task &&
             ((kind) => {
-              rememberTaskWindow(task);
+              rememberTaskWindow(task, { persist: false });
               if (!dispatch) {
                 const pending = task.dispatch(a, kind);
                 const saved = persistTasks({ active: task });
@@ -4729,10 +4826,27 @@ async function execute(
         hand,
         target: before.target,
         verified: () => {
-          if (token !== epoch) return;
+          if (token !== epoch || quitting) return;
           requestTimings?.mark(token, "verifiedActionMs");
-          task?.verify(a, dispatch);
-          if (task) persistTasks({ active: task });
+          if (task) {
+            const prior = task.snapshot();
+            task.verify(a, dispatch);
+            const saved = persistTasks({ active: task });
+            if (!saved.ok) {
+              task.restore(prior);
+              // On Linux desktops without an OS keyring (basic_text),
+              // safeStorage is unavailable from the start. Keep surfacing
+              // recoverySaveFailed when idle without breaking ordinary
+              // non-sensitive actions; always pause if a sensitive action is
+              // pending, a prior checkpoint exists, or a real write failed.
+              if (
+                dispatch ||
+                saved.reason !== "encryption_unavailable" ||
+                (taskStore && fs.existsSync(taskStore.file))
+              )
+                throw Error(tr("Paused · Couldn’t save the task checkpoint."));
+            }
+          }
         },
         // Another window can get the keyboard while the page still moves. So it
         // can between a click and the text for it.
@@ -5393,6 +5507,7 @@ function connect() {
       return act(steps);
     },
     done: (message) => {
+      if (quitting) return;
       waiting = false;
       if (isLive(mode) && message !== "Listening…") commandMic.complete(client);
       if (message.startsWith("Paused · ")) return stop(message);
@@ -5431,6 +5546,7 @@ function connect() {
       return hide ?? showStop();
     },
     error: (message) => {
+      if (quitting) return;
       if (waiting || voice) return stop(message);
       // Nothing was asked of it. An answer stays, and the next request
       // connects again.
@@ -6151,6 +6267,15 @@ function submitRequest(input, editor) {
   }
   if (drawing.clears(spoken(input))) return clearDrawing();
   const work = taskCommand(input);
+  if (recovery?.status === "unreadable") {
+    if (work?.kind === "drop") {
+      const result = dismissRecovery();
+      return result.ok
+        ? end("note", tr("Dismissed saved task record."))
+        : end("notice", recoveryOffer());
+    }
+    return end("notice", recoveryOffer());
+  }
   if (recovery?.status === "ok") {
     if (work?.kind === "resume") return void carryOnRecovery();
     if (work?.kind === "drop") return void dismissRecovery();
@@ -6186,6 +6311,10 @@ ipcMain.on("next", (event, act, updateRequest) => {
   }
   if (waylandOnly) return;
   if (act === "recover:dismiss") return dismissRecovery();
+  if (act === "recover:save-dismiss") {
+    dismissedSaveError = recoverySaveError;
+    return;
+  }
   if (act === "recover:defer") return;
   if (act === "recover:carry") return void carryOnRecovery();
   if (act === "recover:pick:0") return void carryOnRecovery({ pick: 0 });
@@ -6444,7 +6573,14 @@ function windowFor(file, options) {
   win.loadFile(path.join(__dirname, file + ".html"));
   return win;
 }
+function saveTasksForQuit() {
+  if (recovery) return;
+  const saved = persistTasks({ active: underway });
+  if (!saved.ok) console.warn("Could not save task checkpoint:", saved.reason);
+}
 function cleanup() {
+  if (!quitting) saveTasksForQuit();
+  quitting = true;
   endPersistent(persistentMic.id, "quit");
   closeWakeCapture();
   drawing.clear();
@@ -6688,12 +6824,15 @@ else
       visibility.showOnReady(show, voice);
     });
     bar.on("closed", () => {
+      saveTasksForQuit();
+      quitting = true;
       cleanup();
       app.quit();
     });
   });
 app.on("before-quit", () => {
-  if (!recovery) persistTasks({ active: underway });
+  if (!quitting) saveTasksForQuit();
+  quitting = true;
 });
 app.on("will-quit", () => {
   Speech.ear?.close();

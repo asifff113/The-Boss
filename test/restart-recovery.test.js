@@ -23,8 +23,9 @@ async function runWorkerMain(dir, mode) {
         fs.writeFileSync(keyFile, next);
         return next;
       })();
+  let encEnabled = mode !== "dispatch-save-fails";
   const safeStorage = {
-    isEncryptionAvailable: () => mode !== "dispatch-save-fails",
+    isEncryptionAvailable: () => encEnabled,
     getSelectedStorageBackend: () => "dpapi",
     encryptString(plaintext) {
       const iv = crypto.randomBytes(12);
@@ -101,7 +102,7 @@ async function runWorkerMain(dir, mode) {
   ipcMain.handle = () => {};
   const appEvents = new EventEmitter();
 
-  if (mode === "resume-ambiguous-target") {
+  if (["resume-ambiguous-target", "later-changed-window"].includes(mode)) {
     liveWindows = [
       { ...originalWin, pid: 5001, started: "133800000000000099" },
       secondWin,
@@ -128,6 +129,11 @@ async function runWorkerMain(dir, mode) {
     },
   });
 
+  if (mode === "later-same-window") {
+    liveWindows = [originalWin, secondWin];
+    activeWin = secondWin.window;
+  }
+
   const display = {
     id: 1,
     bounds: { x: 0, y: 0, width: 1000, height: 800 },
@@ -149,7 +155,18 @@ async function runWorkerMain(dir, mode) {
       getVersion: () => "0.9.44",
       getLoginItemSettings: () => ({}),
     },
-    globalShortcut: { isRegistered: () => true, unregister() {} },
+    globalShortcut: {
+      isRegistered: () => true,
+      unregister() {},
+      unregisterAll() {},
+    },
+    nativeImage: {
+      createFromDataURL: () => ({
+        isEmpty: () => false,
+        getSize: () => ({ width: 1000, height: 800 }),
+        toBitmap: () => Buffer.alloc(1000 * 800 * 4),
+      }),
+    },
     screen: {
       getCursorScreenPoint: () => ({ x: 0, y: 0 }),
       getPrimaryDisplay: () => display,
@@ -170,6 +187,7 @@ async function runWorkerMain(dir, mode) {
     Updates: class {
       installs() {}
       shouldTell() {}
+      close() {}
     },
   });
 
@@ -183,6 +201,7 @@ async function runWorkerMain(dir, mode) {
       driverInputs++;
       recordFixture({ kind: "click" });
     },
+    move: async () => {},
     press: async (keyName) => {
       driverInputs++;
       recordFixture({ kind: "press", keyName });
@@ -218,6 +237,7 @@ async function runWorkerMain(dir, mode) {
     slots: {},
   });
 
+  let closeHook = null;
   class FakeClient {
     constructor(_, callbacks) {
       Object.assign(this, callbacks);
@@ -233,18 +253,24 @@ async function runWorkerMain(dir, mode) {
     interrupt() {
       this.cancel?.();
     }
-    close() {}
+    close() {
+      if (this._closed) return;
+      this._closed = true;
+      closeHook?.(this);
+    }
   }
 
   stub("../app/codex", { Subscription: FakeClient });
   stub("../app/gemini", { Gemini: FakeClient });
   stub("../app/minicpm", FakeClient);
 
+  const endedEvents = [];
   const webContents = {
     mainFrame: {},
     send(_channel, name, data) {
       if (name === "offer") offers.push(data);
       if (name === "opened") openedEvents.push(data);
+      if (name === "end") endedEvents.push(data);
     },
   };
   const fakeBar = {
@@ -264,6 +290,8 @@ async function runWorkerMain(dir, mode) {
       config = { onboarded: true, provider: "chatgpt" };
       visibility = { park() {}, restore() {} };
       guard.read = async () => "same";
+      guard.approve = async () => ({ clicks: 0, strokes: 0, again: false });
+      guard.smallChange = () => false;
       taskStore = new TaskStore({
         file: taskFile,
         storage: fakeSafeStorage,
@@ -275,15 +303,22 @@ async function runWorkerMain(dir, mode) {
         show: () => show({ listen: true }),
         stop: (msg = "") => stop(msg),
         quit: () => app.quit(),
+        willQuit: () => app.emit("will-quit"),
+        cleanup: () => cleanup(),
+        tellNews: () => tellNews(),
+        persistTasks: (options) => persistTasks(options),
         state: () => ({
           recovery,
           underway,
+          recoverySaveFailed,
           paused: agenda.paused.length,
           next: agenda.next.map((item) => item.text),
           taskFileExists: require("node:fs").existsSync(taskFile),
           request,
+          loaded: taskStore.load(),
         }),
         runBatch,
+        withGuard: (fn) => fn(guard),
         dispatchSensitive: (action, effect, fire) => {
           const task = underway;
           rememberTaskWindow(task);
@@ -498,6 +533,61 @@ async function runWorkerMain(dir, mode) {
     return;
   }
 
+  if (["return-new-title", "return-new-process"].includes(mode)) {
+    void harness.submit("Complete rows 1-20");
+    await settle();
+    harness.recordRows(1, 2);
+    void harness.submit("Write a summary");
+    await settle();
+    // Pages and documents rename their window all the time.
+    originalWin.title = "(1) Inventory Sheet";
+    if (mode === "return-new-process") originalWin.pid = 7777;
+    requests[1].client.done("Summary written");
+    requests[1].completion.resolve();
+    // TB leaves time to read the answer before it goes back.
+    for (let i = 0; i < 60 && requests.length < 3; i++) {
+      if (/target changed/.test(JSON.stringify(endedEvents.at(-1)))) break;
+      await wait(50);
+    }
+    emit({
+      requests: requests.length,
+      prompt: requests[2]?.text,
+      ended: JSON.stringify(endedEvents.at(-1)),
+    });
+    return;
+  }
+
+  if (["later-same-window", "later-changed-window"].includes(mode)) {
+    // Something else comes first, and the saved task afterwards.
+    void harness.submit("Write a summary");
+    await settle();
+    requests[0].client.done("Summary written");
+    requests[0].completion.resolve();
+    for (let i = 0; i < 40 && requests.length < 2; i++) {
+      if (offers.at(-1)?.title === "Which window should TB use?") break;
+      await wait(50);
+    }
+    const asked = {
+      requests: requests.length,
+      prompt: requests[1]?.text,
+      window: String(activeWin),
+      title: offers.at(-1)?.title,
+      paused: harness.state().paused,
+      inputs: driverInputs,
+      saved: harness.state().taskFileExists,
+    };
+    if (mode === "later-changed-window") {
+      harness.next("recover:dismiss");
+      await settle();
+    }
+    emit({
+      ...asked,
+      pausedAfter: harness.state().paused,
+      savedAfter: harness.state().taskFileExists,
+    });
+    return;
+  }
+
   if (mode === "resume-after-crash-confirmed") {
     harness.next("recover:carry");
     await settle();
@@ -604,6 +694,191 @@ async function runWorkerMain(dir, mode) {
     harness.next("recover:dismiss");
     await settle();
     emit({ taskFileExists: harness.state().taskFileExists });
+    return;
+  }
+
+  if (mode === "unreadable-submit-blocked") {
+    const beforeRequests = requests.length;
+    harness.submit("Write a summary");
+    await settle();
+    const afterBlockedSubmit = {
+      requestsStarted: requests.length - beforeRequests,
+      noticeTitle:
+        endedEvents.at(-1)?.data?.title ?? offers.at(-1)?.title ?? null,
+      recoveryStatus: harness.state().recovery?.status ?? null,
+    };
+    harness.next("recover:dismiss");
+    await settle();
+    const afterDismiss = {
+      recoveryStatus: harness.state().recovery?.status ?? null,
+      taskFileExists: harness.state().taskFileExists,
+    };
+    void harness.submit("Write a summary");
+    await settle();
+    harness.recordRows(1, 1);
+    const saved = harness.persistTasks();
+    emit({ afterBlockedSubmit, afterDismiss, afterNewTaskSave: saved });
+    return;
+  }
+
+  if (mode === "save-failure-surfaced") {
+    void harness.submit("Complete rows 1-20");
+    await settle();
+    harness.recordRows(1, 5);
+    const priorBytes = fs.readFileSync(path.join(dir, "tasks.json"), "utf8");
+    encEnabled = false;
+    harness.recordRows(6, 7);
+    const failedSave = harness.state().recoverySaveFailed;
+    const afterBytes = fs.readFileSync(path.join(dir, "tasks.json"), "utf8");
+    encEnabled = true;
+    const loadedPrior = harness.state().loaded;
+    offers.length = 0;
+    harness.tellNews();
+    const surfacedTitle = offers.at(-1)?.title ?? null;
+    const told = () => {
+      const before = offers.length;
+      harness.persistTasks();
+      harness.tellNews();
+      return offers
+        .slice(before)
+        .some((offer) => offer.title === "Couldn’t save task checkpoint");
+    };
+    encEnabled = false;
+    const untilDismissed = told();
+    harness.next("recover:save-dismiss");
+    const afterDismiss = told();
+    encEnabled = true;
+    const whenSaved = told();
+    encEnabled = false;
+    const failsAgain = told();
+    emit({
+      failedSave,
+      preservedExactBytes: priorBytes === afterBytes,
+      preservedCompleted: loadedPrior.state?.active?.completed ?? null,
+      surfacedTitle,
+      notices: [untilDismissed, afterDismiss, whenSaved, failsAgain],
+    });
+    return;
+  }
+
+  if (mode === "verified-save-fails") {
+    void harness.submit("Complete rows 1-20");
+    await settle();
+    harness.recordRows(1, 2);
+    encEnabled = false;
+    let error = "";
+    try {
+      let clicked = false;
+      harness.withGuard((g) => {
+        g.read = async () => (clicked ? "frame-after" : "frame-0");
+        g.patchMatches = (a, b) => a === b;
+        g.movement = null;
+        g.delay = async () => {};
+        g.access.focus = async () => ({
+          window: String(originalWin.window),
+          frame: { x: 0, y: 0, width: 1000, height: 800 },
+        });
+        g.observation = {
+          frame: "frame-0",
+          map: Promise.resolve([]),
+          focus: Promise.resolve({
+            window: String(originalWin.window),
+            frame: { x: 0, y: 0, w: 1000, h: 1000 },
+          }),
+        };
+      });
+      const origClick = require("../app/native").click;
+      require("../app/native").click = async () => {
+        clicked = true;
+        return origClick();
+      };
+      await harness.runBatch([
+        { action: "click", x: 100, y: 100, effect: "none" },
+      ]);
+      require("../app/native").click = origClick;
+    } catch (err) {
+      error = err.message;
+    }
+    encEnabled = true;
+    const memCompleted = harness.state().underway?.completed ?? null;
+    const diskCompleted =
+      harness.state().loaded.state?.active?.completed ?? null;
+    emit({
+      error,
+      failedFlag: harness.state().recoverySaveFailed,
+      memCompleted,
+      diskCompleted,
+    });
+    return;
+  }
+
+  if (mode === "revalidate-target-before-input") {
+    harness.next("recover:carry");
+    await settle();
+    assert.equal(requests.length, 1);
+    // Switch live active window after recovery accepted target, before input.
+    liveWindows = [originalWin, secondWin];
+    activeWin = secondWin.window;
+    let error = "";
+    try {
+      await harness.runBatch([
+        { action: "click", x: 100, y: 100, effect: "none" },
+      ]);
+    } catch (err) {
+      error = err.message;
+    }
+    emit({ error, driverInputs, activeWin: String(activeWin) });
+    return;
+  }
+
+  if (mode === "quit-ordering-will-quit-done") {
+    const p = harness.submit("Complete rows 1-20");
+    await settle();
+    harness.recordRows(1, 3);
+    closeHook = (client) => client.done("All done");
+    harness.quit();
+    harness.willQuit();
+    requests[0].completion.resolve();
+    await p;
+    const loaded = harness.state().loaded;
+    emit({
+      status: loaded.status,
+      completed: loaded.state?.active?.completed ?? null,
+    });
+    return;
+  }
+
+  if (mode === "quit-ordering-will-quit-error-empty") {
+    const p = harness.submit("Complete rows 1-20");
+    await settle();
+    harness.recordRows(1, 3);
+    closeHook = (client) => client.error("");
+    harness.quit();
+    harness.willQuit();
+    requests[0].completion.resolve();
+    await p;
+    const loaded = harness.state().loaded;
+    emit({
+      status: loaded.status,
+      completed: loaded.state?.active?.completed ?? null,
+    });
+    return;
+  }
+
+  if (mode === "quit-ordering-bar-closed-first") {
+    const p = harness.submit("Complete rows 1-20");
+    await settle();
+    harness.recordRows(1, 3);
+    closeHook = (client) => client.error("");
+    harness.cleanup();
+    harness.quit();
+    requests[0].completion.resolve();
+    await p;
+    const loaded = harness.state().loaded;
+    emit({
+      status: loaded.status,
+      completed: loaded.state?.active?.completed ?? null,
+    });
     return;
   }
 
@@ -812,6 +1087,45 @@ if (process.argv[2] === "--worker") {
     assert.equal(result.resumedAfterPick, true);
   });
 
+  test("going back to a task allows a new title but not another process", async (t) => {
+    const renamed = await runWorker(makeDir(t), "return-new-title");
+    assert.equal(renamed.code, 0, renamed.stderr);
+    assert.equal(renamed.lines.at(-1).requests, 3);
+    assert.match(renamed.lines.at(-1).prompt, /Complete rows 1-20/);
+
+    const replaced = await runWorker(makeDir(t), "return-new-process");
+    assert.equal(replaced.code, 0, replaced.stderr);
+    assert.equal(replaced.lines.at(-1).requests, 2);
+    assert.match(replaced.lines.at(-1).ended, /The target changed/);
+  });
+
+  test("a saved task resumed after other work goes back to its own window", async (t) => {
+    const dir = makeDir(t);
+    await runAndKill(dir, "seed-crash-confirmed", "crash-ready-confirmed");
+    const run = await runWorker(dir, "later-same-window");
+    assert.equal(run.code, 0, run.stderr);
+    const result = run.lines.at(-1);
+    assert.equal(result.window, "901");
+    assert.equal(result.requests, 2);
+    assert.match(result.prompt, /Complete rows 1-20/);
+  });
+
+  test("a saved task resumed after other work asks when its window changed", async (t) => {
+    const dir = makeDir(t);
+    await runAndKill(dir, "seed-crash-confirmed", "crash-ready-confirmed");
+    const run = await runWorker(dir, "later-changed-window");
+    assert.equal(run.code, 0, run.stderr);
+    const result = run.lines.at(-1);
+    assert.equal(result.requests, 1, "No AI may see the wrong window");
+    assert.equal(result.inputs, 0);
+    assert.equal(result.title, "Which window should TB use?");
+    assert.equal(result.paused, 1);
+    assert.equal(result.saved, true);
+    // Dismissing that question ends this task only.
+    assert.equal(result.pausedAfter, 0);
+    assert.equal(result.savedAfter, false);
+  });
+
   test("changed connection refuses silent handoff and preserves the checkpoint", async (t) => {
     const dir = makeDir(t);
     const first = await runWorker(dir, "seed-quit");
@@ -861,5 +1175,74 @@ if (process.argv[2] === "--worker") {
     const after = await runWorker(dir, "expect-empty");
     assert.equal(after.code, 0, after.stderr);
     assert.equal(after.lines.at(-1).offer, null);
+  });
+
+  test("unreadable checkpoint blocks new tasks until explicitly dismissed so saves stay active", async (t) => {
+    const dir = makeDir(t);
+    fs.writeFileSync(path.join(dir, "tasks.json"), "{corrupt");
+
+    const run = await runWorker(dir, "unreadable-submit-blocked");
+    assert.equal(run.code, 0, run.stderr);
+    const result = run.lines.at(-1);
+    assert.equal(result.afterBlockedSubmit.requestsStarted, 0);
+    assert.equal(
+      result.afterBlockedSubmit.noticeTitle,
+      "Couldn’t restore last task",
+    );
+    assert.equal(result.afterBlockedSubmit.recoveryStatus, "unreadable");
+    assert.equal(result.afterDismiss.recoveryStatus, null);
+    assert.equal(result.afterDismiss.taskFileExists, false);
+    assert.equal(result.afterNewTaskSave.ok, true);
+  });
+
+  test("failed checkpoint writes preserve last valid checkpoint and surface a warning", async (t) => {
+    const dir = makeDir(t);
+    const run = await runWorker(dir, "save-failure-surfaced");
+    assert.equal(run.code, 0, run.stderr);
+    const result = run.lines.at(-1);
+    assert.equal(result.failedSave, true);
+    assert.equal(result.preservedExactBytes, true);
+    assert.equal(result.preservedCompleted, 5);
+    assert.equal(result.surfacedTitle, "Couldn’t save task checkpoint");
+    // Dismissed once, it stays away until saving works and then fails again.
+    assert.deepEqual(result.notices, [true, false, false, true]);
+  });
+
+  test("save failure when confirming progress preserves checkpoint state and pauses", async (t) => {
+    const dir = makeDir(t);
+    const run = await runWorker(dir, "verified-save-fails");
+    assert.equal(run.code, 0, run.stderr);
+    const result = run.lines.at(-1);
+    assert.match(result.error, /Couldn’t save the task checkpoint/);
+    assert.equal(result.failedFlag, true);
+    assert.equal(result.memCompleted, 2);
+    assert.equal(result.diskCompleted, 2);
+  });
+
+  test("recovery revalidates live target before sending input after the AI responds", async (t) => {
+    const dir = makeDir(t);
+    const first = await runWorker(dir, "seed-quit");
+    assert.equal(first.code, 0, first.stderr);
+
+    const run = await runWorker(dir, "revalidate-target-before-input");
+    assert.equal(run.code, 0, run.stderr);
+    const result = run.lines.at(-1);
+    assert.match(result.error, /The target changed/);
+    assert.equal(result.driverInputs, 0);
+  });
+
+  test("quit ordering never lets late client close callbacks wipe the saved checkpoint", async (t) => {
+    for (const mode of [
+      "quit-ordering-will-quit-done",
+      "quit-ordering-will-quit-error-empty",
+      "quit-ordering-bar-closed-first",
+    ]) {
+      const dir = makeDir(t);
+      const run = await runWorker(dir, mode);
+      assert.equal(run.code, 0, run.stderr);
+      const result = run.lines.at(-1);
+      assert.equal(result.status, "ok", mode);
+      assert.equal(result.completed, 3, mode);
+    }
   });
 }

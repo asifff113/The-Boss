@@ -308,6 +308,10 @@ class TaskStore {
   }
 
   load() {
+    const unreadable = (reason) => {
+      this.lastError = reason;
+      return { status: "unreadable", state: null, reason };
+    };
     let stat;
     try {
       stat = fs.statSync(this.file);
@@ -320,28 +324,23 @@ class TaskStore {
       return { status: "unreadable", state: null, reason: "read_error" };
     }
     if (!stat.isFile() || stat.size === 0)
-      return { status: "unreadable", state: null, reason: "empty_or_invalid" };
-    if (stat.size > this.maxFileBytes)
-      return { status: "unreadable", state: null, reason: "oversized" };
+      return unreadable("empty_or_invalid");
+    if (stat.size > this.maxFileBytes) return unreadable("oversized");
     if (!isEncryptionUsable(this.storage))
-      return {
-        status: "unreadable",
-        state: null,
-        reason: "encryption_unavailable",
-      };
+      return unreadable("encryption_unavailable");
     let raw;
     try {
       raw = fs.readFileSync(this.file);
     } catch {
-      return { status: "unreadable", state: null, reason: "read_error" };
+      return unreadable("read_error");
     }
     if (raw.length === 0 || raw.length > this.maxFileBytes)
-      return { status: "unreadable", state: null, reason: "oversized" };
+      return unreadable("oversized");
     let envelope;
     try {
       envelope = JSON.parse(raw.toString("utf8"));
     } catch {
-      return { status: "unreadable", state: null, reason: "corrupt_json" };
+      return unreadable("corrupt_json");
     }
     if (
       !isPlainObject(envelope) ||
@@ -351,29 +350,28 @@ class TaskStore {
       !envelope.data ||
       !/^[A-Za-z0-9+/]+=*$/.test(envelope.data)
     )
-      return { status: "unreadable", state: null, reason: "incompatible" };
+      return unreadable("incompatible");
     let plaintext;
     try {
       plaintext = this.storage.decryptString(
         Buffer.from(envelope.data, "base64"),
       );
     } catch {
-      return { status: "unreadable", state: null, reason: "decrypt_failed" };
+      return unreadable("decrypt_failed");
     }
     if (
       typeof plaintext !== "string" ||
       Buffer.byteLength(plaintext, "utf8") > this.maxPlaintextBytes
     )
-      return { status: "unreadable", state: null, reason: "oversized" };
+      return unreadable("oversized");
     let parsed;
     try {
       parsed = JSON.parse(plaintext);
     } catch {
-      return { status: "unreadable", state: null, reason: "corrupt_payload" };
+      return unreadable("corrupt_payload");
     }
     const state = sanitizeState(parsed, { strict: true });
-    if (!state)
-      return { status: "unreadable", state: null, reason: "invalid_schema" };
+    if (!state) return unreadable("invalid_schema");
     this.lastError = null;
     if (!hasTasks(state)) return { status: "empty", state: null };
     return { status: "ok", state };

@@ -1046,7 +1046,14 @@ class Guard {
       app: app?.id,
     });
     const before = { frame, target: item?.target };
-    if (kind && onDispatch) before.dispatch = () => onDispatch(kind);
+    if (kind && onDispatch) {
+      let dispatched = false;
+      before.dispatch = () => {
+        if (dispatched) return;
+        onDispatch(kind);
+        dispatched = true;
+      };
+    }
     before.place = {
       check,
       box: item && { x: item.left, y: item.top, w: item.w, h: item.h },
