@@ -1498,3 +1498,27 @@ test("every Settings page has a title and leads back to the main page", () => {
     }
   }
 });
+
+test("workflow preview notice renders steps and sends only action names on Cancel or Run", async () => {
+  const { get, ui, sent } = loadBar();
+  await ui("end", {
+    kind: "notice",
+    notice: {
+      title: "Preview · advance",
+      text: "Window: FixtureApp\nRead-only preview. Nothing was clicked or typed.",
+      body: "1. Check selected “Page 1” (passes)\n2. Click “Next” (passes · needs review)",
+      left: { label: "Cancel", act: "workflow-preview:cancel" },
+      right: { label: "Run", act: "workflow-preview:run" },
+    },
+  });
+  const sheet = get("sheet");
+  assert.equal(sheet.hidden, false);
+  assert.equal(sheet.dataset.kind, "notice");
+  const listNode = sheet.children.find((c) => c.id === ".reply");
+  assert.ok(listNode, "expected structured step list inside preview notice");
+  const buttons = sheet.children.at(-1).children;
+  assert.equal(buttons.length, 2);
+  buttons[1].onclick();
+  assert.equal(sheet.hidden, true);
+  assert.deepEqual(sent.at(-1), ["next", "workflow-preview:run"]);
+});
