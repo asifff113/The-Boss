@@ -222,7 +222,10 @@ test("a restart at any point never starts a second continuation", () => {
     // Every earlier event again, twice, and with new claim IDs too.
     for (const item of [...story.slice(0, cut), ...story.slice(0, cut)]) {
       send(item);
-      if (item.type === "claim") send({ ...item, claimId: "claim-again" });
+      if (item.type !== "claim") continue;
+      // Even with the person's yes.
+      send(approve(item.waitId, item.now));
+      send({ ...item, claimId: "claim-again" });
     }
     story.slice(cut).forEach(send);
     for (const [waitId, count] of claims)

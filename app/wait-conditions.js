@@ -4,7 +4,8 @@
 //
 // One rule decides the rest. A wait starts one continuation at most. The claim
 // is saved before anything runs, so a claim found again after a restart is an
-// unknown outcome that only the person can close. It is never run again.
+// unknown outcome. The person or that run's own report closes it. It is never
+// run again.
 
 const VERSION = 1;
 const LIMITS = {
