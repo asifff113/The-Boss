@@ -25,7 +25,7 @@ const programs = {
   textedit: ["TextEdit", "notepad.exe"],
   notepad: ["TextEdit", "notepad.exe"],
 };
-const appNames = [...Object.keys(programs), ...folders];
+const baseAppNames = [...Object.keys(programs), ...folders];
 // Parts of Windows itself. A hidden taskbar comes up with it. “All windows” is
 // Task View, which shows every open window at once.
 const oneByOne = "all windows, one by one";
@@ -59,9 +59,12 @@ function wholeView(text) {
     return !rest ? "all windows" : inTurn.test(rest) ? oneByOne : undefined;
   if (inTurn.test(text)) return oneByOne;
 }
-if (process.platform === "win32")
-  for (const name of [...windowsApps, ...places, ...recording.names])
-    if (!appNames.includes(name)) appNames.push(name);
+const windowsAppNames = [...baseAppNames];
+for (const name of [...windowsApps, ...places, ...recording.names])
+  if (!windowsAppNames.includes(name)) windowsAppNames.push(name);
+const appNamesFor = (platform = process.platform) =>
+  platform === "win32" ? windowsAppNames : baseAppNames;
+const appNames = appNamesFor();
 // Names models often use for the same programs.
 const aliases = {
   safari: "browser",
@@ -341,8 +344,9 @@ function navigation(step) {
 // Resolve a short follow-up only after a successful local scroll. Never infer
 // clicks, target coordinates, or a direction from a model's previous actions.
 class LocalCommands {
-  constructor(now = () => performance.now()) {
+  constructor(now = () => performance.now(), platform = process.platform) {
     this.now = now;
+    this.platform = platform;
   }
   reset() {
     this.previous = null;
@@ -364,7 +368,7 @@ class LocalCommands {
     // A person who says "Press Next" means a button. These names for Page Down
     // and Page Up are only for a model's shortcuts and saved workflow steps.
     if (/^press (?:next|prior)$/.test(spoken(input))) return;
-    return local(input);
+    return local(input, this.platform);
   }
   // “Keep scrolling up”, or “keep going” and “faster” soon after a scroll.
   keeps(input) {
@@ -408,10 +412,14 @@ const actions = [
 const keepsTexts = process.platform === "win32";
 // Only there can TB tell that the page moved away under a drawing.
 const draws = process.platform === "win32";
-const offered = (name) =>
-  (ownRecorder || name !== "record") &&
-  (keepsTexts || !["keep", "paste"].includes(name)) &&
-  (draws || ![...shapes, "choose"].includes(name));
+const offered = (name, platform = process.platform) => {
+  const win = platform === "win32";
+  return (
+    (!win || name !== "record") &&
+    (win || !["keep", "paste"].includes(name)) &&
+    (win || ![...shapes, "choose"].includes(name))
+  );
+};
 const { effects } = require("./controls/cost");
 const number = { type: "number", minimum: 0, maximum: 1000 };
 const maxSteps = 8;
@@ -440,7 +448,7 @@ const tool = {
           properties: {
             action: {
               type: "string",
-              enum: actions.filter(offered),
+              enum: actions.filter((name) => offered(name)),
             },
             x: number,
             y: number,
@@ -592,8 +600,8 @@ function referenceStep(steps) {
     throw Error("Unsupported action");
   return step;
 }
-function modelSteps(steps, client, binding) {
-  if (!referenceStep(steps)) return validateModel(steps);
+function modelSteps(steps, client, binding, platform = process.platform) {
+  if (!referenceStep(steps)) return validateModel(steps, platform);
   if (!supportsReferences(client) || typeof binding !== "function")
     throw Error("Unsupported action");
   return steps;
@@ -627,12 +635,12 @@ function modelTool(client, zoomInstructions = "") {
     },
   };
 }
-function validate(steps) {
+function validate(steps, platform = process.platform) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
     throw new InvalidStepCount(`Expected 1–${maxSteps} actions`);
   for (const [i, s] of steps.entries()) {
     if (usesReference(s)) throw Error("Unsupported action");
-    if (!s || !actions.includes(s.action) || !offered(s.action))
+    if (!s || !actions.includes(s.action) || !offered(s.action, platform))
       throw new InvalidPlan(
         "Unsupported action",
         "Use only the actions that the tool lists.",
@@ -671,17 +679,15 @@ function validate(steps) {
         "choose comes alone, with text as one short question and two or three answers of up to 24 characters, separated by |.",
       );
     if (a === "open") {
-      const tab = process.platform === "win32" && whichTab(s.text);
+      const tab = platform === "win32" && whichTab(s.text);
       if (tab) {
         s.text = tabText(tab);
         continue;
       }
       const name = appName(s.text);
-      const known = appNames.includes(name);
+      const known = appNamesFor(platform).includes(name);
       const window =
-        !known &&
-        process.platform === "win32" &&
-        findAppWindow(s.text, { appName });
+        !known && platform === "win32" && findAppWindow(s.text, { appName });
       const installed = !known && !window && findStartApp(s.text);
       if (!known && !installed && !window) {
         refresh();
@@ -700,7 +706,7 @@ function validate(steps) {
         "Invalid scroll amount",
         "Give dy as a whole number from -3000 to 3000.",
       );
-    if (a === "record" && !ownRecorder)
+    if (a === "record" && platform === "win32")
       throw new InvalidPlan(
         "Unsupported action",
         "Use open with “screen recording” to record the screen.",
@@ -773,8 +779,8 @@ const harmless = [
 ];
 // Only model tool calls must declare an effect. TB's own commands
 // are checked locally without a model supplying their consequences.
-function validateModel(steps) {
-  validate(steps);
+function validateModel(steps, platform = process.platform) {
+  validate(steps, platform);
   // Many models forget it for a step like “open”. A click or a key without one
   // still goes back to the AI.
   for (const step of steps)
