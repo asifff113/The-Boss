@@ -31,9 +31,9 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
   };
   stub("../app/open-windows", {
     list: () => options.windows ?? [],
-    active: () => null,
+    active: () => options.activeWindow?.() ?? null,
     title: () => "",
-    bring: async () => true,
+    bring: options.bringWindow ?? (async () => true),
   });
   stub("electron", {
     ipcMain,
@@ -134,6 +134,18 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
   stub("../app/codex", { Subscription: Client });
   stub("../app/gemini", { Gemini: Client });
   stub("../app/minicpm", Client);
+  const { wakeTranscribe } = options;
+  if (wakeTranscribe)
+    stub("../app/local-services", {
+      ...require("../app/local-services"),
+      async ready(_name, _fetch, _signal, options) {
+        assert.equal(options.local, true);
+      },
+      async transcribe(audio, _fetch, _signal, _translate, mode) {
+        assert.equal(mode.local, true);
+        return wakeTranscribe(audio);
+      },
+    });
   const main = require.resolve("../app/main");
   // A real command must come from the bar's main frame.
   const ends = new EventEmitter();
@@ -199,6 +211,12 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
       }
       fakeBar.listening = () => (voice = true);
       fakeBar.busy = () => busy;
+      fakeBar.turn = () => epoch;
+      fakeBar.recordProgress = (actions, pending) => {
+        rememberTaskWindow(underway);
+        for (const action of actions) underway.verify(action);
+        if (pending) underway.dispatch("press", "send");
+      };
       fakeBar.uncertain = () => {
         guard.unverified = true;
         guard.reason = "scroll";
@@ -244,6 +262,18 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
   submit.lesson = () => webContents.lesson;
   submit.retry = () => next({ sender: webContents }, "retry");
   submit.listen = () => handles.get("voice")({ sender: webContents }, false);
+  submit.wake = () =>
+    handles.get("wakeVoice")({
+      sender: webContents,
+      senderFrame: webContents.mainFrame,
+    });
+  submit.wakeAudio = (bytes, id) =>
+    ipcMain.emit(
+      "wakeAudio",
+      { sender: webContents, senderFrame: webContents.mainFrame },
+      bytes,
+      id,
+    );
   submit.next = (act) =>
     new Promise((resolve) => {
       ends.once("end", resolve);
@@ -435,6 +465,102 @@ test("a request that takes long pauses and carries on where it was", async (t) =
   assert.match(asked[1], /^Carry on with this request.*Fill in the list$/);
   command.stop();
 });
+
+for (const scenario of [
+  "verified progress",
+  "one verified step",
+  "an unconfirmed send",
+  "a foreground change before the limit",
+  "a foreground change during handoff",
+  "Stop before handoff",
+]) {
+  test(`a Windows round limit with ${scenario}`, async (t) => {
+    const requests = [];
+    const closed = new Set();
+    let active = 1n;
+    class Client {
+      constructor(_, callbacks) {
+        Object.assign(this, callbacks);
+      }
+      async ask(text) {
+        const completion = Promise.withResolvers();
+        requests.push({
+          client: this,
+          text,
+          roundLimit: () => {
+            this.error(longPause);
+            completion.resolve();
+          },
+        });
+        await completion.promise;
+      }
+      interrupt() {
+        this.cancel();
+      }
+      close() {
+        closed.add(this);
+      }
+    }
+    const command = loadCommand(
+      t,
+      Client,
+      { active: () => active, typing: () => false, pressing: () => false },
+      () => ({ x: 0, y: 0 }),
+      {
+        platform: "win32",
+        windows: [
+          { window: 1n, file: "editor.exe" },
+          { window: 2n, file: "browser.exe" },
+        ],
+        activeWindow: () => active,
+        bringWindow: () => assert.fail("Automatic work cannot take foreground"),
+      },
+    );
+    t.after(command.stop);
+    const text = "Fill in the list";
+    const first = command({}, text);
+    await soon();
+    assert.equal(requests[0]?.text, text);
+    command.bar.recordProgress(
+      scenario === "one verified step" ? ["type"] : ["click", "type"],
+      scenario === "an unconfirmed send",
+    );
+    if (scenario === "a foreground change before the limit") active = 2n;
+    requests[0].roundLimit();
+    if (scenario === "a foreground change during handoff") active = 2n;
+    if (scenario === "Stop before handoff") command.stop();
+    await first;
+    await soon();
+
+    if (scenario !== "verified progress") {
+      assert.equal(requests.length, 1);
+      if (scenario === "a foreground change during handoff") {
+        assert.equal(command.last()?.kind, "paused");
+        assert.match(command.last().text, /The target changed/);
+      } else if (scenario !== "Stop before handoff") {
+        assert.equal(command.last()?.notice?.title, "Paused");
+      }
+      return;
+    }
+    assert.equal(requests.length, 2);
+    assert(closed.has(requests[0].client));
+    assert.notEqual(requests[1].client, requests[0].client);
+    assert.match(requests[1].text, /type \/ visible change/);
+    assert.match(requests[1].text, /This is the same task/);
+    assert.match(
+      requests[1].text,
+      /look at the screen first.*Fill in the list$/,
+    );
+    requests[1].roundLimit();
+    await soon();
+    assert.equal(
+      requests.length,
+      2,
+      "Old progress must not renew a new segment",
+    );
+    assert.equal(command.last()?.notice?.title, "Paused");
+  });
+}
 
 test("a pause never looks like a finished request", async (t) => {
   for (const message of [
@@ -1823,6 +1949,169 @@ test("“after that” carries on first and then runs the next request", async (
   assert.equal(asked.length, 3);
 });
 
+test("a new request before dispatch leaves queued work available", async (t) => {
+  const { Client, asked } = assistant();
+  const command = loadCommand(t, Client, {}, undefined, { config: {} });
+  t.after(() => command.stop());
+  command({}, task);
+  await soon();
+  command({}, "After that, tell me a joke");
+  await soon();
+  asked[1].finish("Drawn");
+  command({}, "What time is it in Tokyo");
+  await soon();
+  assert.equal(asked[2].text, "What time is it in Tokyo");
+  asked[2].finish("It is noon.");
+  await soon();
+  assert.equal(asked[3]?.text, "tell me a joke");
+  asked[3].finish("Done");
+});
+
+test("a pending send survives a side request and holds automatic resume", async (t) => {
+  const requests = [];
+  const sent = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let sends = 0;
+  let active = 1n;
+  let canBring = false;
+  class Client {
+    constructor(_, callbacks) {
+      Object.assign(this, callbacks);
+    }
+    async ask(text) {
+      requests.push(text);
+      if (requests.length > 1) return this.done("Done");
+      await this.observe("same", false);
+      try {
+        await this.bind("same")([
+          { action: "press", text: "enter", effect: "send" },
+        ]);
+      } catch (error) {
+        assert.match(error.message, /cancelled/i);
+      }
+    }
+    interrupt() {
+      this.cancel();
+    }
+    close() {}
+  }
+  const command = loadCommand(
+    t,
+    Client,
+    {
+      active: () => active,
+      typing: () => false,
+      pressing: () => false,
+      press: async () => {
+        sends++;
+        sent.resolve();
+        await release.promise;
+      },
+    },
+    () => ({ x: 0, y: 0 }),
+    {
+      platform: "win32",
+      approve: async () => ({ allowed: true }),
+      access: { close() {}, run: async () => null },
+      windows: [
+        { window: 1n, file: "browser.exe" },
+        { window: 2n, file: "editor.exe" },
+      ],
+      activeWindow: () => active,
+      bringWindow: async (window) => {
+        assert.equal(window, 1n);
+        if (canBring) active = window;
+        return canBring;
+      },
+    },
+  );
+  t.after(command.stop);
+
+  const original = command({}, "Send the message and read the reply");
+  const timeout = setTimeout(
+    () => sent.reject(Error("No input dispatched")),
+    1500,
+  );
+  try {
+    await sent.promise;
+  } finally {
+    clearTimeout(timeout);
+  }
+  active = 2n;
+  await command({}, "Find the current time");
+  release.resolve();
+  await original;
+  assert.equal(command.last().notice.title, "Did that work?");
+  assert.equal(requests.length, 2);
+  assert.equal(sends, 1);
+  await command.next("resume");
+  assert.equal(requests.length, 2, "A failed window switch cannot resume work");
+  canBring = true;
+  await command.next("resume");
+  assert.match(requests[2], /press \/ send \/ result unconfirmed/);
+  assert.match(requests[2], /look at the screen first/);
+  assert.equal(sends, 1);
+});
+
+test("pause suspends work until instructed to carry on", async (t) => {
+  const { Client, asked } = assistant();
+  const command = loadCommand(t, Client);
+  t.after(command.stop);
+  command({}, task);
+  await soon();
+  command({}, "Pause this task");
+  assert.equal(command.last().kind, "paused");
+  await later();
+  assert.equal(asked.length, 1);
+  command({}, "Carry on");
+  await soon();
+  assert(carried(asked[1].text));
+  asked[1].finish("Done");
+});
+
+test("the optional wake mic leaves a running task alone until addressed", async (t) => {
+  const { Client, asked } = assistant();
+  const heard = [
+    "Open the other window",
+    "Hey TB",
+    "Pause the task",
+    "Hey TB, carry on",
+  ];
+  const config = { onboarded: true, wakeVoice: true };
+  const command = loadCommand(t, Client, {}, undefined, {
+    config,
+    wakeTranscribe: () => heard.shift(),
+  });
+  t.after(command.stop);
+  const capture = await command.wake();
+  assert.equal(capture.rate, 16000);
+  const voice = Buffer.alloc(640, 20),
+    quiet = Buffer.alloc(640);
+  const speak = async () => {
+    for (let i = 0; i < 35; i++) command.wakeAudio(voice, capture.id);
+    for (let i = 0; i < 100; i++) command.wakeAudio(quiet, capture.id);
+    await tick();
+  };
+  command({}, task);
+  await soon();
+  const active = command.bar.turn();
+  await speak();
+  await speak();
+  assert.equal(command.bar.turn(), active);
+  assert.equal(command.bar.busy(), true);
+  assert.equal(asked.length, 1);
+  await speak();
+  assert.equal(command.last().kind, "paused");
+  assert.equal(asked.length, 1);
+  await speak();
+  await soon();
+  assert(carried(asked[1].text));
+  asked[1].finish("Done");
+  command.stop();
+  await speak();
+  assert.equal(asked.length, 2);
+});
+
 test("a question holds back the next request, and Stop forgets everything", async (t) => {
   const { Client, asked } = assistant();
   const command = loadCommand(t, Client, {}, undefined, { config: {} });
@@ -1977,6 +2266,12 @@ test("spoken words manage the work like typed ones", async (t) => {
   await soon();
   assert(carried(asked.at(-1).text), asked.at(-1).text);
   await client.say("After that, tell me a joke");
+  await soon();
+  assert(carried(asked.at(-1).text), asked.at(-1).text);
+  await client.say("Pause this task");
+  await soon();
+  assert.equal(command.last().kind, "paused");
+  await client.say("Carry on");
   await soon();
   assert(carried(asked.at(-1).text), asked.at(-1).text);
   asked.at(-1).finish("Drawn");

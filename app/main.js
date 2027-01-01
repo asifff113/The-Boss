@@ -57,6 +57,7 @@ const {
   folders,
   places,
   programs,
+  longPause,
   validate,
   spoken,
 } = require("./commands");
@@ -92,6 +93,8 @@ const { DownloadedWhisper, WhisperServer } = require("./whisper");
 const { VoiceModel } = require("./voice-model");
 const { Ear } = require("./ear");
 const { Speech } = require("./speech");
+const { CommandMic } = require("./command-mic");
+const { WakePhrase, rate: wakeRate } = require("./wake-phrase");
 const { Voices, small } = require("./voices");
 const {
   CloudVoice,
@@ -102,7 +105,16 @@ const {
 } = require("./voice-cloud");
 const { Subscription, Server } = require("./codex");
 const claude = require("./claude");
-const { Agenda, corrects, taskCommand, goBackTo, isOver } = require("./agenda");
+const {
+  Agenda,
+  Task,
+  corrects,
+  taskCommand,
+  goBackTo,
+  inspectUncertain,
+  isOver,
+} = require("./agenda");
+const { TaskStore, matchTaskWindow } = require("./task-store");
 const { openTerminal } = require("./plan-terminal");
 const antigravity = require("./antigravity");
 const puku = require("./puku");
@@ -195,6 +207,7 @@ const { closeLabelWorker } = require("./pointing");
 const { isWorkflow, managesWorkflows, workflow } = require("./workflows");
 const { learningCommand, WorkflowLesson } = require("./workflow-learning");
 const pauses = require("./pauses");
+const { RequestTimings } = require("./request-timings");
 const {
   approve,
   patchMatches,
@@ -308,6 +321,10 @@ let bar,
   waiting = false, // Somebody needs the AI's answer.
   clearMarks,
   stopActiveWatch;
+const requestTimings =
+  process.env.TB_SAMPLE_TIMES === "1"
+    ? new RequestTimings({ report: (row) => console.log(JSON.stringify(row)) })
+    : null;
 // A custom port means someone runs their own speech server.
 let whisper = null,
   voices;
@@ -395,6 +412,9 @@ let config = {},
   startedAtLogin = false;
 let toBar = (...message) => bar.webContents.send(...message);
 const ui = (name, data) => bar && !bar.isDestroyed() && toBar("ui", name, data);
+const commandMic = new CommandMic((id) => ui("microphone-off", id));
+let wakeCapture;
+let wakeSequence = 0;
 // What the menu says while something happens.
 let doingNow = "";
 const status = (text) => {
@@ -441,63 +461,522 @@ let request,
 // in between, and TB offers to carry on afterwards.
 let underway = null;
 const agenda = new Agenda();
+let taskStore = null;
+let recovery = null;
+let recoverySaveFailed = false;
 // Set while a spoken command about the work itself ends its own short request.
 let managing = false;
-// What was asked for after the work that TB went back to.
-let came = [],
-  returning = false;
-// The window in which the AI did something last.
-let workplace = null;
-function rememberRequest(text) {
+// Store task context only with the connection for which it was given.
+function taskConnection() {
+  const id = provider();
+  return JSON.stringify([
+    id,
+    modelSettings(config, providerEnv)[id] || "",
+    chosenEffort(config, id),
+    id === "custom" ? config.customBaseUrl : "",
+  ]);
+}
+function safeWindowHandle(window) {
+  if (!window) return "";
+  try {
+    return typeof openWindows.handle === "function"
+      ? openWindows.handle(window)
+      : String(window);
+  } catch {
+    return "";
+  }
+}
+function safeWindowTitle(window) {
+  if (!window) return "";
+  try {
+    return openWindows.title(window) || "";
+  } catch {
+    return "";
+  }
+}
+function describeTaskWindow(window, file = "") {
+  if (!window) return null;
+  if (typeof openWindows.describe === "function") {
+    const info = openWindows.describe(window);
+    if (info) return info;
+  }
+  const handle = safeWindowHandle(window);
+  const title = safeWindowTitle(window);
+  if (!file && !handle && !title) return null;
+  return { file, exePath: "", pid: 0, started: "", title, handle };
+}
+function sameTarget(a, b) {
+  if (!a || !b) return a === b;
+  return (
+    a.handle === b.handle &&
+    a.file === b.file &&
+    a.exePath === b.exePath &&
+    a.pid === b.pid &&
+    a.started === b.started &&
+    a.title === b.title
+  );
+}
+function persistTasks({ active = underway } = {}) {
+  if (!taskStore) return { ok: true };
+  // Never overwrite a saved checkpoint before the user answers recovery.
+  if (recovery) return { ok: false, reason: "recovery_pending" };
+  const snapshot = {
+    active: active ? active.toJSON() : null,
+    paused: agenda.paused.map((task) => task.toJSON()),
+    next: agenda.next.map((item) => ({ text: item.text })),
+  };
+  const result = taskStore.save(snapshot);
+  recoverySaveFailed = !result.ok;
+  return result;
+}
+function clearPersistedTasks() {
+  recovery = null;
+  recoverySaveFailed = false;
+  return taskStore ? taskStore.clear() : { ok: true };
+}
+function loadRecovery() {
+  if (!taskStore || waylandOnly) {
+    recovery = null;
+    return;
+  }
+  const loaded = taskStore.load();
+  if (loaded.status === "empty") {
+    recovery = null;
+    return;
+  }
+  if (loaded.status !== "ok") {
+    recovery = {
+      status: "unreadable",
+      reason: loaded.reason,
+      candidates: null,
+      mode: "unreadable",
+    };
+    return;
+  }
+  const { state } = loaded;
+  const active = state.active ? Task.fromJSON(state.active) : null;
+  const paused = state.paused.map((item) => Task.fromJSON(item));
+  const next = state.next.map((item) => ({ text: item.text }));
+  const task = active ?? paused.at(-1) ?? null;
+  recovery = {
+    status: "ok",
+    state,
+    active,
+    paused,
+    next,
+    task,
+    candidates: null,
+    mode: "offer",
+  };
+}
+function adoptRecoveryIntoAgenda() {
+  if (!recovery || recovery.status !== "ok") return false;
+  const { active, paused, next } = recovery;
+  agenda.paused = [...paused];
+  if (active) agenda.pause(active);
+  agenda.next = [...next];
+  recovery = null;
+  return true;
+}
+function candidateLabel(info) {
+  const name = info.title?.trim() || info.file || tr("Window");
+  return name.length > 26 ? name.slice(0, 25) + "…" : name;
+}
+function recoveryOffer() {
+  if (!recovery) return null;
+  if (recovery.status === "unreadable")
+    return {
+      title: tr("Couldn’t restore last task"),
+      text: tr(
+        "The saved task record couldn’t be read. Dismiss it to start fresh.",
+      ),
+      right: { label: tr("Dismiss"), act: "recover:dismiss" },
+    };
+  const { task, next } = recovery;
+  if (!task) {
+    const queued = next[0];
+    return {
+      title: tr("Carry on with queued work?"),
+      text: tr("“{task}” is waiting to run.", { task: shorter(queued.text) }),
+      left: { label: tr("Dismiss"), act: "recover:dismiss" },
+      right: { label: tr("Carry on"), act: "recover:carry" },
+    };
+  }
+  const uncertain = task.unverified > 0 || task.pending.length > 0;
+  const details = [];
+  if (task.completed > 0)
+    details.push(
+      task.completed === 1
+        ? tr("1 confirmed step")
+        : tr("{count} confirmed steps", { count: task.completed }),
+    );
+  if (next.length > 0)
+    details.push(
+      next.length === 1
+        ? tr("1 queued after it")
+        : tr("{count} queued after it", { count: next.length }),
+    );
+  if (recovery.mode === "connection")
+    return {
+      title: tr("Connection changed"),
+      text: tr(
+        "“{task}” started with a different AI or model. Switch back to continue, or dismiss it.",
+        { task: shorter(task.text) },
+      ),
+      left: { label: tr("Dismiss"), act: "recover:dismiss" },
+      middle: { label: tr("Settings"), act: "settings" },
+      right: { label: tr("OK"), act: "recover:defer" },
+    };
+  if (recovery.mode === "target") {
+    const list = recovery.candidates ?? [];
+    if (list.length === 1)
+      return {
+        title: tr("Confirm the target window"),
+        text: tr(
+          "TB couldn’t confirm the original window for “{task}” automatically. Use “{window}”?",
+          {
+            task: shorter(task.text),
+            window: candidateLabel(list[0].info),
+          },
+        ),
+        left: { label: tr("Dismiss"), act: "recover:dismiss" },
+        right: { label: tr("Use this window"), act: "recover:pick:0" },
+      };
+    if (list.length === 2)
+      return {
+        title: tr("Which window should TB use?"),
+        text: tr(
+          "More than one window could match “{task}”. Choose one to check first.",
+          { task: shorter(task.text) },
+        ),
+        left: { label: tr("Dismiss"), act: "recover:dismiss" },
+        middle: { label: candidateLabel(list[0].info), act: "recover:pick:0" },
+        right: { label: candidateLabel(list[1].info), act: "recover:pick:1" },
+      };
+    return {
+      title: list.length
+        ? tr("Which window should TB use?")
+        : tr("Target window not found"),
+      text: tr(
+        "Click the window you want for “{task}”, then choose Use active window.",
+        { task: shorter(task.text) },
+      ),
+      left: { label: tr("Dismiss"), act: "recover:dismiss" },
+      right: { label: tr("Use active window"), act: "recover:pick:active" },
+    };
+  }
+  const summary = details.length ? ` (${details.join(", ")})` : "";
+  return {
+    title: uncertain
+      ? tr("Check your last action first")
+      : tr("Carry on with your last task?"),
+    text: uncertain
+      ? tr(
+          "An earlier action for “{task}”{summary} may have reached the app. TB will check the screen without repeating it.",
+          { task: shorter(task.text), summary },
+        )
+      : tr("“{task}”{summary} was saved before TB closed.", {
+          task: shorter(task.text),
+          summary,
+        }),
+    left: { label: tr("Dismiss"), act: "recover:dismiss" },
+    right: { label: tr("Carry on"), act: "recover:carry" },
+  };
+}
+function showRecoveryNotice() {
+  const offer = recoveryOffer();
+  if (offer) ui("offer", offer);
+}
+function listTaskWindows() {
+  if (!windows) return [];
+  const found = [];
+  for (const entry of openWindows.list()) {
+    const info = describeTaskWindow(entry.window, entry.file);
+    if (info) found.push({ ...entry, info });
+  }
+  return found;
+}
+function dismissRecovery() {
+  clearPersistedTasks();
+}
+async function carryOnRecovery({ pick } = {}) {
+  if (!recovery || recovery.status !== "ok" || busy || reviewing() || lesson)
+    return;
+  const { task, active, paused, next } = recovery;
+  if (!task) {
+    if (!next.length) return dismissRecovery();
+    const first = next[0];
+    agenda.paused = [];
+    agenda.next = next.slice(1);
+    recovery = null;
+    persistTasks({ active: null });
+    rememberRequest(first.text);
+    return run(first.text, request.number);
+  }
+  if (task.connection !== taskConnection()) {
+    recovery.mode = "connection";
+    showRecoveryNotice();
+    return;
+  }
+  const token = epoch;
+  let chosen = null;
+  if (windows) {
+    const liveWindows = listTaskWindows();
+    if (pick === "active") {
+      const current = origin();
+      const info = current ? describeTaskWindow(current) : null;
+      if (info && info.handle) {
+        const found = liveWindows.find(
+          (entry) =>
+            entry.info.handle === info.handle &&
+            (!info.pid || entry.info.pid === info.pid) &&
+            (!info.started || entry.info.started === info.started),
+        );
+        chosen = found ?? { window: current, file: info.file, info };
+      }
+      if (!chosen) {
+        recovery.mode = "target";
+        recovery.candidates = [];
+        showRecoveryNotice();
+        return;
+      }
+    } else if (pick === 0 || pick === 1) {
+      const pickedEntry = recovery.candidates?.[pick];
+      if (pickedEntry) {
+        chosen =
+          liveWindows.find(
+            (entry) =>
+              entry.info.handle === pickedEntry.info.handle &&
+              entry.info.file.toLowerCase() ===
+                pickedEntry.info.file.toLowerCase() &&
+              entry.info.pid === pickedEntry.info.pid &&
+              entry.info.started === pickedEntry.info.started,
+          ) ?? null;
+      }
+      if (!chosen) {
+        recovery.mode = "target";
+        recovery.candidates = liveWindows;
+        showRecoveryNotice();
+        return;
+      }
+    } else {
+      const match = matchTaskWindow(
+        task.target,
+        liveWindows.map((entry) => entry.info),
+      );
+      if (match.status !== "matched") {
+        recovery.mode = "target";
+        recovery.candidates = match.candidates
+          .map((info) =>
+            liveWindows.find(
+              (entry) =>
+                entry.info.handle === info.handle &&
+                entry.info.pid === info.pid &&
+                entry.info.started === info.started,
+            ),
+          )
+          .filter(Boolean);
+        showRecoveryNotice();
+        return;
+      }
+      chosen = liveWindows.find((entry) => entry.info === match.window) ?? null;
+    }
+    if (!chosen) {
+      recovery.mode = "target";
+      recovery.candidates = [];
+      showRecoveryNotice();
+      return;
+    }
+    if (openWindows.active() !== chosen.window) {
+      await openWindows.bring(chosen.window).catch(() => {});
+    }
+    if (
+      token !== epoch ||
+      busy ||
+      reviewing() ||
+      !recovery ||
+      task.connection !== taskConnection()
+    )
+      return;
+    if (openWindows.active() !== chosen.window) {
+      recovery.mode = "target";
+      recovery.candidates = [chosen];
+      showRecoveryNotice();
+      return;
+    }
+    task.window = { window: chosen.window, file: chosen.file };
+    task.target = chosen.info;
+  }
+  const restPaused =
+    active === task ? [...paused] : paused.filter((item) => item !== task);
+  agenda.paused = restPaused;
+  agenda.next = [...next];
+  recovery = null;
+  const uncertain = task.unverified > 0 || task.pending.length > 0;
+  if (uncertain) {
+    agenda.pause(task);
+    persistTasks({ active: null });
+    rememberRequest(task.text, task);
+    request.readOnly = true;
+    request.recoveryTask = task;
+    return run(inspectUncertain(task.text, task));
+  }
+  persistTasks({ active: task });
+  rememberRequest(task.text, task);
+  return run(goBackTo(task.text, task, false));
+}
+function rememberTaskWindow(task) {
+  if (!windows || !task) return;
+  const window = openWindows.active();
+  if (task.window?.window === window && task.target?.handle) return;
+  const found = openWindows.list().find((open) => open.window === window);
+  if (found) {
+    task.window = found;
+    const nextTarget = describeTaskWindow(window, found.file);
+    if (nextTarget && !sameTarget(task.target, nextTarget)) {
+      task.target = nextTarget;
+      persistTasks({ active: task });
+    }
+  }
+}
+function rememberRequest(text, resuming) {
   const side = recording.recordingCommand(spoken(text));
   // The rest of a sentence, said after a pause, comes with its beginning.
   const longer =
-    !!underway && text.startsWith(underway.replace(/[.!?…]+$/, ""));
+    underway && text.startsWith(underway.text.replace(/[.!?…]+$/, ""));
   // “Also start …” during work that goes on and on is a second task.
   const added =
-    /^(?:and|also|plus)\b/i.test(text.trim()) && untilStopped(underway);
+    /^(?:and|also|plus)\b/i.test(text.trim()) && untilStopped(underway?.text);
   // Scrolling that TB does itself ends with any other request.
-  const lasting = !shortcuts.keeps(underway ?? "")?.sure;
-  if (
-    underway &&
-    underway !== text &&
-    !longer &&
-    (side || (lasting && (added || !corrects(text))))
-  )
-    agenda.pause(underway, workplace, came);
+  const lasting = !shortcuts.keeps(underway?.text ?? "")?.sure;
+  const separate =
+    underway && !longer && (side || (lasting && (added || !corrects(text))));
+  if (separate && !resuming) agenda.pause(underway);
+  const connection = taskConnection();
+  const same =
+    underway?.connection === connection && !separate && !side && lasting;
+  const task = resuming ?? (same ? underway : new Task(text, connection));
+  task.text = text;
   copyMark = driver.copies?.();
   choice = redrawn = undefined;
-  came = [];
   underway = null;
-  if (!side && !returning) agenda.note(text);
+  if (!side && !resuming) agenda.note(text);
+  if (separate || (!side && !resuming)) persistTasks({ active: null });
   request = {
     text,
     number: numberCommand(text, numbers.active),
+    task,
   };
 }
 const managesTasks = ({ kind }) =>
-  !!underway || (kind !== "after" && !!agenda.last);
+  !!underway || (!["after", "pause"].includes(kind) && !!agenda.last);
 // “Carry on”, “after that, …” and “never mind”.
 // Goes back to paused work, in the window where it was.
-async function goBack(task, window, since = []) {
-  underway = null;
-  returning = true;
-  rememberRequest(task);
-  returning = false;
-  came = since;
+function sameTaskWindow(original) {
+  return (
+    original &&
+    openWindows
+      .list()
+      .some(
+        ({ window, file }) =>
+          window === original.window && file === original.file,
+      )
+  );
+}
+async function goBack(task, foregroundOnly = false) {
+  if (task.connection !== taskConnection() || reviewing()) return;
+  const fromAgenda = agenda.last === task;
   const token = epoch;
-  if (windows && window && openWindows.active() !== window) {
-    const there = openWindows.list().some((open) => open.window === window);
-    if (there) await openWindows.bring(window).catch(() => {});
-    if (token !== epoch || busy) return;
+  const { text, window: original } = task;
+  if (windows && (fromAgenda || !busy) && (original || task.unverified)) {
+    if (
+      !foregroundOnly &&
+      sameTaskWindow(original) &&
+      openWindows.active() !== original.window
+    )
+      await openWindows.bring(original.window).catch(() => {});
+    if (
+      token !== epoch ||
+      busy ||
+      reviewing() ||
+      (fromAgenda && agenda.last !== task)
+    )
+      return;
+    if (!sameTaskWindow(original) || openWindows.active() !== original.window)
+      return end("paused", tr("Paused · The target changed. Ask again."));
   }
-  return run(shortcuts.keeps(task)?.sure ? task : goBackTo(task, since));
+  if (fromAgenda && !agenda.resume(task)) return;
+  persistTasks({ active: task });
+  rememberRequest(text, task);
+  if (task.recovered && (task.unverified > 0 || task.pending.length > 0)) {
+    agenda.pause(task);
+    persistTasks({ active: null });
+    request.readOnly = true;
+    request.recoveryTask = task;
+    return run(inspectUncertain(text, task));
+  }
+  return run(
+    shortcuts.keeps(text)?.sure ? text : goBackTo(text, task, foregroundOnly),
+  );
+}
+
+// At a model round limit, start a fresh connection with the task checkpoint.
+// A timeout, an uncertain action or another foreground window still pauses.
+function continueLongTask(message) {
+  const task = underway;
+  if (
+    message !== longPause ||
+    !windows ||
+    !busy ||
+    !task?.canContinue() ||
+    task.connection !== taskConnection() ||
+    reviewing() ||
+    guard.blocked ||
+    guard.lost ||
+    guard.uncertain ||
+    guard.unfinished ||
+    guard.unverified ||
+    guard.unverifiedClick ||
+    !sameTaskWindow(task.window) ||
+    openWindows.active() !== task.window.window
+  )
+    return false;
+  requestTimings?.finish(epoch, "paused");
+  live?.close();
+  live = null;
+  cancel();
+  busy = waiting = voice = false;
+  underway = null;
+  agenda.pause(task);
+  persistTasks({ active: null });
+  status(tr("Continuing…"));
+  const token = epoch;
+  setImmediate(() => {
+    if (
+      token !== epoch ||
+      busy ||
+      waiting ||
+      reviewing() ||
+      agenda.last !== task
+    )
+      return;
+    void goBack(task, true);
+  });
+  return true;
 }
 function manageTask({ kind, text }) {
+  if (kind === "pause") {
+    if (!underway) return;
+    if (live) live.interrupt();
+    else cancel();
+    request = { text: underway.text, task: underway };
+    return finish(tr("Paused"), "paused");
+  }
   if (kind === "drop") {
     if (underway) underway = null;
     else agenda.resume();
     request = undefined;
+    persistTasks({ active: null });
     if (live) live.interrupt();
     else cancel();
     dropping = true;
@@ -505,11 +984,13 @@ function manageTask({ kind, text }) {
     dropping = false;
     return;
   }
-  if (kind === "after") agenda.queue(text);
-  const place = underway ? null : agenda.paused.at(-1)?.window;
-  const task = underway ?? agenda.resume();
+  if (kind === "after") {
+    agenda.queue(text);
+    persistTasks({ active: underway });
+  }
+  const task = underway ?? agenda.last;
   if (!task) return;
-  return goBack(task, place);
+  return goBack(task);
 }
 // Once a request is finished, what was meant to follow it starts, and then the
 // work that was paused for it. After “never mind”, it only gets a button.
@@ -519,42 +1000,56 @@ function moveOn(message, kind) {
   if (!["done", "reply"].includes(kind)) return false;
   // A question to the person comes first.
   if (kind === "reply" && /[?？]\s*$/.test(message)) return false;
-  const next = agenda.following();
+  const next = agenda.upcoming;
   if (next) {
     const token = epoch;
     setImmediate(() => {
-      if (token !== epoch || busy || reviewing()) return;
-      rememberRequest(next);
-      run(next, request.number);
+      if (token !== epoch || busy || waiting || reviewing()) return;
+      if (!agenda.following(next)) return;
+      persistTasks({ active: null });
+      rememberRequest(next.text);
+      run(next.text, request.number);
     });
     return false;
   }
   if (!dropping) {
     const { last } = agenda;
     if (!last) return false;
+    if (last.unverified) {
+      end("notice", {
+        ...unsure(tr, undefined, false),
+        left: { label: tr("Drop it"), act: "drop" },
+        right: { label: tr("Carry on"), act: "resume" },
+      });
+      return true;
+    }
     const token = epoch;
     // Leave time to read an answer. Speaking or typing meanwhile comes first.
     const reading =
       kind === "reply" ? Math.min(12000, 800 + message.length * 40) : 700;
     delay(reading, undefined, { ref: false }).then(() => {
-      if (token !== epoch || busy || reviewing() || agenda.last !== last)
+      if (
+        token !== epoch ||
+        busy ||
+        waiting ||
+        reviewing() ||
+        agenda.last !== last
+      )
         return;
-      const { window, since } = agenda.paused.at(-1);
-      agenda.resume();
-      return goBack(last, window, since);
+      return goBack(last);
     });
     if (kind !== "reply") return false;
     end(
       "reply",
       message +
         "\n\n" +
-        tr("Going back to “{task}” in a moment.", { task: shorter(last) }),
+        tr("Going back to “{task}” in a moment.", { task: shorter(last.text) }),
     );
     return true;
   }
   const task = agenda.offer();
   if (!task) return false;
-  const short = shorter(task);
+  const short = shorter(task.text);
   // A notice has no sign that TB is still listening.
   if (kind === "done" && !voice)
     end("notice", {
@@ -854,6 +1349,7 @@ const guard = new Guard({
   read: () => media("frame"),
   front: frontApp,
   approve: async (proposal) => {
+    wakeCapture?.listener.reset();
     let pressed = 0,
       clicked = false,
       touched = false;
@@ -940,7 +1436,7 @@ function reviewMode() {
 // speech server here, people click or use the keys. It never goes to an AI.
 let answer, answered;
 async function canHearAnswer(signal) {
-  if (!voice) return false;
+  if (!voice || commandMic.id === undefined) return false;
   return Promise.race([
     ready("whisper", fetch, signal, { local: true }).then(
       () => true,
@@ -1045,6 +1541,10 @@ let updateProgress = "";
 let quietOpen = false;
 function tellNews() {
   if (waylandOnly || !config.onboarded || setup?.active) return;
+  if (recovery) {
+    showRecoveryNotice();
+    return;
+  }
   // They’ve read enough when setup closes. It waits for the next time.
   if (quietOpen) return void (quietOpen = false);
   if (config.asksLess === false)
@@ -1122,9 +1622,14 @@ function change(name, value) {
     !Object.hasOwn(services, config.voiceModel ?? "")
   )
     next = { ...next, voiceBackup: config.voiceModel || "whisper" };
-  if (name === "autoListen" && value && config.voice === false)
+  if (
+    ["autoListen", "wakeVoice"].includes(name) &&
+    value &&
+    config.voice === false
+  )
     throw Error("Turn on Voice first.");
   write(next);
+  if (name === "wakeVoice" && !value) closeWakeCapture();
   if (name === "oneWindow" || name === "shareControls") request = undefined;
   if (name === "automaticUpdates") updates.schedule(value);
   if (name === "show") applyPresence();
@@ -1190,6 +1695,7 @@ function settings() {
     startAtLoginError: loginStatus.error,
     startedAtLogin,
     voice: config.voice !== false,
+    wakeVoice: config.wakeVoice === true,
     autoListen: listensOnOpen(config, {
       voiceHere: !!whisper,
       direct: hearsDirectly() || !!voices?.service,
@@ -1792,7 +2298,10 @@ function presenceState() {
     tr,
     keys: labels(shortcut),
     busy: busy || reviewing(),
-    listening: waylandOnly || config.voice === false ? undefined : voice,
+    listening:
+      waylandOnly || config.voice === false
+        ? undefined
+        : voice || !!wakeCapture,
     updates: !waylandOnly,
     updateReady: !!updates.ready,
     settings: !waylandOnly,
@@ -1806,7 +2315,11 @@ function presenceState() {
     Object.assign(state, { kind: "warn", text: tr("Waiting for you") });
   else if (busy)
     Object.assign(state, { kind: "busy", text: doingNow || tr("Working") });
-  else if (voice) Object.assign(state, { kind: "busy", text: tr("Listening") });
+  else if (voice || wakeCapture)
+    Object.assign(state, {
+      kind: "busy",
+      text: tr(voice ? "Listening" : "Listening for “Hey TB”"),
+    });
   else if (!config.onboarded)
     off("Setup isn’t finished", tr("Finish setup"), "setup");
   else if (config.voice !== false && ["settings", "restricted"].includes(mic)) {
@@ -1878,9 +2391,10 @@ async function show({ listen = true } = {}) {
   ui("focus");
   if (waylandOnly && previous?.error) problem(previous.error.message);
   tellNews();
-  // Whoever opens the bar is about to ask for something.
-  if (config.onboarded && !windowOnly.active) warmUp();
-  if (opened && !busy && !voice && !windowOnly.active) ui("opened");
+  // Whoever opens the bar is about to ask for something, unless recovery is waiting.
+  if (config.onboarded && !windowOnly.active && !recovery) warmUp();
+  if (opened && !busy && !voice && !windowOnly.active && !recovery)
+    ui("opened");
 }
 // The app that gets the keyboard back on a Mac.
 const lastApp =
@@ -1892,6 +2406,7 @@ const lastApp =
   });
 // Without this, the keyboard stays with TB after somebody clicked the bar.
 function hideBar() {
+  closeWakeCapture();
   // Its button to clear a drawing goes with it.
   drawing.clear();
   bar.hide();
@@ -2004,7 +2519,7 @@ async function voiceReleased(target, version, token) {
   }
 }
 function handBack() {
-  if (!holding || holding === "interrupted") return;
+  if (!holding || holding === "interrupted" || commandMic.held) return;
   holding = false;
   if (!bar || bar.isDestroyed()) return;
   // macOS doesn't always tell TB that a click brought it forward.
@@ -2309,13 +2824,31 @@ function cancel({ keepWarm = true } = {}) {
   ui("cancel");
   if (!numbers.active) clearOverlay();
 }
+function closeWhenIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    live?.close();
+    live = null;
+  }, 90000);
+}
 function stop(message = "") {
+  if (continueLongTask(message)) return;
+  closeWakeCapture();
+  commandMic.cancel();
+  requestTimings?.finish(
+    epoch,
+    !message ? "stopped" : /^Paused\b/.test(message) ? "paused" : "failed",
+  );
   // Ending voice between two requests leaves a drawing where it is.
   if (message || busy || !voice) drawing.clear();
   // Stop is for everything. A pause keeps what can still be carried on.
   if (!message) {
     underway = null;
     agenda.clear();
+    clearPersistedTasks();
+    request = undefined;
+  } else {
+    persistTasks({ active: underway });
   }
   managing = false;
   const blocked = message && guard.blocked && guard.reason;
@@ -2331,8 +2864,12 @@ function stop(message = "") {
   sharing.end();
   pictures = [];
   left = { pictures };
-  live?.close();
-  live = null;
+  if (/^Paused\b/.test(message) && live?.pauseConversation?.({ cancel: false }))
+    closeWhenIdle();
+  else {
+    live?.close();
+    live = null;
+  }
   // Ends GNOME's screen sharing. Only a new command or voice session opens it.
   driver.close?.();
   // Release the OCR pool with the session; a new one is built on demand.
@@ -2358,7 +2895,7 @@ const ranHere = (request) =>
   !!request && (request.number !== undefined || isWorkflow(request.text));
 function finish(message, kind = "done") {
   // The AI found that a later request had changed this one.
-  if (came.length && message && isOver(message)) {
+  if (request?.task?.since.length && message && isOver(message)) {
     message = tr("Done");
     kind = "done";
   }
@@ -2393,10 +2930,19 @@ function finish(message, kind = "done") {
       message += "\n" + tr("Draft discarded. Use up to eight supported steps.");
     } else showProgress();
   }
+  requestTimings?.finish(
+    epoch,
+    kind === "paused" || kind === "notice" || guard.unverifiedLaunch
+      ? "paused"
+      : "finished",
+  );
   guard.reset(numbers.active, { keepWarm: true });
   restPointer();
   visibility?.restore();
-  presence?.setToolTip(voice ? listeningTip() : "TB");
+  if (commandMic.id === undefined) voice = false;
+  presence?.setToolTip(
+    voice ? listeningTip() : wakeCapture ? tr("Listening for “Hey TB”") : "TB",
+  );
   disarm();
   voiceHandoff = undefined;
   placed = undefined;
@@ -2405,21 +2951,34 @@ function finish(message, kind = "done") {
   if (managing) {
     managing = false;
     end(kind, message);
+  } else if (request?.recoveryTask) {
+    const kept = request.recoveryTask;
+    request = undefined;
+    underway = null;
+    agenda.pause(kept);
+    persistTasks({ active: null });
+    if (kind === "done" || kind === "reply") {
+      end("notice", {
+        title: tr("Check your last action first"),
+        text: message || tr("TB didn’t repeat the unconfirmed action."),
+        left: { label: tr("Drop it"), act: "drop" },
+        right: { label: tr("OK"), act: "dismiss" },
+      });
+    } else {
+      end(kind, message);
+    }
   } else {
     if (kind !== "paused" && kind !== "missed") underway = null;
+    persistTasks({ active: underway });
     const question = ["done", "reply"].includes(kind) && asked();
     if (question) end(...question);
     else if (lesson || !moveOn(message, kind)) end(kind, message);
   }
   ui("busy", false);
   if (!voice) {
-    if (!numbers.active) globalShortcut.unregister("Escape");
+    if (!numbers.active && !wakeCapture) globalShortcut.unregister("Escape");
     releaseScreen();
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      live?.close();
-      live = null;
-    }, 90000);
+    closeWhenIdle();
   }
 }
 // Only monitor physical input while a model is deciding what to do.
@@ -3193,6 +3752,10 @@ function countInput() {
 }
 async function act(steps, localOnly = false, checkCapture) {
   validate(steps);
+  if (checkCapture) {
+    requestTimings?.mark(epoch, "planMs");
+    if (isLive(provider())) commandMic.complete(live);
+  }
   if (
     !steps.every((s) =>
       ["label", "line", "box", ...shapes, "choose", "wait"].includes(s.action),
@@ -3233,6 +3796,7 @@ function forgetConversation() {
   live?.forget?.();
   underway = null;
   agenda.clear();
+  clearPersistedTasks();
   request = undefined;
   return tr("Forgotten");
 }
@@ -3318,6 +3882,7 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
   if (executing === epoch || reviewing())
     throw Error("Paused · Another action is pending.");
   const token = (executing = epoch);
+  const task = !localOnly && !resolveStep ? underway : null;
   countInput();
   try {
     const hiding = hideThinkingBar();
@@ -3331,6 +3896,7 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
         resolveStep,
         checkCapture,
         progress,
+        task,
       );
     } catch (error) {
       // Only an AI that looks at the result can decide again.
@@ -3351,11 +3917,7 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
   } finally {
     if (executing === token) executing = undefined;
     // Where to go back to if something else comes in between.
-    if (windows && !localOnly) {
-      const window = openWindows.active();
-      if (openWindows.list().some((open) => open.window === window))
-        workplace = window;
-    }
+    if (token === epoch) rememberTaskWindow(task);
   }
 }
 const contains = ({ x, y, width, height }, point) =>
@@ -3447,7 +4009,14 @@ async function copied(signal) {
   }
   return false;
 }
-async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
+async function execute(
+  steps,
+  localOnly,
+  resolveStep,
+  checkCapture,
+  progress,
+  task,
+) {
   checkCapture?.();
   if (windowOnly.active) scopedBatch(steps);
   if (typedDuringVoice()) guard.concurrent = true;
@@ -3711,11 +4280,28 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     const p =
       s.x != null && (a === "move" || pointerInput) && gridPoint(bounds, s);
     const shown = ownPointer && p ? showPointer(s, p, bounds) : null;
+    let dispatch;
     const before = localOnly
       ? {}
       : await guard.before(s, check, {
           requireReview: !!resolveStep,
           background,
+          onDispatch:
+            task &&
+            ((kind) => {
+              rememberTaskWindow(task);
+              if (!dispatch) {
+                const pending = task.dispatch(a, kind);
+                const saved = persistTasks({ active: task });
+                if (!saved.ok) {
+                  task.rollbackDispatch(pending);
+                  throw Error(
+                    tr("Paused · Couldn’t save the task checkpoint."),
+                  );
+                }
+                dispatch = pending;
+              }
+            }),
         });
     if (token !== epoch) throw Error("Cancelled");
     if (windowOnly.active && a === "click" && !before.pressed)
@@ -3762,6 +4348,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       const double = a === "double_click" ? 2 : 1;
       // Windows tells that a button went down, not how often.
       starts({ clicks: mac ? double : 1 });
+      before.dispatch?.();
       await driver.click(place, a === "right_click" ? "right" : "left", double);
       hand.at = performance.now();
       // Look once, so the next press counts by itself.
@@ -3779,6 +4366,12 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
         settle: true,
         hand,
         target: before.target,
+        verified: () => {
+          if (token !== epoch) return;
+          requestTimings?.mark(token, "verifiedActionMs");
+          task?.verify(a, dispatch);
+          if (task) persistTasks({ active: task });
+        },
         // Another window can get the keyboard while the page still moves. So it
         // can between a click and the text for it.
         checkTakeover:
@@ -3842,6 +4435,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       continue;
     }
     if (a === "record") {
+      before.dispatch?.();
       ui("record", s.seconds);
       const data = await media("record", s.seconds);
       if (token !== epoch) return;
@@ -3859,6 +4453,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       if (!localOnly) await check();
       signal.throwIfAborted();
       if (recording.names.includes(s.text)) {
+        before.dispatch?.();
         result = await recordScreen(s.text);
         returned = null;
         break;
@@ -4078,6 +4673,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
         globalShortcut.isRegistered("Escape");
       if (sendEscape) globalShortcut.unregister("Escape");
       try {
+        before.dispatch?.();
         await driver.press(s.text, signal, target);
         // A text expander or a keyboard remapper looks at each key first and
         // passes it on a moment later. Until then, our shortcut would catch it
@@ -4086,6 +4682,10 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       } finally {
         if (sendEscape && token === epoch && (busy || voice)) watchEscape();
       }
+    }
+    if (a === "type" && before.dispatch) {
+      await checkKeys();
+      before.dispatch();
     }
     if (a === "type" && driver.gnome && !(await driver.typable(s.text)))
       // Terminals paste from the selection, other apps from the clipboard.
@@ -4273,6 +4873,9 @@ function connect() {
     }, 600);
   }
   const client = new Client(key, {
+    audioComplete: (id) => {
+      if (id !== undefined) commandMic.complete(client, id);
+    },
     prepare,
     tr: trace,
     provider: mode,
@@ -4368,13 +4971,18 @@ function connect() {
       rememberRequest(text);
       acted = false;
       if (scrolls && request.number === undefined) {
-        underway = scrolls.sure ? text : null;
+        underway = scrolls.sure ? request.task : null;
         return followScreen({ pointer: true }).then(() => scrollOn(scrolls));
       }
       if (!isWorkflow(text)) {
         // Built-in commands are over at once.
         const local = request.number !== undefined || shortcuts.match(text);
-        underway = local ? null : text;
+        underway = local ? null : request.task;
+        underway?.begin();
+        if (underway) {
+          rememberTaskWindow(underway);
+          persistTasks({ active: underway });
+        }
         return undefined;
       }
       return inPlace(() => runWorkflow(text, true));
@@ -4424,6 +5032,7 @@ function connect() {
     },
     done: (message) => {
       waiting = false;
+      if (isLive(mode) && message !== "Listening…") commandMic.complete(client);
       if (message.startsWith("Paused · ")) return stop(message);
       // It ended without a word although a step is still missing.
       if (guard.unfinished && /^done[.!]?$/i.test(message)) {
@@ -4485,6 +5094,9 @@ function connect() {
     displayVersion: () => displayVersion,
     frame: async (background = false, working = false) => {
       const token = epoch;
+      const idleLiveFrame = () =>
+        background === true && !voice && isLive(mode) && (!working || !busy);
+      if (idleLiveFrame()) return "";
       // A live conversation follows the person too, but only between requests.
       if (background !== true) await followScreen();
       else if (!working && idleDisplay()) await followScreen({ idle: true });
@@ -4521,10 +5133,11 @@ function connect() {
         hands: guard.hands(),
         frame: await media("frame", phase),
       };
-      if (version !== displayVersion) return "";
+      if (version !== displayVersion || idleLiveFrame()) return "";
       if (token === epoch && (background !== true || working))
         guard.saw(frame, hands);
       if (token !== epoch || count !== reviewCount() || reviewing()) return "";
+      if (frame && background !== true) requestTimings?.mark(token, "screenMs");
       if (background !== true) offerStop(token);
       pictures = [frame, ...pictures].slice(0, 2);
       return frame;
@@ -4579,14 +5192,110 @@ ipcMain.on("hide", () => {
   stop();
   if (!bar.isDestroyed()) hideBar();
 });
-ipcMain.on("audio", (_, bytes) => {
+ipcMain.on("audio", (event, bytes, id) => {
+  if (!fromBar(event)) return;
   if (setup?.trial) return setup.audio(bytes);
-  if (!voice) return;
+  if (!voice || id === undefined || commandMic.id !== id) return;
   // While a question is open, nothing said reaches the AI.
   if (reviewing()) answer?.audio(bytes);
-  else live?.audio(bytes);
+  else commandMic.audio(id, bytes);
 });
-ipcMain.handle("voice", async (event, automatic = false, trialId) => {
+function wakeAllowed() {
+  return (
+    config.wakeVoice === true &&
+    config.voice !== false &&
+    config.onboarded &&
+    configured() &&
+    !windowOnly.active &&
+    !waylandOnly &&
+    !setup?.active &&
+    !lesson &&
+    !commandMic.id &&
+    !bar?.isDestroyed() &&
+    (bar?.isVisible() || busy || visibility?.parked)
+  );
+}
+function closeWakeCapture(id = wakeCapture?.id) {
+  const capture = wakeCapture;
+  if (!capture || capture.id !== id) return;
+  wakeCapture = undefined;
+  capture.controller.abort();
+  capture.listener.reset();
+  if (!busy && !voice) presence?.setToolTip("TB");
+  ui("wake-off", id);
+}
+ipcMain.handle("wakeVoice", async (event) => {
+  if (!fromBar(event) || !wakeAllowed() || wakeCapture || reviewing()) return;
+  const id = ++wakeSequence;
+  const controller = new AbortController();
+  const capture = {
+    id,
+    controller,
+    listener: new WakePhrase({
+      transcribe: (audio, signal) =>
+        transcribe(audio, fetch, signal, tr, { local: true }),
+      command: (text) => {
+        if (wakeCapture !== capture || !wakeAllowed() || reviewing()) return;
+        if (spokenStop(text)) return stop();
+        // Commands that are typed-only stay that way for speech.
+        if (
+          desktopCommand(text) ||
+          browserCommand(text) ||
+          learningCommand(text)
+        )
+          return;
+        void submitRequest(text);
+      },
+      armed: (value) => ui("wake-ready", value),
+      failed: () => {
+        closeWakeCapture(id);
+        ui("wake-unavailable");
+      },
+    }),
+  };
+  wakeCapture = capture;
+  try {
+    await ready("whisper", fetch, controller.signal, { local: true });
+    await Speech.ear?.listen();
+  } catch {
+    if (wakeCapture !== capture) return;
+    closeWakeCapture(id);
+    return { unavailable: true };
+  }
+  if (wakeCapture !== capture || !wakeAllowed() || reviewing()) {
+    closeWakeCapture(id);
+    return;
+  }
+  watchEscape();
+  if (!busy) presence?.setToolTip(tr("Listening for “Hey TB”"));
+  return { id, rate: wakeRate, wake: true };
+});
+ipcMain.on("wakeAudio", (event, bytes, id) => {
+  if (!fromBar(event) || !wakeCapture || wakeCapture.id !== id) return;
+  if (!wakeAllowed()) return closeWakeCapture(id);
+  if (reviewing()) return;
+  wakeCapture.listener.audio(bytes);
+});
+ipcMain.on("wakeOff", (event, id) => {
+  if (fromBar(event)) closeWakeCapture(id);
+});
+function discardMicrophone() {
+  commandMic.cancel();
+  if (isLive(provider())) {
+    // The server may have already buffered part of the cancelled clip.
+    live?.close();
+    live = null;
+    cancel();
+  } else if (live?.interrupt) live.interrupt();
+  else cancel();
+}
+ipcMain.on("voiceRelease", (event, id, discard = false) => {
+  if (!fromBar(event) || id === undefined || commandMic.id !== id) return;
+  if (discard !== true && commandMic.release(id) !== "empty") return;
+  discardMicrophone();
+  finish("", "missed");
+});
+ipcMain.handle("voice", async (event, automatic = false, trialId, held) => {
   if (event.sender !== bar?.webContents) return;
   // A delayed trial request must never open a regular voice session.
   if (trialId !== undefined && (!setup?.trial || trialId !== setup.trialId))
@@ -4604,14 +5313,21 @@ ipcMain.handle("voice", async (event, automatic = false, trialId) => {
     }
     return { capture: false, rate: 16000 };
   }
+  if (commandMic.id !== undefined || reviewing()) return;
+  closeWakeCapture();
+  if (busy) {
+    if (automatic === true || config.voice === false) return;
+    if (!live?.pauseConversation?.()) discardMicrophone();
+    finish(tr("Paused. You took over."), "paused");
+  }
   const requested = epoch;
   try {
-    return await startListening(requested, automatic === true);
+    return await startListening(requested, automatic === true, held === true);
   } catch (error) {
     if (requested === epoch) stop(error.message);
   }
 });
-async function startListening(requested, automatic) {
+async function startListening(requested, automatic, held) {
   if (windowOnly.active) {
     if (!automatic)
       end("note", tr("Type your request while One window only is on."));
@@ -4673,7 +5389,8 @@ async function startListening(requested, automatic) {
     if (requested !== epoch) return;
   }
   const target = origin();
-  holding = automatic && !linux && !hearsDirectly() && bar.isFocused();
+  holding =
+    (held || (automatic && !linux && !hearsDirectly())) && bar.isFocused();
   const version = barFocusVersion;
   let released = true;
   try {
@@ -4694,12 +5411,15 @@ async function startListening(requested, automatic) {
   ui("busy", false);
   presence?.setToolTip(listeningTip());
   watchEscape();
-  return { capture: !compositor, rate: client.rate || 24000 };
+  const rate = client.rate || 24000;
+  const id = commandMic.arm(client, rate, held);
+  return { capture: !compositor, rate, id };
 }
 // Start the program behind a plan before it's needed. No microphone, picture or
 // prompt is sent, and it closes again if nobody asks for anything.
 function warmUp() {
-  if (lesson || waylandOnly || busy || voice || !configured()) return;
+  if (lesson || waylandOnly || busy || voice || recovery || !configured())
+    return;
   if (provider() !== "chatgpt" && !planProgram(provider())) return;
   try {
     const candidate = connect();
@@ -5021,10 +5741,7 @@ function clearDrawing() {
   drawing.clear();
   if (!busy) end("done", tr("Cleared"));
 }
-ipcMain.on("command", (event, input, editor) => {
-  if (!fromBar(event) || typeof input !== "string") return;
-  if (!input.trim()) return;
-  if (waylandOnly) return waylandCommand(event, input);
+function submitRequest(input, editor) {
   const handled = manageLearning(input, editor);
   if (handled) return handled;
   const task = desktopCommand(input);
@@ -5039,9 +5756,20 @@ ipcMain.on("command", (event, input, editor) => {
   }
   if (drawing.clears(spoken(input))) return clearDrawing();
   const work = taskCommand(input);
+  if (recovery?.status === "ok") {
+    if (work?.kind === "resume") return void carryOnRecovery();
+    if (work?.kind === "drop") return void dismissRecovery();
+    adoptRecoveryIntoAgenda();
+  }
   if (work && managesTasks(work)) return void manageTask(work);
   rememberRequest(input);
   return run(input, request.number);
+}
+ipcMain.on("command", (event, input, editor) => {
+  if (!fromBar(event) || typeof input !== "string" || !input.trim()) return;
+  if (waylandOnly) return waylandCommand(event, input);
+  wakeCapture?.listener.reset();
+  return submitRequest(input, editor);
 });
 const picked = (option) =>
   `${choice.request}\nAsked “${choice.question}”, they answered: ${option}`;
@@ -5051,7 +5779,10 @@ let updateSequence = 0;
 ipcMain.on("next", (event, act, updateRequest) => {
   if (event.sender !== bar?.webContents || typeof act !== "string") return;
   // “Stop” below a pause ends that work.
-  if (act === "dismiss" && updateRequest === undefined) underway = null;
+  if (act === "dismiss" && updateRequest === undefined) {
+    underway = null;
+    if (!recovery) persistTasks({ active: null });
+  }
   if (act === "update" || act === "dismiss") {
     if (updateRequest !== updateSequence) return;
     const answer = confirmUpdate;
@@ -5059,6 +5790,13 @@ ipcMain.on("next", (event, act, updateRequest) => {
     return answer?.(act === "update");
   }
   if (waylandOnly) return;
+  if (act === "recover:dismiss") return dismissRecovery();
+  if (act === "recover:defer") return;
+  if (act === "recover:carry") return void carryOnRecovery();
+  if (act === "recover:pick:0") return void carryOnRecovery({ pick: 0 });
+  if (act === "recover:pick:1") return void carryOnRecovery({ pick: 1 });
+  if (act === "recover:pick:active")
+    return void carryOnRecovery({ pick: "active" });
   if (act === "asks:seen") return write({ ...config, asksLess: true });
   if (act === "daily:on") {
     // The message is on screen, so checks can start. Seeing an old one must
@@ -5101,10 +5839,10 @@ ipcMain.on("next", (event, act, updateRequest) => {
   }
   if (act !== "retry" && act !== "carry") return;
   // A stale retry for a local lesson must not reopen the microphone.
-  if (lesson || request === null) return;
+  if (lesson || request === null || busy || reviewing()) return;
   // A live conversation has no words to repeat.
   if (!request) return ui("listen");
-  const { text, number } = request;
+  const { text, number, task } = request;
   if (request.inspect) {
     // Look again is a read-only turn. Never replay a workflow or numbered
     // choice, even if the request was originally routed locally.
@@ -5124,9 +5862,19 @@ ipcMain.on("next", (event, act, updateRequest) => {
   }
   const local =
     number !== undefined || shortcuts.match(text) || isWorkflow(text);
+  if (
+    !local &&
+    task?.connection === taskConnection() &&
+    (act === "carry" || task.steps.length)
+  )
+    return goBack(task);
   return run(act === "retry" || local ? text : goBackTo(text), number);
 });
 async function run(input, command) {
+  if (commandMic.id !== undefined) {
+    discardMicrophone();
+    voice = false;
+  }
   if (desktopCommand(input))
     return end("note", tr("Type computer commands in the bar."));
   if (windowOnly.active && !windowOnly.pin) {
@@ -5156,13 +5904,18 @@ async function run(input, command) {
     setup.open("ai");
     return;
   }
-  if (live) live.interrupt();
-  else cancel();
+  if (!busy || !live?.pauseConversation?.()) {
+    if (live) live.interrupt();
+    else cancel();
+  }
   watchEscape();
   clearTimeout(idleTimer);
   const token = epoch;
+  requestTimings?.start(token);
   busy = true;
   waiting = false;
+  if (!saved && !step && !scrolls && !request?.readOnly)
+    underway = request?.task ?? null;
   ui("busy", true);
   try {
     // Only grant a release window to Enter already held at submission.
@@ -5204,7 +5957,7 @@ async function run(input, command) {
     if (scrolls) {
       await delay(35);
       if (token !== epoch) return;
-      if (scrolls.sure) underway = input;
+      if (scrolls.sure) underway = request?.task ?? null;
       const result = await scrollOn(scrolls);
       if (token === epoch) finish(result);
     } else if (saved) {
@@ -5251,10 +6004,17 @@ async function run(input, command) {
       const client = connect();
       waiting = true;
       // “Look again” only checks the last one.
-      underway = request?.readOnly ? null : (request?.text ?? null);
+      underway = request?.readOnly ? null : (request?.task ?? null);
+      underway?.begin();
+      if (underway) {
+        rememberTaskWindow(underway);
+        persistTasks({ active: underway });
+      }
+      requestTimings?.mark(token, "providerMs");
       const asking = client.ask(input);
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
+      requestTimings?.transfer(token, requestEpoch);
       await asking.catch((e) => {
         if (requestEpoch === epoch) client.fail(e.message);
       });
@@ -5326,6 +6086,13 @@ else
     startedAtLogin = login.launchedAtLogin();
     if (!waylandOnly) login.repair();
     configPath = path.join(app.getPath("userData"), "preferences.json");
+    if (!waylandOnly) {
+      taskStore = new TaskStore({
+        file: path.join(app.getPath("userData"), "tasks.json"),
+        storage: safeStorage,
+      });
+      loadRecovery();
+    }
     pauses.open({
       file: path.join(app.getPath("userData"), "pauses.json"),
       compare: difference,
@@ -5526,6 +6293,9 @@ else
       app.quit();
     });
   });
+app.on("before-quit", () => {
+  if (!recovery) persistTasks({ active: underway });
+});
 app.on("will-quit", () => {
   Speech.ear?.close();
   cleanup();

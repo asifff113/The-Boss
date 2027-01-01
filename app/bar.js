@@ -20,6 +20,11 @@ let prefs,
   hint = "",
   over = false,
   voice = false,
+  microphone,
+  micPress,
+  wakeStarting,
+  wakeEnabledHere = false,
+  wakeReady = false,
   audioReady = false,
   busy = false,
   stream,
@@ -47,9 +52,10 @@ function wantedWidth() {
   // Pointing at the bar shows Settings in the field's room. Growing from the
   // center would move the microphone out from under the pointer.
   const clear = $("clear").hidden ? 0 : $("clear").offsetWidth + 8;
+  const mic = $("go").hidden ? 0 : $("go").offsetWidth + 9;
   if (mode === "idle" && (!hint || input.value))
     return (input.value ? 320 : 240) + clear;
-  if (mode === "listening" && !said) return 190 + clear;
+  if (mode === "listening" && !said) return 190 + clear + mic;
   const style = getComputedStyle(input);
   measure.font = style.font || style.fontSize + " sans-serif";
   const extra = { listening: 180, paused: 88 + $("carry").offsetWidth };
@@ -63,7 +69,8 @@ function wantedWidth() {
       spoken,
       Math.ceil(measure.measureText(said || hint).width) +
         (extra[mode] || 118) +
-        clear,
+        clear +
+        mic,
     ),
   );
 }
@@ -147,13 +154,22 @@ function refresh() {
   const voiceOff =
     !!lesson || prefs?.oneWindow || prefs?.wayland || prefs?.voice === false;
   $("go").hidden =
-    running || recording || ["paused", "done"].includes(mode)
-      ? true
-      : voiceOff && !typed;
+    recording ||
+    mode === "done" ||
+    (running && !micPress?.started && (mode !== "working" || voice)) ||
+    (voiceOff && !typed);
   $("go").classList.toggle("mic", !typed);
   $("go").classList.toggle("stop", typed);
   $("go").replaceChildren(draw(typed ? "send" : "mic"));
-  $("go").title = tr(typed ? "Send" : "Start listening");
+  $("go").title = tr(
+    typed
+      ? "Send"
+      : wakeReady
+        ? "Listening for a command"
+        : microphone?.wake
+          ? "Listening for “Hey TB”"
+          : "Start listening",
+  );
   $("go").setAttribute("aria-label", $("go").title);
   if (mode === "listening") wave.start();
   else wave.stop();
@@ -396,41 +412,134 @@ function releaseDisplay() {
   frameCanvas.width = 0;
   current?.getTracks().forEach((t) => t.stop());
 }
-function reset() {
-  version++;
-  releaseDisplay();
+function releaseMicrophone() {
+  microphone = undefined;
+  wakeReady = false;
   clearTimeout(audioTimer);
   context?.close();
   context = null;
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
-  voice = audioReady = busy = waiting = false;
+  voice = audioReady = waiting = false;
+}
+function reset() {
+  version++;
+  wakeEnabledHere = false;
+  if (micPress) {
+    clearTimeout(micPress.timer);
+    micPress.released = true;
+  }
+  releaseDisplay();
+  releaseMicrophone();
+  busy = false;
   if (!["idle", "done", "paused"].includes(mode)) show("idle");
   refresh();
 }
 // Opening Settings ends listening and screen sharing, also when voice is
 // still connecting.
 function stopListening() {
+  suspendWake();
   if (!voice && starting !== version) return;
   reset();
   sky.send("stop");
 }
-async function startVoice(automatic, trialId) {
+async function startVoice(automatic, trialId, press) {
   const v = version;
-  const session = await sky.invoke("voice", automatic, trialId);
+  const session = await sky.invoke(
+    "voice",
+    automatic,
+    trialId,
+    ...(press ? [true] : []),
+  );
   if (v !== version || !session) return;
-  voice = true;
-  show("listening");
-  const mic = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-  });
-  if (v !== version) {
+  if (press?.released) {
+    sky.send("voiceRelease", session.id, true);
+    return;
+  }
+  if (press) press.id = session.id;
+  await openMicrophone(session, v);
+}
+function wakeUnavailable() {
+  if (mode === "idle") {
+    hint = tr("“Hey TB” needs a microphone and local speech recognition.");
+    announce(hint);
+    refresh();
+  }
+}
+function suspendWake() {
+  if (microphone?.wake) {
+    sky.send("wakeOff", microphone.id);
+    releaseMicrophone();
+    refresh();
+  } else if (wakeStarting) sky.send("wakeOff");
+  wakeStarting = undefined;
+}
+async function beginWake() {
+  if (
+    !wakeEnabledHere ||
+    !prefs?.wakeVoice ||
+    !prefs.voice ||
+    prefs.oneWindow ||
+    prefs.wayland ||
+    !prefs.onboarded ||
+    !prefs.configured ||
+    !["ready", "test"].includes(prefs.permissions?.mic) ||
+    microphone ||
+    wakeStarting ||
+    starting === version ||
+    !$("settings").hidden
+  )
+    return;
+  const attempt = (wakeStarting = {});
+  const v = version;
+  let session;
+  try {
+    session = await sky.invoke("wakeVoice");
+    if (v !== version || wakeStarting !== attempt) {
+      if (session?.id !== undefined) sky.send("wakeOff", session.id);
+      return;
+    }
+    if (session?.unavailable) return wakeUnavailable();
+    if (session) await openMicrophone(session, v);
+  } catch {
+    if (wakeStarting !== attempt) return;
+    suspendWake();
+    wakeUnavailable();
+  } finally {
+    if (wakeStarting === attempt) wakeStarting = undefined;
+  }
+}
+async function openMicrophone(session, v) {
+  microphone = session;
+  const capturing = () => v === version && microphone === session;
+  if (session.wake) refresh();
+  else {
+    voice = true;
+    show("listening");
+  }
+  const mic = await navigator.mediaDevices
+    .getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+      },
+    })
+    .catch((error) => {
+      if (capturing()) throw error;
+    });
+  if (!mic) return;
+  if (!capturing()) {
     mic.getTracks().forEach((t) => t.stop());
     return;
   }
   stream = mic;
   function audioFailed() {
-    if (v !== version) return;
+    if (!capturing()) return;
+    if (session.wake) {
+      suspendWake();
+      return wakeUnavailable();
+    }
     sky.send("stop", "microphone");
     // Drop queued audio and release capture before the main process replies.
     reset();
@@ -442,35 +551,41 @@ async function startVoice(automatic, trialId) {
   // after permission is granted, and avoid scheduling a timer per block.
   let lastBlock = performance.now();
   function checkAudio() {
-    if (v !== version) return;
+    if (!capturing()) return;
     const remaining = 5000 - (performance.now() - lastBlock);
     if (remaining <= 0) return audioFailed();
     audioTimer = setTimeout(checkAudio, remaining);
   }
   checkAudio();
   const rate = session.rate || 24000;
-  context = new AudioContext({ sampleRate: rate });
-  await context.audioWorklet.addModule("audio.js");
-  if (v !== version) return;
-  const processor = new AudioWorkletNode(context, "pcm");
+  const audioContext = (context = new AudioContext({ sampleRate: rate }));
+  await audioContext.audioWorklet.addModule("audio.js").catch((error) => {
+    if (capturing()) throw error;
+  });
+  if (!capturing()) return;
+  const processor = new AudioWorkletNode(audioContext, "pcm");
   processor.onprocessorerror = audioFailed;
   processor.port.onmessage = ({ data }) => {
-    if (!voice || v !== version) return;
+    if (!capturing()) return;
     if (data?.byteLength !== rate / 25) return audioFailed();
     lastBlock = performance.now();
+    if (session.wake) return sky.send("wakeAudio", data, session.id);
     if (!audioReady) {
       audioReady = true;
       refresh();
     }
     wave.set(loudness(data));
-    sky.send("audio", data);
+    if (session.id === undefined) sky.send("audio", data);
+    else sky.send("audio", data, session.id);
   };
-  context
+  audioContext
     .createMediaStreamSource(stream)
     .connect(processor)
-    .connect(context.destination);
-  await context.resume();
-  if (v === version && session.capture) {
+    .connect(audioContext.destination);
+  await audioContext.resume().catch((error) => {
+    if (capturing()) throw error;
+  });
+  if (capturing() && session.capture) {
     try {
       await capture();
     } catch (error) {
@@ -503,13 +618,14 @@ let starting;
 // Stop clears the bar before a startup error shows. Only a new message or
 // request may replace that error.
 let startErrorTimer;
-async function beginVoice(automatic = false, trialId) {
+async function beginVoice(automatic = false, trialId, press) {
   if (lesson || starting === version) return;
+  suspendWake();
   clearTimeout(startErrorTimer);
   if ($("sheet").dataset.kind === "offer") closeSheet();
   const requested = (starting = version);
   try {
-    await startVoice(automatic, trialId);
+    await startVoice(automatic, trialId, press);
   } catch (e) {
     // Stop can close the AudioContext while addModule is still loading.
     // A cancelled start must never shut down the next recording.
@@ -517,9 +633,46 @@ async function beginVoice(automatic = false, trialId) {
     sky.send("stop");
     startErrorTimer = setTimeout(() => fail(e), 60);
   } finally {
-    if (starting === requested) starting = undefined;
+    if (starting === requested) {
+      starting = undefined;
+      if (!microphone && wakeEnabledHere && prefs?.wakeVoice) void beginWake();
+    }
   }
 }
+// A tap still opens one command. Holding the same button gives an explicit
+// end for someone who needs to pause mid-sentence.
+const microphoneButton = $("go");
+microphoneButton.onpointerdown = (event) => {
+  if (voice || micPress || event.button !== 0 || input.value.trim()) return;
+  const press = (micPress = { pointer: event.pointerId });
+  microphoneButton.setPointerCapture(event.pointerId);
+  press.timer = setTimeout(() => {
+    press.started = true;
+    void beginVoice(false, undefined, press);
+  }, 300);
+};
+function releasePress(event) {
+  const press = micPress;
+  if (press?.pointer !== event.pointerId) return;
+  clearTimeout(press.timer);
+  const cancelled = press.released || event.type !== "pointerup";
+  press.released = true;
+  if (press.id !== undefined) sky.send("voiceRelease", press.id, cancelled);
+  if ((press.started || cancelled) && event.type === "pointerup") {
+    // Pointer release can also produce the normal form-submit click.
+    const preventClick = (click) => click.preventDefault();
+    microphoneButton.addEventListener("click", preventClick, { once: true });
+    setTimeout(() =>
+      microphoneButton.removeEventListener("click", preventClick),
+    );
+  }
+  micPress = undefined;
+  refresh();
+}
+microphoneButton.onpointerup =
+  microphoneButton.onpointercancel =
+  microphoneButton.onlostpointercapture =
+    releasePress;
 // The bar was just opened. Listen, unless there's something to read first or
 // the microphone isn't allowed yet. Opening the bar never asks for that.
 let opened = false,
@@ -528,6 +681,8 @@ let opened = false,
 async function listenOnOpen() {
   if (!opened || !settled) return;
   opened = false;
+  wakeEnabledHere = true;
+  if (prefs.wakeVoice) return beginWake();
   if (
     lesson ||
     prefs.oneWindow ||
@@ -885,6 +1040,27 @@ sky.on("ui", async (name, data) => {
       break;
     case "listening":
       if (voice) show("listening");
+      break;
+    case "microphone-off":
+      if (microphone?.id !== data) break;
+      releaseMicrophone();
+      if (mode === "listening") show("working", tr("Working"));
+      else refresh();
+      if (wakeEnabledHere && prefs?.wakeVoice) void beginWake();
+      break;
+    case "wake-ready":
+      if (!microphone?.wake) break;
+      wakeReady = data === true;
+      if (wakeReady) announce(tr("Listening for a command"));
+      refresh();
+      break;
+    case "wake-off":
+      if (!microphone?.wake || microphone.id !== data) break;
+      releaseMicrophone();
+      refresh();
+      break;
+    case "wake-unavailable":
+      wakeUnavailable();
       break;
     case "answering": {
       clearTimeout(startErrorTimer);

@@ -242,16 +242,19 @@ async function verify() {
     await run('reset(); closeSheet(); show("idle"); 0');
     await wait(200);
   };
-  const listen = async (from = editor) => {
-    await quiet();
-    await person.click(from);
-    await wait(500);
+  const openMic = async () => {
     await person.click(await button("go"));
     await until(
       () => run('voice && audioReady && mode === "listening"'),
       "the microphone",
     );
     await wait(300);
+  };
+  const listen = async (from = editor) => {
+    await quiet();
+    await person.click(from);
+    await wait(500);
+    await openMic();
   };
   const thinking = async () => {
     const before = asked;
@@ -349,14 +352,23 @@ async function verify() {
     }
   });
   words = "hello";
+  await scenario("speech in the room while TB works", {}, async () => {
+    thinks = 3000;
+    await listen();
+    await thinking();
+    await until(() => run("!voice && !stream"), "the microphone to close");
+    await speak(900);
+  });
   await scenario(
-    "a second request right after the first",
+    "opening the microphone again for a second request",
     { text: "hellohello" },
     async () => {
       await listen();
       await speak();
       await until(() => ended.length, "the first end");
       ended.length = 0;
+      await until(() => run('mode === "idle"'), "the microphone button");
+      await openMic();
       await speak();
     },
   );

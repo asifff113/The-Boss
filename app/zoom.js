@@ -26,8 +26,8 @@ const wrongCloseup = {
     "This is a close-up, so nothing but one action at a point in it can run, or a click on a Copy button and then keep. Use wait alone to return to the full screen, and do the rest from there.",
   used: "There are no close-ups left for this request. Decide from the full screen.",
 };
-const desktopTool = (client) =>
-  modelTool(client, typeof client.zoom === "function" ? zoomInstructions : "");
+const desktopTool = (client, canZoom = typeof client.zoom === "function") =>
+  modelTool(client, canZoom ? zoomInstructions : "");
 
 function validRegion(region) {
   const { x, y, w, h } = region ?? {};
@@ -148,6 +148,10 @@ class View {
   constructor(client) {
     this.#client = client;
     this.count = 0;
+  }
+
+  get canZoom() {
+    return !!this.#source && this.count < 3;
   }
 
   async read(current, box) {

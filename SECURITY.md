@@ -69,6 +69,8 @@ On Windows, TB reads the titles of open browser tabs only when a request goes to
 
 On Windows x64, TB also starts Silero VAD, a small speech detector, when you start listening. It gets the microphone's sound in a separate process, answers only whether somebody is speaking, opens no port and saves nothing.
 
+**Listen for “Hey TB”** is optional and off by default. When enabled, the microphone can stay on while the bar is open or a task is working. The wake listener processes speech on this computer and holds clips briefly in memory. It sends only a command addressed to TB through the normal request path, as text. Ambient audio and its transcripts are discarded. **Stop**, hiding the bar, or opening Settings ends wake listening. A review cannot use it to answer a question.
+
 A voice model online is the exception, and only if you choose one there and enter your key. TB then sends each finished clip to `api.groq.com` or `api.openai.com`, with your key, a fixed list of well-known app names and nothing about your computer. In a room where others talk, that can include what they say. OpenAI [says](https://developers.openai.com/api/docs/guides/your-data) it doesn't train on these clips or keep them. Groq [says](https://console.groq.com/docs/your-data) it doesn't keep them by default, but can for up to 30 days to fix problems or look into abuse, unless you turn that off in your account. Your answers to TB's own questions never go there.
 
 Use [trusted local servers](docs/local.md). Disable Ollama cloud features and Studio network sharing for offline use. TB restricts these requests to IPv4 loopback, rejects redirects and checks model metadata. The checks can catch a wrong server or model. They can’t authenticate another program running under your account. Keep other users and untrusted software away from the ports. The initial model and server downloads require internet access.
@@ -81,7 +83,7 @@ If your system is set to use a proxy, TB’s downloads and online connections go
 
 ### While Gemini Live is listening
 
-**Sharing continues through silence.** A private notification or someone talking nearby can become part of the session. TB samples your selected screen at up to one frame per second and sends extra images with typed commands and the results of actions. In text-only mode, it sends images on demand.
+**Sharing continues through silence while the microphone is open.** TB opens it for one command. When the command ends, TB closes the microphone and drops late audio blocks from that opening. The working request can still use the selected screen. TB samples the screen at up to one frame per second while the live request is active and sends extra images with typed commands and the results of actions. In text-only mode, it sends images on demand.
 
 On Windows, the bar uses the current monitor track, playback count and sample time to decide whether to wait briefly for a newer frame. It keeps no extra image. Stop cancels the wait and releases the track. After waiting, TB checks for cancellation and verifies the same track is still live and unmuted before drawing.
 
@@ -208,7 +210,7 @@ When a control reported a state, TB checks it again before a click and checks th
 
 For a request such as “point to the pause button”, TB can check for an exact English text match in a frame it has already shared. The text reader runs locally with bundled files. A match can reposition a visual label. It cannot trigger a click. Treat the marker as a suggestion, especially on a changing screen.
 
-Opening Settings or pressing **Stop** ends sharing. The Google connection keeps its session resumption handle in memory. Read [Google’s data-use terms](https://ai.google.dev/gemini-api/terms) before sharing sensitive content, especially on the free tier.
+Opening Settings or pressing **Stop** ends sharing. The Google connection can keep its session resumption handle in memory after a pause. The next request can use it to reconnect to Google. **Stop** clears the handle. Read [Google’s data-use terms](https://ai.google.dev/gemini-api/terms) before sharing sensitive content, especially on the free tier.
 
 During the voice trial in setup, leaving the step, closing setup or pressing **Stop** cancels any pending request to start listening. The local speech service may finish loading. A late request from the trial can’t start a normal session.
 
@@ -262,6 +264,7 @@ The updater checks the file against the SHA-512 digest in the release metadata. 
 
 - TB ships without provider keys. It encrypts saved keys with Electron’s `safeStorage`. On Linux, it won’t save a key if the only available backend is `basic_text`. You can also use [environment variables](README.md#choose-a-connection). A key you enter in TB while such a variable is set replaces it for that service. The preferences file remembers for which service, not which key.
 - TB keeps the last questions and answers in memory for up to 30 minutes, so a new connection to the same AI and model knows them. They’re never written to disk and end with TB. “Forget everything” erases them.
+- Unfinished tasks, paused tasks, queued instructions, minimal observed action kinds, unresolved sensitive dispatches and safe window identity fields are saved in `tasks.json` in Electron’s user data directory using the same `safeStorage` encryption and atomic `saveFile` writes as settings. If encryption is unavailable or only `basic_text` is available, TB refuses to save the checkpoint in plain text. The record is versioned and bounded, and excludes screenshots, audio, clipboard contents, credentials, API keys, model transcripts and permission grants. On startup, TB waits for you to choose **Carry on** or **Dismiss** before contacting a provider, sharing a screen, switching windows or sending input. A sensitive action that cannot be durably recorded before dispatch pauses instead of running, and one interrupted before confirmation is restored as uncertain and inspected read-only without repeating it. When you resume, the same AI connection can receive those outcomes and whether a sensitive action needs checking. **Stop**, **Dismiss** and confirmed completion remove the saved task.
 - On startup, TB keeps its provider credentials in the main process and removes variables ending in `_API_KEY` from the environment it passes to other apps. This leaves your shell unchanged. If an app needs its own key, launch it separately.
 - Both OpenRouter connections use the same key. Removing it affects both. TrustedRouter, Vercel AI Gateway, DeepSeek, Google and OpenAI each have their own key.
 - TB also stores how far you got in setup, your shortcut, where its icon appears and whether voice is on.

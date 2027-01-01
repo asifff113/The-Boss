@@ -192,6 +192,68 @@ test("Gemini audio keeps its initial control lookup local and skips idle video",
   assert.equal(results(ws)[0].response.output, "Executed\nupdated controls");
 });
 
+for (const provider of ["gemini", "routerlive"]) {
+  test(`${provider} releases an explicit capture and closes it only at speech end`, async (t) => {
+    const complete = [];
+    const { bot, actions } = setup(t, provider, {
+      audioComplete: (id) => complete.push(id),
+    });
+    const ws = await start(bot);
+    bot.audio(Buffer.alloc(bot.rate / 25, 1), 37);
+    await flush();
+    if (bot.direct) {
+      ws.message({ serverContent: { inputTranscription: { text: "Open" } } });
+      assert.deepEqual(complete, []);
+    }
+    bot.endMicrophone();
+    const end = ws.sent.at(-1);
+    if (bot.direct)
+      assert.deepEqual(end, { realtimeInput: { audioStreamEnd: true } });
+    else {
+      assert.equal(end.type, "input_audio_buffer.append");
+      assert.deepEqual(Buffer.from(end.audio, "base64"), Buffer.alloc(14400));
+    }
+    const sent = ws.sent.length;
+    bot.endMicrophone();
+    assert.equal(ws.sent.length, sent);
+    const endpoint = bot.direct
+      ? {
+          serverContent: {
+            inputTranscription: { text: " report", finished: true },
+          },
+        }
+      : { type: "input_audio_buffer.speech_stopped" };
+    ws.message(endpoint);
+    ws.message(endpoint);
+    assert.deepEqual(complete, [37]);
+    bot.audio(Buffer.alloc(bot.rate / 25, 1), 37);
+    bot.endMicrophone();
+    assert.equal(ws.sent.length, sent);
+    assert.deepEqual(actions, []);
+  });
+}
+
+test("a duplicate audio endpoint cannot start a new guarded Gemini turn", async (t) => {
+  const { bot, actions } = setup(t, "gemini", { audioComplete() {} });
+  const ws = await start(bot);
+  bot.audio(Buffer.alloc(bot.rate / 25), 1);
+  await flush();
+  const endpoint = { voiceActivity: { type: "ACTIVITY_END" } };
+  ws.message(endpoint);
+  ws.message({
+    serverContent: {
+      outputTranscription: { text: "Done." },
+      turnComplete: true,
+    },
+  });
+  assert.equal(bot.turn, null);
+  ws.message(endpoint);
+  ws.message({ toolCall: { functionCalls: [call] } });
+  await flush();
+  assert.equal(bot.turn, null);
+  assert.deepEqual(actions, []);
+});
+
 test("a spoken answer cannot use an old monitor, even with identical pixels", async (t) => {
   let version = 1;
   const { bot, actions, errors } = setup(t, "gemini", {
@@ -583,6 +645,65 @@ test("Google refreshes only an idle session and ignores old socket messages", as
   await bot.ask("test");
   ws.message({ toolCall: { functionCalls: [call] } });
   assert.deepEqual(actions, []);
+});
+
+test("Google retains a paused conversation but waits for a new request", async (t) => {
+  let frame = blue;
+  const { bot, actions, cancelled } = setup(t, "gemini", {
+    frame: async () => frame,
+    audioComplete() {},
+  });
+  const first = await start(bot);
+  first.message({
+    sessionResumptionUpdate: { resumable: true, newHandle: "paused-handle" },
+  });
+  await bot.ask("Open old work");
+  assert.equal(bot.pauseConversation(), true);
+  assert.equal(cancelled(), 1);
+  assert.equal(bot.ws, null);
+  assert.equal(bot.turn, null);
+  assert.equal(first.readyState, 3);
+  first.message({ toolCall: { functionCalls: [call] } });
+  assert.deepEqual(actions, []);
+
+  const next = await start(bot);
+  assert.equal(next.sent[0].setup.sessionResumption.handle, "paused-handle");
+  assert.match(
+    next.sent[0].setup.systemInstruction.parts[0].text,
+    /interrupted/,
+  );
+  next.message({ voiceActivity: { type: "ACTIVITY_END" } });
+  next.message({ toolCall: { functionCalls: [call] } });
+  await flush();
+  assert.deepEqual(actions, []);
+
+  frame = red;
+  await bot.ask("Look at this new window");
+  assert.equal(picture(next), "cmVk");
+  next.message({ toolCall: { functionCalls: [call] } });
+  await flush();
+  assert.deepEqual(actions, [label]);
+
+  bot.close();
+  assert.equal(bot.handle, null);
+  assert.equal(bot.pauseConversation(), false);
+  await bot.voiceReady();
+  assert.equal(bot.ws, null);
+});
+
+test("a Google checkpoint starts a fresh session once its handle expires", async (t) => {
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  const { bot } = setup(t);
+  const first = await start(bot);
+  first.message({
+    sessionResumptionUpdate: { resumable: true, newHandle: "expired-handle" },
+  });
+  await bot.ask("Open old work");
+  assert.equal(bot.pauseConversation(), true);
+  now += 10 * 60 * 1000;
+  const next = await start(bot);
+  assert.deepEqual(next.sent[0].setup.sessionResumption, {});
 });
 test("Gemini Live retries a reset before the socket opens, without replaying input", async (t) => {
   const { bot } = setup(t);

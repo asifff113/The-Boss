@@ -778,6 +778,77 @@ test("only the current voice startup error reaches the bar after reset", async (
   }
 });
 
+test("finishing voice input releases its mic but leaves the running task", async () => {
+  let releases = 0;
+  const track = { stop: () => releases++ };
+  const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
+  const { get, processors, sent, submit, ui } = loadBar({
+    getUserMedia: async () => stream,
+    invoke: async (name) => (name === "voice" ? { id: 5, rate: 24000 } : {}),
+  });
+  await submit();
+  const audio = processors[0].port.onmessage;
+  const block = new ArrayBuffer(960);
+  audio({ data: block });
+  await ui("status", "Working");
+  await ui("microphone-off", 5);
+  audio({ data: block });
+  assert.equal(releases, 1);
+  assert.deepEqual(sent, [["audio", block, 5]]);
+  assert.equal(get("stop").hidden, false);
+  assert.equal(get("go").hidden, false);
+});
+
+test("wake listening is opt-in and uses its own local audio channel", async () => {
+  const calls = [];
+  const { ui, read, sent, processors, get } = loadBar({
+    invoke: async (name) => {
+      calls.push(name);
+      return { id: 9, rate: 16000, wake: true };
+    },
+  });
+  read(`settled = true; prefs = { voice: true, onboarded: true, configured: true,
+    permissions: { mic: "ready" } };`);
+  await ui("opened");
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, []);
+  read("prefs.wakeVoice = true");
+  await ui("opened");
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, ["wakeVoice"]);
+  const block = new ArrayBuffer(640);
+  const audio = processors[0].port.onmessage;
+  audio({ data: block });
+  assert.deepEqual(sent, [["wakeAudio", block, 9]]);
+  assert.equal(get("go").title, "Listening for “Hey TB”");
+  await ui("wake-off", 9);
+  audio({ data: block });
+  assert.equal(sent.length, 1);
+  assert.equal(get("go").title, "Start listening");
+});
+
+test("holding the microphone keeps its button available and submits once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { get, processors, sent } = loadBar({
+    invoke: async (name) => (name === "voice" ? { id: 5, rate: 24000 } : {}),
+  });
+  const mic = get("go");
+  mic.setPointerCapture = () => {};
+  let click;
+  mic.addEventListener = (_, handler) => (click = handler);
+  mic.removeEventListener = () => {};
+  mic.onpointerdown({ pointerId: 1, button: 0 });
+  t.mock.timers.tick(300);
+  await new Promise(setImmediate);
+  assert.equal(processors.length, 1);
+  assert.equal(mic.hidden, false);
+  mic.onpointerup({ type: "pointerup", pointerId: 1 });
+  let suppressed = false;
+  click({ preventDefault: () => (suppressed = true) });
+  assert(suppressed);
+  assert.deepEqual(sent, [["voiceRelease", 5, false]]);
+});
+
 test("the bar keeps setup's trial number with the microphone request", async () => {
   const requests = [];
   const { ui } = loadBar({

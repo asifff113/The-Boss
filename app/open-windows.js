@@ -30,6 +30,43 @@ function windows() {
   const image = kernel.func(
     "int QueryFullProcessImageNameW(void *, uint32_t, void *, _Inout_ uint32_t *)",
   );
+  const times = kernel.func(
+    "int GetProcessTimes(void *, void *, void *, void *, void *)",
+  );
+  function details(window) {
+    if (!window || !exists(window)) return null;
+    const pid = Buffer.alloc(4);
+    owner(window, pid);
+    const id = pid.readUInt32LE();
+    if (!id || id === process.pid) return null;
+    const handle = open(0x1000 /* QUERY_LIMITED_INFORMATION */, 0, id);
+    if (!handle) return null;
+    try {
+      const path = Buffer.alloc(2048);
+      const size = [1024];
+      if (!image(handle, 0, path, size)) return null;
+      const exePath = path.toString("utf16le", 0, size[0] * 2);
+      const file = exePath.split("\\").at(-1);
+      if (!file) return null;
+      const created = Buffer.alloc(8);
+      const unused = Buffer.alloc(8);
+      const started = times(handle, created, unused, unused, unused)
+        ? created.readBigUInt64LE().toString()
+        : "";
+      const text = Buffer.alloc(1024);
+      const title = text.toString("utf16le", 0, read(window, text, 512) * 2);
+      return {
+        handle: String(ffi.address(window)),
+        file,
+        exePath,
+        pid: id,
+        started,
+        title,
+      };
+    } finally {
+      close(handle);
+    }
+  }
   function program(window) {
     const pid = Buffer.alloc(4);
     owner(window, pid);
@@ -66,6 +103,7 @@ function windows() {
       return found;
     },
     active,
+    describe: details,
     exists: (window) => !!exists(window),
     title(window) {
       const text = Buffer.alloc(1024);
@@ -107,7 +145,14 @@ async function bring(
   return false;
 }
 const title = (window) => system().title(window);
+const describe = (window) => {
+  try {
+    return system()?.describe(window) ?? null;
+  } catch {
+    return null;
+  }
+};
 // Its number, for the helper that reads the tabs of a browser.
 const handle = (window) => String(require("koffi").address(window));
 const active = () => system()?.active();
-module.exports = { active, bring, handle, list, title };
+module.exports = { active, bring, describe, handle, list, title };

@@ -854,6 +854,7 @@ const pages = {
         attempt((on) => set("voice", on)),
       ),
       prefs.voice &&
+        !prefs.wakeVoice &&
         toggles(
           tr("Start listening when TB opens"),
           (prefs.hears === "ai" &&
@@ -873,6 +874,15 @@ const pages = {
               )),
           prefs.autoListen,
           attempt((on) => set("autoListen", on)),
+        ),
+      prefs.voice &&
+        toggles(
+          tr("Listen for “Hey TB”"),
+          tr(
+            "Checks for the phrase on this computer while the bar is open or working.",
+          ),
+          prefs.wakeVoice === true,
+          attempt((on) => set("wakeVoice", on)),
         ),
       ...[hearing()].flat(),
       prefs.voice &&
@@ -1318,6 +1328,10 @@ function closeSettings() {
   page = "";
   refresh();
   input.focus();
+  if (prefs?.wakeVoice) {
+    wakeEnabledHere = true;
+    void beginWake();
+  }
 }
 function settingsBack() {
   const back = titles[page]?.[1];

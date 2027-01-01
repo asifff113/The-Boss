@@ -430,7 +430,7 @@ class Speech {
   // The shortest pause is over. A whole command ends the request. Anything
   // else gives the speaker time to go on.
   decide() {
-    if (this.quiet < this.pauseBlocks || this.loud) return;
+    if (this.pushToTalk || this.quiet < this.pauseBlocks || this.loud) return;
     const { pending } = this;
     if (!pending)
       return this.parts.length > guessBlocks ? undefined : this.hear(true);
@@ -442,6 +442,7 @@ class Speech {
     else this.hear(true);
   }
   end() {
+    this.onEnd?.();
     if (this.pending?.stale) this.discardTranscript();
     const { held, wordless, follows, before } = this;
     if (held && !this.pending) this.hear(true);
@@ -591,8 +592,8 @@ class Speech {
         this.attempts++;
         this.hear(false);
       }
-      const paused = !loud && this.quiet >= limit;
-      if (paused || this.parts.length >= longestBlocks) {
+      const paused = !this.pushToTalk && !loud && this.quiet >= limit;
+      if (paused || this.parts.length >= (this.maxBlocks ?? longestBlocks)) {
         this.end();
         this.overflow = !paused;
       } else if (this.recognize) this.decide();

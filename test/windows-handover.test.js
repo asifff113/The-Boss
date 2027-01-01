@@ -142,6 +142,8 @@ function desktop(t, { gap = 8, access } = {}) {
     },
   };
   const ipcMain = new EventEmitter();
+  state.microphoneAudio = (id, bytes) =>
+    ipcMain.emit("audio", { sender: bar.webContents }, bytes, id);
   ipcMain.handle = (name, handler) => {
     if (name === "voice")
       state.startVoice = () => handler({ sender: bar.webContents });
@@ -450,6 +452,9 @@ test("Windows distinguishes listening from a Live request on the same screen str
     return "data:image/jpeg;base64,YWJj";
   };
   const client = desk.api.liveVideo();
+  assert.equal(await client.frame(true, false), "");
+  client.voiceReady = async () => {};
+  await desk.api.listen();
   await client.frame(true, false);
   await client.frame(true, true);
   await client.frame(false, true);
@@ -461,6 +466,19 @@ test("Windows distinguishes listening from a Live request on the same screen str
 });
 
 const lost = "Gemini Live disconnected. Start again to reconnect.";
+test("a desktop pause keeps the Google conversation until Stop", (t) => {
+  const desk = desktop(t);
+  const client = desk.api.liveVideo();
+  client.handle = "fixture-handle";
+  desk.api.stop("Paused · The target changed. Ask again.");
+  assert.equal(client.handle, "fixture-handle");
+  assert.equal(desk.api.connected, true);
+  assert.equal(desk.api.voice, false);
+  desk.api.stop();
+  assert.equal(client.handle, null);
+  assert.equal(desk.api.connected, false);
+});
+
 test("a connection that drops after the answer doesn’t replace it with a problem", async (t) => {
   const desk = desktop(t);
   const connected = () => {
@@ -1976,7 +1994,7 @@ test("a spoken local launch stays local and cannot claim an unverified result", 
   await new Promise(setImmediate);
   assert.deepEqual(desk.opened, ["https://www.google.com"]);
   assert.deepEqual(desk.ended, [{ kind: "note", text: "Did that work?" }]);
-  assert.equal(desk.api.voice, true);
+  assert.equal(desk.api.voice, false);
   desk.api.stop();
 });
 
@@ -2169,13 +2187,17 @@ async function spokenRequest(t, desk = desktop(t)) {
   };
   const client = desk.api.localVoice();
   client.voiceReady = async () => {};
-  await desk.startVoice();
-  await desk.pass(50);
-  const push = (blocks, loud = false) => {
-    const pcm = Buffer.alloc(640, loud ? 20 : 0);
-    for (let i = 0; i < blocks; i++) client.audio(pcm);
+  let id;
+  const rearm = async () => {
+    ({ id } = await desk.startVoice());
+    await desk.pass(50);
   };
-  return { desk, client, push };
+  await rearm();
+  const push = (blocks, loud = false, capture = id) => {
+    const pcm = Buffer.alloc(640, loud ? 20 : 0);
+    for (let i = 0; i < blocks; i++) desk.microphoneAudio(capture, pcm);
+  };
+  return { desk, client, push, rearm };
 }
 
 test("the bar leaves the picture before reviewing a spoken screenshot", async (t) => {
@@ -2259,7 +2281,7 @@ test("only a final standalone spoken Stop closes the session before any picture 
 });
 
 test("a preview or pause after Stop still allows a longer spoken request", async (t) => {
-  const { desk, client, push } = await spokenRequest(t);
+  const { desk, client, push, rearm } = await spokenRequest(t);
   const heard = [];
   client.point = async (text) => {
     heard.push(text);
@@ -2284,7 +2306,8 @@ test("a preview or pause after Stop still allows a longer spoken request", async
     push(100);
     await new Promise(setImmediate);
     assert.equal(heard.at(-1), words);
-    assert.equal(desk.api.voice, true);
+    assert.equal(desk.api.voice, false);
+    await rearm();
   }
   desk.api.stop();
 });
@@ -2305,7 +2328,8 @@ test("a late spoken Stop cannot cancel a newer turn or intercept typed Stop", as
   await new Promise(setImmediate);
   pending.resolve("Stop");
   await new Promise(setImmediate);
-  assert.equal(desk.api.voice, true);
+  assert.equal(desk.api.voice, false);
+  assert(!client.closed);
   reply.resolve('{"answer":"Received","steps":[]}');
   await typed;
   assert.equal(desk.ended.at(-1).text, "Received");
@@ -2816,18 +2840,21 @@ test("Stop ends the scrolling at once", async (t) => {
   assert.equal(desk.sent.length, sent);
 });
 
-test("a spoken stop ends the scrolling and keeps listening", async (t) => {
+test("speech in the room cannot stop a running scroll with its mic closed", async (t) => {
   const { desk, client, push } = await spokenRequest(t);
   desk.driver.scroll = (dy) => desk.sent.push(dy);
   let before;
-  // Time passes by itself while it scrolls, so this is said in the middle.
+  let stopped;
   desk.later(3000, () => {
     before = desk.sent.length;
     client.speech.recognize = async () => "Stop";
     push(10, true);
-    push(59);
+    push(75);
   });
-  desk.later(4500, () => push(1));
+  desk.later(4500, () => {
+    stopped = desk.sent.length;
+    desk.api.stop();
+  });
   client.speech.recognize = async () => "Keep scrolling down";
   push(10, true);
   push(13);
@@ -2835,17 +2862,9 @@ test("a spoken stop ends the scrolling and keeps listening", async (t) => {
   await desk.pass(5000);
   for (let i = 0; i < 20; i++) await new Promise(setImmediate);
   assert(before > 5, String(before));
-  // The sound alone holds it back, before anybody knows the word.
-  assert(desk.sent.length <= before + 1, desk.sent.length + " " + before);
-  assert.equal(desk.api.voice, true);
-  assert.equal(desk.ended.at(-1).text, "Stopped scrolling");
-  // Later, it's about everything again.
-  await desk.pass(7000);
-  push(10, true);
-  push(59);
-  await new Promise(setImmediate);
-  push(1);
-  await new Promise(setImmediate);
+  assert(stopped > before + 1);
+  assert.equal(desk.sent.length, stopped);
+  assert(!desk.ended.some(({ text }) => text === "Stopped scrolling"));
   assert.equal(desk.api.voice, false);
 });
 

@@ -29,7 +29,7 @@ I timed two things separately. **Setup** starts when TB opens the connection and
 
 Google connected sooner in these runs. Once connected, the times overlapped. I wouldn’t rank the providers on four runs apiece, especially since each ran a different model. Your network, screenshot size and even where you pause in a sentence can change the result.
 
-Keep the connection open and you skip the setup delay on your next command. Your mic and screen stay shared during the pause.
+Keeping the connection warm can skip the setup delay on the next command. Current builds close the microphone when the voice input ends. The request can still use the selected screen until it finishes.
 
 ## Did it see the screen change?
 
@@ -78,7 +78,7 @@ When I ran these tests, I couldn’t find a public OpenAI API for the full [Skyd
 
 ## What TB streams
 
-Both Gemini Live connections send microphone audio in 20 ms blocks. While listening, TB checks the selected screen about once a second and skips identical frames. It also takes fresh screenshots for typed requests and after a batch of actions. You have to speak or type to start a task. TB shows the reply as text in the bar.
+Both Gemini Live connections send microphone audio in 20 ms blocks during an open voice command. While listening or actively working, TB checks the selected screen about once a second and skips identical frames. It also takes fresh screenshots for typed requests and after a batch of actions. Open the microphone for another command or type one. TB shows the reply as text in the bar.
 
 On Mac, Windows and X11, live video follows the active window between requests. [Pinning a display](commands.md#your-mouse-and-tb) ends the current session. The choice lasts until you change it or quit TB.
 
@@ -106,6 +106,26 @@ Install the dependencies with `npm ci`, then pick a command.
 | OpenRouter | `npm run test:gemini -- --openrouter` |
 
 The spoken test uses `say` and `afconvert` on macOS. On other platforms, or with `--text`, the script sends a typed request and a red image. Report those timings separately.
+
+### Measure typed requests in TB
+
+Start a reviewed development build with `TB_SAMPLE_TIMES=1`. Run a consistent set of sample requests from the bar. Keep cold starts and requests made with the same connection already open in separate samples. This records the time TB spends on the desktop and includes time spent waiting for an approval.
+
+```powershell
+$env:TB_SAMPLE_TIMES = '1'
+npm start | Where-Object { $_ -like '{"type":"tb-request-timing",*' } |
+  Tee-Object -FilePath tb-timings.log
+```
+
+After quitting TB, summarize the same log offline.
+
+```powershell
+Get-Content tb-timings.log | node scripts/request-timings.js
+```
+
+Each `tb-request-timing` line reports elapsed milliseconds from when the request enters TB’s command runner. The fields are `providerMs` when TB hands the command to its AI connection, `screenMs` when the first request picture is ready for that connection, `planMs` when the first proposed batch tied to a picture reaches the desktop executor, `verifiedActionMs` when TB’s desktop checks first verify a step, and `totalMs` when the request ends. The line reports observed phases only. A handoff to the AI connection may include more work before sending a network request. The helper reports the sample count and nearest-rank 50th and 95th percentiles for each phase by outcome. The `finished` outcome means the command runner completed. Check the result independently when measuring task success.
+
+The timing lines contain only phase names, the outcome and elapsed times. TB prints them locally while the environment variable is enabled.
 
 To measure the app without an API call, run `npm run smoke` in a graphical session. It times a local `label` command from submission to the update of the Electron overlay, before the display refreshes.
 

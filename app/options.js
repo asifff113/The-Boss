@@ -6,6 +6,7 @@ const flag = (value) => typeof value === "boolean";
 const options = {
   voice: flag,
   autoListen: flag,
+  wakeVoice: flag,
   localVoice: flag,
   voiceModel: (value) =>
     ["", "parakeet", "small", "groq", "openai"].includes(value),

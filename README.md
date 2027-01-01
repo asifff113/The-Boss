@@ -27,13 +27,13 @@
 
 ## Download
 
-[TB 0.9.43](https://github.com/asifff113/The-Boss/releases/tag/v0.9.43) · [SHA-256 checksums](https://github.com/asifff113/The-Boss/releases/download/v0.9.43/SHA256SUMS) · [Build from source](#build-from-source)
+[TB 0.9.45](https://github.com/asifff113/The-Boss/releases/tag/v0.9.45) · [SHA-256 checksums](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/SHA256SUMS) · [Build from source](#build-from-source)
 
 | Desktop               | Download                                                                                                                                                                                                                       | First launch                                                                                                             |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| macOS · Apple Silicon | [**Mac installer (.dmg)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.43/TB-0.9.43-mac-arm64.dmg) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.43/TB-0.9.43-mac-arm64.zip)       | Open the DMG and drag TB to Applications.                                                                           |
-| Windows · x64         | [**Windows installer (.exe)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.43/TB-0.9.43-win-x64-Setup.exe) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.43/TB-0.9.43-win-x64.zip) | Run Setup. For the ZIP, extract the whole folder and open `TB.exe`.                                                 |
-| Linux · x64           | [**AppImage**](https://github.com/asifff113/The-Boss/releases/download/v0.9.43/TB-0.9.43-linux-x64.AppImage) · [tar.gz](https://github.com/asifff113/The-Boss/releases/download/v0.9.43/TB-0.9.43-linux-x64.tar.gz)        | Install the [desktop tools](docs/linux.md) and make the AppImage executable. For tar.gz, extract it and run `./tb`. |
+| macOS · Apple Silicon | [**Mac installer (.dmg)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-mac-arm64.dmg) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-mac-arm64.zip)       | Open the DMG and drag TB to Applications.                                                                           |
+| Windows · x64         | [**Windows installer (.exe)**](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-win-x64-Setup.exe) · [ZIP](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-win-x64.zip) | Run Setup. For the ZIP, extract the whole folder and open `TB.exe`.                                                 |
+| Linux · x64           | [**AppImage**](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-linux-x64.AppImage) · [tar.gz](https://github.com/asifff113/The-Boss/releases/download/v0.9.45/TB-0.9.45-linux-x64.tar.gz)        | Install the [desktop tools](docs/linux.md) and make the AppImage executable. For tar.gz, extract it and run `./tb`. |
 
 **The Mac and Windows downloads are signed.** Apple also notarized the Mac app and disk image.
 
@@ -79,7 +79,11 @@ Open TB and follow setup. It tries your microphone, helps you choose an AI, turn
 
 [More about each one](#choose-a-connection) · [Costs](#what-does-it-cost) · [Screenshots](#inside-tb) · [What each company receives](SECURITY.md#what-leaves-your-computer)
 
-Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> (<kbd>⌃</kbd> <kbd>Space</kbd> on a Mac) or choose **Ask TB** from the menu bar or tray. If TB isn’t listening yet, press the microphone. Typing in the bar stops listening. Drag the bar to move it. Point at it to see the settings button. If another app already uses the shortcut, press a new one under **Settings → Shortcut**.
+Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> (<kbd>⌃</kbd> <kbd>Space</kbd> on a Mac) or choose **Ask TB** from the menu bar or tray. Press the microphone to give one command. TB closes it when you finish speaking. To give another instruction while it works, press the microphone again. You can also hold it and release when you finish speaking. Typing in the bar ends the current spoken command. Drag the bar to move it. Point at it to see the settings button. If another app already uses the shortcut, press a new one under **Settings → Shortcut**.
+
+For hands-free commands, turn on **Settings → Voice → Listen for “Hey TB”**. This is off by default. Say **“Hey TB”** followed by one command, or say both together. TB checks for the phrase on this computer. Conversation without it leaves the current task alone. **Stop** or hiding the bar turns the listener off until you reopen the bar.
+
+On Windows, long tasks can continue across model round limits while TB has recent verified progress in the same window. Type **Pause** and use **Carry on** to resume when you’re ready. A task with an uncertain result waits for you to check it.
 
 With several displays, TB works on the one you’re using. To keep it on one, choose **Settings → More → Screen to share until you quit**. You can [keep typing in another app](docs/commands.md#your-mouse-and-tb) while TB reads the screen or presses a supported button.
 
@@ -88,13 +92,13 @@ To have TB ready when you sign in, turn on **Settings → Open at login**. It st
 After quitting, open TB from the Windows Start menu or the Mac Applications folder. On Linux, set up a [launcher shortcut](docs/linux.md#4-open-tb-from-a-launcher). The [Omarchy shortcuts](docs/linux.md#3-set-up-shortcuts-on-omarchy) let you start TB with **Super + Alt + O**.
 
 > [!IMPORTANT]
-> Press **Stop** to end what TB is doing. With local speech recognition, you can also say **Stop** on its own. On Mac and Windows, TB turns speech into text locally by default and starts listening when you open the bar. Hiding it stops listening. When the AI hears you directly, press the microphone to start or turn on **Settings → Voice → Start listening when TB opens**. **A live conversation shares your mic and the selected screen with your AI provider while listening, even when you’re silent.** Close private windows and watch each action. [What leaves your computer?](SECURITY.md)
+> Press **Stop** to end what TB is doing. With the microphone open and local speech recognition on, you can also say **Stop** on its own. On Mac and Windows, TB turns speech into text locally by default and starts listening when you open the bar. Hiding it stops listening. When the AI hears you directly, press the microphone to start or turn on **Settings → Voice → Start listening when TB opens**. **A live connection shares audio while the microphone is open and can still use the selected screen to finish your request.** Close private windows and watch each action. [What leaves your computer?](SECURITY.md)
 
 Where global shortcuts work, press <kbd>Esc</kbd> during a task to stop. Press it again within a second to hide the bar. On Hyprland, use the [stop shortcut](packaging/omarchy/tb.lua) or run `tb --stop`.
 
 **Try “point to the Search button.”** TB checks the active window locally first. When it finds a matching control, it can point without sending a new screenshot to the model. For supported buttons, it can perform a requested click without moving your mouse. [How targeting works](docs/commands.md#how-tb-checks-a-target)
 
-**When does it ask first?** Before it sends, buys, deletes, moves or records something, TB shows exactly what it’s about to do. Press or say **Allow**, or the other button. Paying and deleting need a click or a key. Prefer to approve every click and keystroke? Choose that under **Settings → Ask before**. [What it asks about](SECURITY.md#when-tb-asks-first)
+**When does it ask first?** Before it sends, buys, deletes, moves or records something, TB shows exactly what it’s about to do. Use the review buttons or the keyboard. If the review offers a spoken answer, you can say **Allow** or decline aloud. Paying and deleting need a click or a key. Prefer to approve every click and keystroke? Choose that under **Settings → Ask before**. [What it asks about](SECURITY.md#when-tb-asks-first)
 
 **Prefer to choose by number?** On Mac, Windows or X11, type `show numbers` to label the controls in the active window. If the one you want has a 2 beside it, type `click 2` and check the preview before approving. [Choose a control by number](docs/commands.md#choose-a-control-by-number)
 

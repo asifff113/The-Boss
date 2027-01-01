@@ -1397,9 +1397,17 @@ app
           const keys = [];
           // The transcript stays pending, so send more silence than
           // TB waits for, in 20 ms blocks, before checking the handoff.
-          const speak = () => {
+          const speak = (id) => {
             for (let i = 0; i < 4 + 120; i++)
-              ipcMain.emit("audio", {}, Buffer.alloc(640, i < 4 ? 8 : 0));
+              ipcMain.emit(
+                "audio",
+                {
+                  sender: bar.webContents,
+                  senderFrame: bar.webContents.mainFrame,
+                },
+                Buffer.alloc(640, i < 4 ? 8 : 0),
+                id,
+              );
           };
           try {
             driver.press = (key) => keys.push(key);
@@ -1460,14 +1468,15 @@ app
             target.focus();
             secondLaunch([], false);
             bar.once("hide", () => target.focus());
-            assert(await run('sky.invoke("voice")'));
+            const spoken = await run('sky.invoke("voice")');
+            assert(spoken);
             assert(bar.isVisible() && !bar.isFocused());
             assert(target.isFocused());
 
             // Hold transcription open while the user returns to the bar.
             driver.typing = () => false;
             screen.getCursorScreenPoint = () => ({ x: 1, y: 1 });
-            speak();
+            speak(spoken.id);
             await check('said === "Working"');
             secondLaunch([], false);
             assert(bar.isFocused());

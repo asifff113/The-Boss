@@ -1,7 +1,7 @@
 // Gemini Live uses two different WebSocket protocols. Keep the Google key on
 // Google's endpoint and the OpenRouter bearer token on OpenRouter's endpoint.
 const { tool: baseTool } = require("./commands");
-const { instructions } = require("./realtime");
+const { instructions, trailingSilence } = require("./realtime");
 
 function prompt(preferences) {
   return (
@@ -17,6 +17,8 @@ const nextStep =
 // A spoken request whose answer Google lost. Its words are in the conversation.
 const spokenAgain =
   "Your answer to what I just said got lost, and nothing was done. This is the screen now. Do what I asked.";
+const interruptedRequest =
+  "The previous request was interrupted. Wait for a new request. When it arrives, follow it. Use fresh evidence before assuming what already happened, and never repeat an action with an uncertain outcome.";
 
 // Whether the account has run out, by what the service says about an error. Its
 // words can hold private details, so nobody gets to see them.
@@ -49,7 +51,7 @@ function google(key, model, preferences, tool = baseTool) {
       "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" +
       encodeURIComponent(key),
     rate: 16000,
-    setup: (handle) => ({
+    setup: (handle, interrupted = false) => ({
       setup: {
         model: "models/" + model,
         generationConfig: {
@@ -58,7 +60,15 @@ function google(key, model, preferences, tool = baseTool) {
           // to follow what happens but too blurry to hit a small button.
           mediaResolution: "MEDIA_RESOLUTION_HIGH",
         },
-        systemInstruction: { parts: [{ text: prompt(preferences) }] },
+        systemInstruction: {
+          parts: [
+            {
+              text:
+                prompt(preferences) +
+                (interrupted ? "\n" + interruptedRequest : ""),
+            },
+          ],
+        },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
         realtimeInputConfig: {
@@ -83,6 +93,7 @@ function google(key, model, preferences, tool = baseTool) {
     audio: (data) => ({
       realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data } },
     }),
+    endAudio: () => ({ realtimeInput: { audioStreamEnd: true } }),
     image: (data) => ({
       realtimeInput: { video: { mimeType: "image/jpeg", data } },
     }),
@@ -103,6 +114,9 @@ function google(key, model, preferences, tool = baseTool) {
         resume: e.sessionResumptionUpdate,
         renew: !!e.goAway,
         started: e.voiceActivity?.type === "ACTIVITY_START",
+        audioEnd:
+          e.voiceActivity?.type === "ACTIVITY_END" ||
+          content?.inputTranscription?.finished === true,
         spoken:
           e.voiceActivity?.type === "ACTIVITY_END" ||
           !!content?.inputTranscription?.text?.trim(),
@@ -156,6 +170,10 @@ function router(key, model, preferences, tool = baseTool) {
       },
     }),
     audio: (audio) => ({ type: "input_audio_buffer.append", audio }),
+    endAudio: () => ({
+      type: "input_audio_buffer.append",
+      audio: trailingSilence,
+    }),
     image: (data) =>
       message({
         type: "input_image",
@@ -181,9 +199,13 @@ function router(key, model, preferences, tool = baseTool) {
         case "input_audio_buffer.speech_started":
           return { started: true };
         case "input_audio_buffer.speech_stopped":
-          return { spoken: true };
+          return { spoken: true, audioEnd: true };
         case "conversation.item.input_audio_transcription.completed":
-          return { spoken: !!e.transcript?.trim(), transcript: e.transcript };
+          return {
+            spoken: !!e.transcript?.trim(),
+            transcript: e.transcript,
+            audioEnd: true,
+          };
         case "response.output_audio_transcript.delta":
         case "response.output_text.delta":
           return { delta: e.delta };

@@ -152,6 +152,47 @@ test("a late capture failure cannot close a replacement voice turn", async () =>
   );
 });
 
+test("Realtime releases the microphone once for the matching provider utterance", async (t) => {
+  const completed = [];
+  const { client, ws } = setup({ audioComplete: (id) => completed.push(id) });
+  t.after(() => client.close());
+  ws.open();
+  const speech = (event, item_id) =>
+    ws.emit(
+      "message",
+      JSON.stringify({ type: "input_audio_buffer." + event, item_id }),
+    );
+
+  client.audio(Buffer.alloc(960, 1), 12);
+  speech("speech_started", "first");
+  speech("speech_stopped", "unrelated");
+  assert.deepEqual(completed, []);
+  client.endMicrophone();
+  client.endMicrophone();
+  const inputs = () =>
+    ws.sent.filter((event) => event.type === "input_audio_buffer.append");
+  assert.equal(inputs().length, 2);
+  assert.deepEqual(
+    Buffer.from(inputs()[1].audio, "base64"),
+    Buffer.alloc(14400),
+  );
+  speech("speech_stopped", "first");
+  speech("committed", "first");
+  assert.deepEqual(completed, [12]);
+  client.audio(Buffer.alloc(960), 12);
+  client.endMicrophone();
+  assert.equal(inputs().length, 2);
+  const generation = client.generation;
+  speech("speech_started", "no-capture");
+  assert.equal(client.generation, generation);
+  await tick();
+
+  client.audio(Buffer.alloc(960), 13);
+  speech("speech_started", "second");
+  speech("committed", "second");
+  assert.deepEqual(completed, [12, 13]);
+});
+
 test("a failed preview still closes the current voice turn", async () => {
   const { ws, errors } = setup({
     frame: async () => {

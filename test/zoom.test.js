@@ -562,6 +562,10 @@ for (const provider of ["here", "studio", "ollama"]) {
         ...(provider === "here" ? [{ kind: "task" }] : []),
         { answer: "", steps: [zoom] },
         { answer: "", steps: [click] },
+        ...[1, 2].flatMap(() => [
+          { answer: "", steps: [zoom] },
+          { answer: "", steps: [{ action: "wait", effect: "none" }] },
+        ]),
         provider === "here"
           ? { steps: [mapped] }
           : { answer: "Finished", steps: [] },
@@ -595,12 +599,37 @@ for (const provider of ["here", "studio", "ollama"]) {
       assert.deepEqual(log.errors, []);
       assert.equal(log.done.length, 1);
       if (provider === "here") assert.match(log.done[0], /can’t tell/);
-      assert.deepEqual(log.zooms, [{ box: region, source: full }]);
-      assert.deepEqual(log.actions, [{ frame: updated, steps: [mapped] }]);
-      const [start, detail, end] = requests
-        .slice(-3)
-        .map((x) => JSON.stringify(x));
-      assert.match(start, /zoom/);
+      assert.deepEqual(
+        log.zooms,
+        Array.from({ length: 3 }, () => ({ box: region, source: full })),
+      );
+      const wait = {
+        frame: updated,
+        steps: [{ action: "wait", effect: "none" }],
+      };
+      assert.deepEqual(log.actions, [
+        { frame: updated, steps: [mapped] },
+        wait,
+        wait,
+      ]);
+      const views = requests.slice(provider === "here" ? 1 : 0);
+      assert.deepEqual(
+        views.map(({ messages: [system] }) =>
+          /inspect it first/.test(system.content),
+        ),
+        [true, false, true, false, true, false, false],
+      );
+      assert.deepEqual(
+        views.map(({ messages: [system], format, response_format }) => {
+          const schema = format ?? response_format;
+          return /"zoom"/.test(
+            schema ? JSON.stringify(schema) : system.content,
+          );
+        }),
+        [true, false, true, false, true, false, false],
+      );
+      const detail = JSON.stringify(views[1]);
+      const end = JSON.stringify(views.at(-1));
       assert(detail.includes(closeup.split(",")[1]));
       assert(!detail.includes(updated.split(",")[1]));
       assert(!detail.includes(full.split(",")[1]));

@@ -155,12 +155,13 @@ stateDiagram-v2
   [*] --> Listening: opened with the shortcut, tray or Dock
   Idle --> Listening: microphone
   Idle --> Working: type and press Return
-  Listening --> Working: you stop talking
+  Listening --> Working: you stop talking or release the held microphone button
   Listening --> Idle: nothing heard
   Working --> Asking: the next action could cost something
   Asking --> Working: Allow
   Asking --> Idle: no, or 24 seconds
   Working --> Paused: open the bar or use an input the task needs
+  Working --> Listening: press the microphone for another request
   Paused --> Working: Carry on
   Working --> Reply
   Working --> Done
@@ -176,7 +177,7 @@ Stop works from every state and goes straight to Idle.
 | --- | --- | --- | --- |
 | Idle | It opens and listening is off, or Stop was pressed. Pointing at it reveals Settings without moving the microphone | The shortcut or Escape hides it | `bar` |
 | Typing | Someone types | They press Return or Escape | `bar-typing` |
-| Listening | The bar opens, or the microphone is pressed. Never in the tray or at login | They stop talking for a moment, or start typing | `bar-listening` |
+| Listening | The bar opens, or the microphone is pressed. Never in the tray or at login | One spoken command ends, they release the held microphone button, or they start typing | `bar-listening` |
 | Didn’t catch that | Nothing useful was heard | They press the microphone or type | `bar-missed` |
 | Working | There’s something to do. The bar steps aside for the picture and brings Stop back during longer waits | It finishes, asks or is stopped | `bar-working`, `bar-pointer` |
 | Paused | The person opens the bar or uses an input the task needs. On Mac and Windows a voice request can keep reading, pointing or pressing a verified button while they type elsewhere | **Carry on** or Stop, or they type or open the bar again | `bar-paused` |
@@ -265,7 +266,7 @@ Settings opens inside the bar, one page at a time. The × on every page closes i
 | Settings | Eight rows, each with its current value | `settings`, `win-settings` |
 | Your AI | The account, the model, speed on ChatGPT plans, live conversation where it exists. On a local server, **More models** lists and searches without loading any model. Every AI shows its models first and the **Effort** below, also if the service lists a model once for each effort. Switching checks only the new choice and keeps the previous model on failure | `settings-ai`, `settings-ai-google` |
 | Switch AI | First come the services whose key is saved and the server used before. Choosing one checks it and switches, with nothing to paste. Then the setup options. A link below removes a saved key, after a second press. The old AI stays connected until the new one works | `settings-switch` |
-| Voice | On or off, listen when opened. With ChatGPT, whether speech becomes text on this computer. With any other AI, one line says who hears you | `settings-voice`, `settings-voice-chatgpt`, `settings-voice-google` |
+| Voice | On or off, listen when opened, or opt in to “Hey TB.” The wake phrase is checked on this computer. With ChatGPT, choose where ordinary speech becomes text. With any other AI, one line says who hears you | `settings-voice`, `settings-voice-chatgpt`, `settings-voice-google` |
 | Ask before | Only when it matters, every click and keystroke, never | `settings-ask`, `settings-ask-never` |
 | Access | Check my computer runs local checks without sending input. Back returns to permissions. Closing before the test starts skips it. A failed check has help and Check again | `settings-access`, `settings-checks`, `settings-checks-off` |
 | One window only | In More, turn on the restriction. Focus the window, open the bar with the shortcut and type “use this window”. A missing or changed window blocks sharing and input. Turn off the switch to return to screen sharing | `settings-window` |

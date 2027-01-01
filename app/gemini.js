@@ -27,6 +27,7 @@ const { ProxiedSocket } = require("./proxy");
 
 const jpeg = "data:image/jpeg;base64,";
 const frameInterval = 1000;
+const keepCheckpointFor = 10 * 60 * 1000;
 // Google can split a word as easily as it splits two words. Only restore
 // a space at a transcript boundary if the visible text for this same turn
 // agrees character for character. Never use it to interpret a command.
@@ -175,6 +176,11 @@ class Gemini {
   }
   open(retry = true) {
     return new Promise((resolve, reject) => {
+      const interrupted = this.pausedUntil > Date.now();
+      if (this.pausedUntil && !interrupted) {
+        this.pausedUntil = 0;
+        this.handle = null;
+      }
       const { url, headers } = this.wire;
       const ws = (this.ws = new this.Socket(url, {
         headers,
@@ -190,7 +196,7 @@ class Gemini {
           this.disconnect();
         }
       };
-      const setup = () => this.send(this.wire.setup(this.handle));
+      const setup = () => this.send(this.wire.setup(this.handle, interrupted));
       this.finishConnect = resolve;
       this.timeout = setTimeout(
         () => fail("Gemini Live connection timed out."),
@@ -280,6 +286,7 @@ class Gemini {
         if (event.ready && !this.ready) {
           clearTimeout(this.timeout);
           this.ready = true;
+          this.pausedUntil = 0;
           this.finishConnect = null;
           this.screen = new ScreenStream(
             // Whether somebody asked for something, or it's only listening.
@@ -306,10 +313,18 @@ class Gemini {
       if (screen === this.screen) this.fail(e.message);
     });
   }
-  audio(bytes) {
-    if (this.closed || !this.ready) return;
+  audio(bytes, captureId) {
+    if (
+      this.closed ||
+      !this.ready ||
+      (captureId !== undefined && captureId === this.completedCapture)
+    )
+      return;
     const data = Buffer.from(bytes);
     if (data.length !== this.rate / 25) return;
+    if (!this.microphone || this.microphone.id !== captureId)
+      this.microphone = { id: captureId };
+    if (this.microphone.released) return;
     if (!this.streaming) {
       this.streaming = true;
       this.startVideo();
@@ -324,6 +339,18 @@ class Gemini {
       this.loud = isLoud(data) ? this.loud + 1 : 0;
       if (this.loud >= 4) this.barge();
     }
+  }
+  endMicrophone(id = this.microphone?.id) {
+    const microphone = this.microphone;
+    if (
+      !this.ready ||
+      !microphone ||
+      microphone.id !== id ||
+      microphone.released
+    )
+      return;
+    microphone.released = true;
+    this.send(this.wire.endAudio());
   }
   begin() {
     this.turn?.controller.abort();
@@ -422,13 +449,33 @@ class Gemini {
     return readWords(frame, signal);
   }
   async receive(e) {
-    if (e.resume) this.handle = e.resume.resumable ? e.resume.newHandle : null;
+    if (e.resume)
+      this.handle =
+        e.resume.resumable && typeof e.resume.newHandle === "string"
+          ? e.resume.newHandle || null
+          : null;
     if (e.renew) {
       this.renew = true;
       return this.renewIfIdle();
     }
     if (e.cost != null) this.cost?.(e.cost);
-    if (e.started) this.speaking = true;
+    if (e.started) {
+      if (this.audioComplete && !this.microphone) return;
+      this.speaking = true;
+      this.speechMicrophone = this.microphone;
+    }
+    const microphone = this.speechMicrophone ?? this.microphone;
+    const authorizedSpeech = microphone && microphone === this.microphone;
+    if (e.audioEnd) {
+      // Some gateways give only the end event. A transcript fragment alone
+      // never releases the microphone.
+      this.speechMicrophone = null;
+      if (authorizedSpeech) {
+        this.microphone = null;
+        this.completedCapture = microphone.id;
+        this.audioComplete?.(microphone.id);
+      }
+    }
     // The picture after a step can cut Google off in the middle of a sentence.
     // Nobody spoke then, and the answer to that picture is still to come.
     const cut = this.turn;
@@ -449,10 +496,11 @@ class Gemini {
     }
     if (e.spoken && this.streaming) {
       this.speaking = false;
-      if (!this.turn) {
+      if (!this.turn && (!this.audioComplete || authorizedSpeech)) {
         // Video keeps arriving during recognition and planning. A newer
         // layout cannot confirm the target of the first spoken action.
         const turn = this.begin();
+        turn.voice = true;
         turn.requestFrame = this.screen?.previous;
         turn.requestVersion = this.screen?.version;
       }
@@ -460,7 +508,7 @@ class Gemini {
     const turn = this.turn;
     // Never let a frame, a greeting or a late response initiate desktop input.
     if (!turn || turn.preparing) return;
-    if (e.transcript && this.streaming) {
+    if (e.transcript && this.streaming && (!this.audioComplete || turn.voice)) {
       // Google streams input transcription in fragments; OpenRouter sends it whole.
       turn.heard = this.direct
         ? (turn.heard || "") + e.transcript
@@ -713,6 +761,18 @@ class Gemini {
     this.cancel();
     this.done("Listening…");
   }
+  pauseConversation({ cancel = true } = {}) {
+    if (this.closed || !this.direct || !this.handle) return false;
+    this.turn?.controller.abort();
+    this.turn = null;
+    this.speaking = this.streaming = this.renew = false;
+    this.pausedUntil = Date.now() + keepCheckpointFor;
+    if (cancel) this.cancel();
+    // Keep only the provider's handle. A new explicit request can connect;
+    // nothing from the previous socket can start or continue a desktop action.
+    this.disconnect();
+    return true;
+  }
   interrupt() {
     this.turn?.controller.abort();
     this.cancel();
@@ -729,6 +789,7 @@ class Gemini {
     if (!keepDeadline) clearTimeout(this.timer);
     this.screen?.close();
     this.screen = null;
+    this.microphone = this.speechMicrophone = null;
     this.ready = false;
     this.connection = null;
     const ws = this.ws;
@@ -743,6 +804,7 @@ class Gemini {
     this.turn = null;
     this.disconnect();
     this.handle = null;
+    this.pausedUntil = 0;
   }
   fail(message) {
     if (this.closed) return;

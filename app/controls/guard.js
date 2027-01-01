@@ -853,7 +853,7 @@ class Guard {
   async before(
     step,
     check,
-    { requireReview = false, background = false } = {},
+    { requireReview = false, background = false, onDispatch } = {},
   ) {
     const { signal, observation, capture } = this;
     this.cached = null;
@@ -1046,6 +1046,7 @@ class Guard {
       app: app?.id,
     });
     const before = { frame, target: item?.target };
+    if (kind && onDispatch) before.dispatch = () => onDispatch(kind);
     before.place = {
       check,
       box: item && { x: item.left, y: item.top, w: item.w, h: item.h },
@@ -1203,6 +1204,8 @@ class Guard {
         }
       };
       try {
+        // A native helper can change the app before it acknowledges the press.
+        before.dispatch?.();
         ok = await this.access.run("press", { ...item.target, check: last });
       } finally {
         finished = true;
@@ -1719,6 +1722,7 @@ class Guard {
       target,
       checkTakeover,
       still,
+      verified,
     } = {},
   ) {
     if (!mutates(step)) return "";
@@ -2147,6 +2151,13 @@ class Guard {
       beside,
       unverified: this.unverified,
     });
+    if (
+      !this.unverified &&
+      !this.unverifiedClick &&
+      !this.strayed &&
+      (!sent || beside)
+    )
+      verified?.();
     if (sent) return beside ? nearby : uncertainClick;
     return this.unverified
       ? (local ? uncertainClick : uncertain) +

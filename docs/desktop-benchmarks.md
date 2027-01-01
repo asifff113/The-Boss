@@ -25,6 +25,8 @@ Each case checks the exact controls that came up for review, the sequence of cli
 | Replay a learned two-click task after the controls have moved | The saved template has two placeholders. Only **Preview** and **Next** come up for approval and receive input, in that order. |
 | Leave out the second name when running the learned task | Input validation stops the task before the first approval or click. |
 | A second **Next** appears as soon as **Preview** is selected | Only **Preview** is approved and clicked. The new ambiguity stops replay on Page 1. |
+| A draft dialog opens after **Preview**. Its **Save** replaces an identically named button at the same position. | Replay waits for the checked **Draft ready** control, approves the dialog’s **Save** and records one dialog draft. |
+| The draft dialog opens and both **Save** controls are present. | Replay pauses after **Preview**. Neither **Save** is put up for approval and the app records zero drafts. |
 
 The [runner](../scripts/desktop-bench.js) uses the production [workflow parser and replay](../app/workflows.js), [control map](../app/controls/map.js) and [Guard](../app/controls/guard.js). The [test app](../scripts/desktop-bench-fixture.js) supplies synthetic controls, screen changes and outcomes. The runner simulates native accessibility responses, input delivery, approvals and interruptions, with Guard delays disabled. Run the [smoke tests](../scripts/smoke-workflows.js) as well to exercise the app’s command handler. Platform-specific accessibility behavior and provider performance need separate verification.
 
@@ -40,7 +42,7 @@ To start the workflow by voice, pass a reviewed Whisper build folder. For exampl
 npm run bench:desktop:window -- dist/mac-arm64/TB.app/Contents/Resources/whisper
 ```
 
-The [voice runner](../scripts/spoken-workflow.js) plays synthetic speech in 20 ms blocks through the local voice client. It must recognize “Run workflow daily report” and dispatch the saved workflow once without contacting an AI. The [speech server check](../scripts/check-whisper.js) also tests whether “Stop listening” is recognized as a stop command after a restart. Both fixtures use eSpeak NG 1.52.0, English at 165 words per minute, resampled to 16 kHz mono PCM16. No microphone or speech synthesizer is needed to run them.
+The [voice runner](../scripts/spoken-workflow.js) plays synthetic speech in 20 ms blocks through the command microphone and the local voice client. It must recognize “Run workflow daily report” and dispatch the saved workflow once without contacting an AI. While the workflow runs, a second copy of the spoken request goes to the old capture ID. It must reach neither the speech server nor the workflow. The [speech server check](../scripts/check-whisper.js) also tests whether “Stop listening” is recognized as a stop command after a restart. Both fixtures use eSpeak NG 1.52.0, English at 165 words per minute, resampled to 16 kHz mono PCM16. No microphone or speech synthesizer is needed to run them.
 
 CI tests the packaged Mac and Windows speech servers. On Linux, `npm run whisper -- --test-linux` builds the pinned server and downloads its checksum-verified model to `vendor/whisper/linux-<architecture>` for testing only. On an x64 Linux runner, run `xvfb-run -a npm run bench:desktop:window -- vendor/whisper/linux-x64`. Without a folder the workflow starts with a text command on all three platforms.
 
@@ -99,7 +101,7 @@ These runs were on 23 December 2026 on one Mac with an M3 Max, which was busy wi
 
 The commands print one JSON line per case and a summary. The window test then reports the daily report and inventory cases separately. Any mismatch fails the run. A wrong action is an unexpected click or a click on a different control at that point in the sequence. A missing click also fails its case. A false pause is an interruption in a case expected to complete. The gate requires every case to pass, zero wrong actions and zero false pauses.
 
-The timing fields are in milliseconds. They cover replay after setup, including control lookups, simulated approval, and result verification. The summary gives the median and 95th percentile across scenarios. Compare repeated runs on the same machine and with the same runner. Timing is diagnostic and has no pass threshold.
+The timing fields are in milliseconds. They cover replay after setup, including control lookups, simulated approval, the draft dialog’s readiness polling, and result verification. The summary gives the median and 95th percentile across scenarios. Compare repeated runs on the same machine with the same runner and scenario set. Timing is diagnostic and has no pass threshold.
 
 ## Scrolling
 
