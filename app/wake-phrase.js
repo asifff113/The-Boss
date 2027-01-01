@@ -1,17 +1,26 @@
 const { Speech } = require("./speech");
-const { disqualified } = require("./voice-gate");
 
 const rate = 16000;
 const replyFor = 8000;
-const prefix = /^hey[\s,]*t[.\s-]*b(?=$|[\s.,!?;:—-])[\s.,!?;:—-]*/i;
-const mentionsWake = /\bhey[\s,]*t[.\s-]*b\b/i;
+// Local speech recognizers sometimes transcribe "Hey TB" as "Hey TV".
+// Accept both leading wake forms (including compact/punctuated spellings such
+// as "HeyTB", "HeyTV", "Hey, T.B.", and "Hey, T.V.") only at the start of an
+// utterance with a clear word boundary, leaving the remainder intact.
+const target = "t[.\\s-]*[bv]";
+const boundary = "(?=$|[\\s,!?;:—:]|-(?!\\w)|\\.(?=$|[\\s.,!?;:—:]))";
+const prefix = new RegExp(
+  `^hey[\\s,]*${target}${boundary}[\\s.,!?;:—:-]*`,
+  "i",
+);
+const mentionsWake = new RegExp(`\\bhey[\\s,]*${target}${boundary}`, "i");
 
 function wakeCommand(text) {
   const words = text.trim();
   const first = prefix.exec(words);
   if (!first) return undefined;
   let rest = words.slice(first[0].length).trim();
-  // Repeated arming: "Hey TB, Hey TB" -> "" (re-arm); "Hey TB, Hey TB, pause" -> "pause".
+  // Repeated arming: "Hey TB, Hey TB" / "Hey TB, Hey TV" -> "" (re-arm);
+  // "Hey TB, Hey TV, pause" -> "pause".
   for (;;) {
     const again = prefix.exec(rest);
     if (!again) break;
@@ -70,7 +79,7 @@ class WakePhrase {
     }
   }
   hear(text) {
-    if (disqualified(text)) return;
+    if (require("./voice-gate").disqualified(text)) return;
     const addressed = wakeCommand(text);
     if (addressed === "") {
       if (!this.until) this.armed(true);
@@ -105,4 +114,4 @@ class WakePhrase {
   }
 }
 
-module.exports = { WakePhrase, wakeCommand, rate };
+module.exports = { WakePhrase, wakeCommand, mentionsWake, rate };

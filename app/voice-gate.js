@@ -33,6 +33,10 @@
 // confirmation instead of acting silently.
 
 // How long an answer to TB's own question stays eligible.
+const {
+  wakeCommand: defaultWakeCommand,
+  mentionsWake,
+} = require("./wake-phrase");
 const answerFor = 12000;
 // How long after TB spoke or acted a contextual follow-up may refer to it.
 const followFor = 20000;
@@ -61,7 +65,7 @@ const plain = (text) =>
 
 // A command that somebody is reading out or quoting. Nobody asked TB to do it.
 const quoted =
-  /[\u201c\u201d"][^\u201c\u201d"]*[\u201c\u201d"]|\b(?:in quotes|quote|quoted|he said|she said|they said|i said|it says|read(?:s|ing)? (?:out|aloud))\b/i;
+  /[\u201c\u201d"][^\u201c\u201d"]*[\u201c\u201d"]|(?<!\w)[\u2018'][^\u2018'\u2019]+[\u2019'](?!\w)|\b(?:in quotes|quote|quoted|he said|she said|they said|i said|it says|read(?:s|ing)? (?:out|aloud))\b/i;
 // Two people talking at once, or a sentence that was cut off and continued.
 const overlap =
   /\b(?:and then (?:he|she|they) (?:said|asked)|but (?:he|she|they) (?:said|asked))\b/i;
@@ -89,9 +93,6 @@ const smallTalk =
 // Names TB as the addressee.
 const named = /\b(?:tb|t\.b\.|the boss)\b/;
 const leadingNamed = /^(?:t[.\s-]*b|the boss)\b[\s,:;-]*/i;
-// "Hey TB" in the middle of a sentence is somebody talking about the phrase,
-// not using it.
-const mentionsWake = /\bhey[\s,]*t[.\s-]*b\b/i;
 
 // Verbs that start a request. Never enough on their own.
 const imperative =
@@ -417,7 +418,8 @@ function gate({ text, state, hooks = {} }) {
 
   // 2. The wake phrase, exactly as the wake listener has always read it.
   if (state.wakeEnabled) {
-    const addressed = hooks.wakeCommand ? hooks.wakeCommand(said) : undefined;
+    const parseWake = hooks.wakeCommand ?? defaultWakeCommand;
+    const addressed = parseWake(said);
     if (addressed === "")
       return { accept: false, reason: "wake-armed", wake: true };
     if (typeof addressed === "string" && addressed)

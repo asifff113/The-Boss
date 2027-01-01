@@ -348,3 +348,88 @@ test("bare particles and unaddressed stop never count as corrections or commands
   }
   assert.equal(run("TB, stop", established).accept, true);
 });
+
+test("Hey TV alias works when wake listening is enabled and is inactive when disabled", () => {
+  const on = { wakeEnabled: true };
+  // Equivalent TV spellings arm or submit with remainder intact
+  assert.deepEqual(run("Hey TV", on), {
+    accept: false,
+    reason: "wake-armed",
+    wake: true,
+  });
+  assert.equal(run("HeyTV", on).wake, true);
+  assert.equal(run("Hey, T.V.", on).wake, true);
+  assert.equal(run("Hey TB, Hey TV", on).wake, true);
+  assert.equal(run("Hey TB, Hey TV", on).accept, false);
+  assert.equal(run("Hey TV, Hey TB", on).wake, true);
+
+  assert.deepEqual(run("Hey TV, open Calculator", on), {
+    accept: true,
+    method: "wake",
+    text: "open Calculator",
+    reason: "wake",
+  });
+  assert.equal(run("HeyTV, open Calculator", on).text, "open Calculator");
+  assert.equal(run("Hey, T.V., open TV settings", on).text, "open TV settings");
+  assert.equal(run("Hey TV, open TV settings", on).text, "open TV settings");
+
+  // 8-second window expiry
+  assert.equal(
+    run("Open Calculator", { ...on, wakeUntil: now + 8000 }).method,
+    "wake",
+  );
+  assert.equal(
+    run("Open Calculator", { ...on, wakeUntil: now - 1 }).accept,
+    false,
+  );
+
+  // Negative cases never wake TB, even with an open wake window
+  const armedWindow = { wakeEnabled: true, wakeUntil: now + 8000 };
+  for (const text of [
+    "She said 'Hey TV'",
+    'She said "Hey TV"',
+    "She said ‘Hey TV’",
+    "I told him hey TV open calculator",
+    "I told him HeyTV open calculator",
+  ]) {
+    const verdict = run(text, armedWindow);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+  }
+  for (const text of ["The TV is on", "Hey TVGuide", "Hey T.V.Guide"]) {
+    const verdict = run(text, on);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+  }
+
+  // When wake listening is disabled, the Hey TV alias must be completely inactive,
+  // even inside an established persistent session with wake-free enabled.
+  const wakeOffEstablished = {
+    wakeEnabled: false,
+    wakeFree: true,
+    active: false,
+    lastAt: now - 1000,
+    session: {
+      acceptedCount: 2,
+      lastAcceptedAt: now - 1000,
+      lastCompletedAt: now - 500,
+      lastRejectedAt: undefined,
+      sideTalkCount: 0,
+      lastCommand: "Scroll down",
+    },
+  };
+  for (const text of [
+    "Hey TV",
+    "HeyTV",
+    "Hey, T.V.",
+    "Hey TV, open Calculator",
+    "HeyTV, open Calculator",
+    "Hey, T.V., open TV settings",
+    "Hey TB, Hey TV",
+  ]) {
+    const verdict = run(text, wakeOffEstablished);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+    assert.notEqual(verdict.confirm, true, text);
+  }
+});

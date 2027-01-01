@@ -10,7 +10,7 @@ function speak(listener) {
 }
 const flush = () => new Promise(setImmediate);
 
-test("only a leading, separate Hey TB counts as addressing TB", () => {
+test("only a leading, separate Hey TB or Hey TV counts as addressing TB", () => {
   assert.equal(wakeCommand("Hey, T. B., pause that."), "pause that.");
   assert.equal(wakeCommand("Hey, T.B., pause that."), "pause that.");
   assert.equal(wakeCommand("HeyTB, pause that."), "pause that.");
@@ -18,15 +18,109 @@ test("only a leading, separate Hey TB counts as addressing TB", () => {
   assert.equal(wakeCommand("Hey TB!"), "");
   assert.equal(wakeCommand("Hey TB, Hey TB"), "");
   assert.equal(wakeCommand("Hey TB, hey TB, pause."), "pause.");
+
+  // Equivalent TV spellings and intact remainder
+  assert.equal(wakeCommand("Hey TV"), "");
+  assert.equal(wakeCommand("HeyTV"), "");
+  assert.equal(wakeCommand("Hey, T.V."), "");
+  assert.equal(wakeCommand("Hey, T. V., pause that."), "pause that.");
+  assert.equal(wakeCommand("Hey TV, open Calculator"), "open Calculator");
+  assert.equal(wakeCommand("HeyTV, open Calculator"), "open Calculator");
+  assert.equal(wakeCommand("Hey, T.V., open Calculator"), "open Calculator");
+  assert.equal(wakeCommand("Hey TV, open TV settings"), "open TV settings");
+  assert.equal(wakeCommand("HeyTV, open TV settings"), "open TV settings");
+  assert.equal(wakeCommand("Hey, T.V., open TV settings"), "open TV settings");
+  assert.equal(wakeCommand("Hey TB, Hey TV"), "");
+  assert.equal(wakeCommand("Hey TV, Hey TB"), "");
+  assert.equal(wakeCommand("Hey TB, Hey TV, pause."), "pause.");
+  assert.equal(
+    wakeCommand("Hey TV, Hey TV, open TV settings"),
+    "open TV settings",
+  );
+
   for (const text of [
     "Tell him hey TB",
     "She said hey TB, open calculator",
-    "Hey TV, pause",
+    "The TV is on",
+    "Turn off the TV",
+    "She said 'Hey TV'",
+    'She said "Hey TV"',
+    "She said ‘Hey TV’",
+    "I told him hey TV open calculator",
+    "Hey TVGuide",
+    "Hey T.V.Guide",
+    "Hey TV-guide",
+    "Hey TVs",
     "Hey TBird",
     "hey, pause",
   ]) {
     assert.equal(wakeCommand(text), undefined, text);
   }
+});
+
+test("WakePhrase handles Hey TV arming, inline command, repeated phrases, expiry, and negative cases", async () => {
+  let now = 0;
+  const heard = [
+    "The TV is on",
+    "She said 'Hey TV'",
+    "Hey TVGuide",
+    "Hey TV",
+    "Hey TB, Hey TV",
+    "Open Calculator",
+    "Hey TV, open TV settings",
+    "Hey, T.V.",
+    "Too late command",
+  ];
+  const commands = [];
+  const states = [];
+  const listener = new WakePhrase({
+    transcribe: async () => heard.shift(),
+    command: (text) => commands.push(text),
+    armed: (value) => states.push(value),
+    now: () => now,
+  });
+
+  // Negative cases never wake or submit
+  for (let i = 0; i < 3; i++) {
+    speak(listener);
+    await flush();
+  }
+  assert.deepEqual(commands, []);
+  assert.deepEqual(states, []);
+
+  // "Hey TV" arms; "Hey TB, Hey TV" re-arms without submitting a task
+  speak(listener);
+  await flush();
+  assert.deepEqual(states, [true]);
+  assert.deepEqual(commands, []);
+  now = 5000;
+  speak(listener);
+  await flush();
+  assert.deepEqual(commands, []);
+
+  // Follow-up within 8 s of re-arming (t=10000 <= 5000+8000) submits once and disarms
+  now = 10000;
+  speak(listener);
+  await flush();
+  assert.deepEqual(commands, ["Open Calculator"]);
+  assert.deepEqual(states, [true, false]);
+
+  // Inline "Hey TV, open TV settings" submits remainder intact
+  now = 12000;
+  speak(listener);
+  await flush();
+  assert.deepEqual(commands, ["Open Calculator", "open TV settings"]);
+
+  // "Hey, T.V." arms, then expires after 8 s so late utterance is ignored
+  now = 15000;
+  speak(listener);
+  await flush();
+  assert.deepEqual(states, [true, false, true]);
+  now = 24000;
+  speak(listener);
+  await flush();
+  assert.deepEqual(commands, ["Open Calculator", "open TV settings"]);
+  listener.reset();
 });
 
 test("room conversation keeps the current task running; the wake phrase takes one command", async () => {
