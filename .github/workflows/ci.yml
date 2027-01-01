@@ -100,9 +100,9 @@ jobs:
           run=(node scripts/start.js scripts/spoken-window.js "$RUNNER_TEMP/spoken")
           if [ "$RUNNER_OS" = Linux ]; then
             sudo -n apt-get install -y --no-install-recommends openbox dbus-x11 \
-              at-spi2-core python3-dbus python3-xlib
+              gnome-keyring libsecret-1-0 at-spi2-core python3-dbus python3-xlib
             xvfb-run -a -s "-screen 0 1280x800x24 -nolisten tcp" dbus-run-session -- \
-              bash -c 'openbox & sleep 1; "$@"' bash "${run[@]}"
+              bash -c 'eval "$(printf "\n" | gnome-keyring-daemon --unlock --replace --components=secrets)"; export GNOME_KEYRING_CONTROL; openbox & sleep 1; "$@"' bash "${run[@]}"
           else
             "${run[@]}"
           fi
@@ -205,7 +205,7 @@ jobs:
         run: |
           sudo -n apt-get update -qq
           sudo -n apt-get install -y --no-install-recommends xdotool openbox dbus-x11 \
-            at-spi2-core python3-gi python3-dbus python3-xlib x11-utils x11-xserver-utils \
+            gnome-keyring libsecret-1-0 at-spi2-core python3-gi python3-dbus python3-xlib x11-utils x11-xserver-utils \
             xserver-xorg-core xserver-xorg-video-dummy
           # Electron's sandbox needs user namespaces, which Ubuntu 24.04 limits.
           sudo -n sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -219,5 +219,5 @@ jobs:
           # Only asking again marks the second display as plugged in.
           xrandr | grep -w connected
           mkdir -p "$RUNNER_TEMP/spoken"
-          SCREENS=2 dbus-run-session -- bash -c 'openbox & sleep 1; "$@"' bash \
+          SCREENS=2 dbus-run-session -- bash -c 'eval "$(printf "\n" | gnome-keyring-daemon --unlock --replace --components=secrets)"; export GNOME_KEYRING_CONTROL; openbox & sleep 1; "$@"' bash \
             node scripts/start.js scripts/spoken-window.js "$RUNNER_TEMP/spoken"

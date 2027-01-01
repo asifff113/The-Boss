@@ -45,7 +45,8 @@ video.muted = true;
 // The window is transparent, so it must never be larger than what is drawn.
 // Grow it before the bar grows and shrink it after, or the edges are cut off.
 let size = { width: 240, height: 42 },
-  shrink;
+  shrink,
+  shrinkingWidth = null;
 const measure = document.createElement("canvas").getContext("2d");
 // Something that TB drew is still on the screen.
 let drawing = false;
@@ -87,9 +88,25 @@ function fit() {
   panel.style.width = width + "px";
   const height = panel.offsetHeight;
   if (!height) return;
-  resize(Math.max(width, size.width), Math.max(height, size.height));
-  clearTimeout(shrink);
-  shrink = setTimeout(() => resize(width, panel.offsetHeight || height), 430);
+  // Height has no CSS transition, so shrink it immediately to avoid leaving
+  // an invisible strip below the bar. Keep the 430 ms delay only for width
+  // shrinking, without restarting it on intermediate ResizeObserver frames.
+  resize(Math.max(width, size.width), height);
+  if (width < size.width) {
+    if (shrinkingWidth !== width || !shrink) {
+      shrinkingWidth = width;
+      clearTimeout(shrink);
+      shrink = setTimeout(() => {
+        shrink = null;
+        shrinkingWidth = null;
+        resize(width, panel.offsetHeight || height);
+      }, 430);
+    }
+  } else {
+    clearTimeout(shrink);
+    shrink = null;
+    shrinkingWidth = null;
+  }
 }
 new ResizeObserver(fit).observe(panel);
 // Moving to a shorter display can leave the panel itself unchanged. Fit
