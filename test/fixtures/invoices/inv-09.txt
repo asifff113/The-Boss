@@ -1,0 +1,4 @@
+Invoice Number: INV-1009
+Vendor: Foxtrot Media
+Date: 2026-03-15
+Total: 450.00

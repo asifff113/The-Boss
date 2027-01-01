@@ -1,0 +1,4 @@
+Invoice Number: INV-1004
+Vendor: Cedar & Sons
+Date: 2026-02-09
+Total: €2,500.00

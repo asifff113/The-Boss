@@ -1,0 +1,8 @@
+Invoice Number: INV-1010
+Vendor: Golf Cart Co
+Date: 2026-04-01
+Total: $100.00
+
+=== page ===
+Summary
+Total: $120.00

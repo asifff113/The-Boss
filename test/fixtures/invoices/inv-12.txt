@@ -1,0 +1,4 @@
+Invoice Number: INV-1012
+Vendor: Iris Foods
+Date: sometime last spring
+Total: $55.00

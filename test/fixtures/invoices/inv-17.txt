@@ -1,0 +1,5 @@
+Invoice Number: INV-1017
+Vendor: Maple Works
+Date: 2026-06-01
+Currency: EUR
+Total: $300.00

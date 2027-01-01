@@ -1,0 +1,5 @@
+Invoice Number: INV-1011
+Vendor: Hotel Indigo
+Bill From: Hotel Indigo Ltd
+Date: 2026-04-05
+Total: $210.00

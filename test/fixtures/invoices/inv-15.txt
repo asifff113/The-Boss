@@ -1,0 +1,5 @@
+Invoice Number: INV-1015
+Vendor: Kestrel Air
+Date: 2026-05-09
+Currency: EUR
+Total: 640.00
