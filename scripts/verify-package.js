@@ -144,6 +144,11 @@ function verifyResources(root, electronPlatformName, cpu, projectDir) {
       ...require("../app/whisper")
         .programs("win32", cpu)
         .map((file) => [join(root, "whisper", file), cpu]),
+      ...(cpu === "x64"
+        ? require("../app/tinyasr")
+            .programs("win32", cpu)
+            .map((file) => [join(root, "tinyasr", file), cpu])
+        : []),
       ...ported.map((file) => [join(root, file), "arm64"]),
     ]) {
       const fd = openSync(file, "r");

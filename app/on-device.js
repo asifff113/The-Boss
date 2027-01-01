@@ -3,6 +3,8 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { pipeline } = require("node:stream/promises");
+const { createGunzip } = require("node:zlib");
 const { PackagedServer } = require("./whisper");
 const { download } = require("./download");
 
@@ -90,8 +92,10 @@ class OnDevice {
   saved() {
     let finished = 0,
       partial = 0;
-    for (const { name, size } of this.set.files) {
-      if (this.size(name) === size) finished += size;
+    for (const { name, size, unpack, unpackedSize } of this.set.files) {
+      if (unpack && unpackedSize != null && this.size(unpack) === unpackedSize)
+        finished += size;
+      else if (this.size(name) === size) finished += size;
       else {
         const bytes = this.size(name + ".part");
         if (bytes <= size) partial += bytes;
@@ -148,6 +152,15 @@ class OnDevice {
     this.job = (async () => {
       let before = 0;
       for (const item of this.set.files) {
+        if (
+          item.unpack &&
+          item.unpackedSize != null &&
+          this.size(item.unpack) === item.unpackedSize
+        ) {
+          before += item.size;
+          this.done = before;
+          continue;
+        }
         await download(
           { ...item, url: this.set.source + item.name },
           this.file(item.name),
@@ -164,6 +177,33 @@ class OnDevice {
             },
           },
         );
+        if (item.unpack) {
+          const target = this.file(item.unpack);
+          const temp = target + ".part";
+          this.report("checking");
+          try {
+            await pipeline(
+              fs.createReadStream(this.file(item.name)),
+              createGunzip(),
+              fs.createWriteStream(temp),
+              { signal: controller.signal },
+            );
+            if (
+              item.unpackedSize != null &&
+              fs.statSync(temp).size !== item.unpackedSize
+            )
+              throw Object.assign(Error("Unpacked size mismatch"), {
+                kind: "changed",
+              });
+            fs.renameSync(temp, target);
+            await fs.promises.rm(this.file(item.name), { force: true });
+          } catch (error) {
+            await fs.promises.rm(temp, { force: true });
+            if (controller.signal.aborted)
+              throw Object.assign(Error("Cancelled"), { kind: "cancelled" });
+            throw error;
+          }
+        }
         before += item.size;
       }
     })()
@@ -194,8 +234,12 @@ class OnDevice {
         new Promise((resolve) => setTimeout(resolve, 5000).unref()),
       ]);
     try {
-      for (const { name } of this.set.files)
-        for (const file of [name, name + ".part"])
+      for (const { name, unpack } of this.set.files)
+        for (const file of [
+          name,
+          name + ".part",
+          ...(unpack ? [unpack, unpack + ".part"] : []),
+        ])
           await fs.promises.rm(this.file(file), {
             force: true,
             maxRetries: 5,

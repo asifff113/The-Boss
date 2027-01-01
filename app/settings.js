@@ -179,8 +179,41 @@ const voiceAct = (action, id) =>
     applyPrefs({ ...prefs, voices });
   });
 const downloading = ({ state }) => state === "getting" || state === "checking";
-// Getting one of them, or how far that is.
-function voiceDownload(id, name, model) {
+// Action control shown beside one on-device model row.
+function voiceRowAction(id, name, model) {
+  if (downloading(model))
+    return [btn("sec sm", tr("Cancel"), voiceAct("cancel", id))];
+  if (model.here) {
+    if (!model.removable) return [];
+    return [
+      h(
+        "button.link",
+        {
+          onclick() {
+            if (voiceAsked === id) return voiceAct("remove", id)();
+            voiceAsked = id;
+            applyPrefs(prefs);
+          },
+        },
+        voiceAsked === id
+          ? tr("Delete {size}?", { size: amount(model.done) })
+          : tr("Delete"),
+      ),
+    ];
+  }
+  if (!model.room) return [];
+  return [
+    btn(
+      "sec sm",
+      tr(model.done ? "Resume ({size})" : "Download ({size})", {
+        size: amount(model.total),
+      }),
+      voiceAct("download", id),
+    ),
+  ];
+}
+// Progress or warning shown directly beneath the model it belongs to.
+function voiceRowNote(name, model) {
   if (downloading(model))
     return [
       h(
@@ -196,51 +229,21 @@ function voiceDownload(id, name, model) {
               total: amount(model.total),
             }),
       ),
-      two(btn("sec", tr("Cancel"), voiceAct("cancel", id))),
     ];
   if (model.here) return [];
   const trouble = voiceTrouble[model.state];
   return [
     trouble && tip(tr(trouble), "warn"),
-    model.room
-      ? two(
-          btn(
-            "sec",
-            tr(
-              model.done
-                ? "Resume {name} ({size})"
-                : "Download {name} ({size})",
-              { name, size: amount(model.total) },
-            ),
-            voiceAct("download", id),
-          ),
-        )
-      : tip(
-          tr("Downloading {name} needs {size} GB free.", {
-            name,
-            size: model.needs,
-          }),
-          "warn",
-        ),
+    !model.room &&
+      tip(
+        tr("Downloading {name} needs {size} GB free.", {
+          name,
+          size: model.needs,
+        }),
+        "warn",
+      ),
   ];
 }
-// Deleting takes two presses, and the second one says how much it frees.
-const voiceDelete = (id, name, model) =>
-  model.removable &&
-  !downloading(model) &&
-  h(
-    "button.link",
-    {
-      onclick() {
-        if (voiceAsked === id) return voiceAct("remove", id)();
-        voiceAsked = id;
-        applyPrefs(prefs);
-      },
-    },
-    voiceAsked === id
-      ? tr("Delete {name} and free {size}?", { name, size: amount(model.done) })
-      : tr("Delete {name}", { name }),
-  );
 // Models at a service need the person's own key. The field stays the same one
 // while the page is drawn again, so nothing typed in it gets lost.
 const onlineVoices = {
@@ -293,69 +296,157 @@ function voiceKeyForm() {
   ];
 }
 const onlineVoice = () => onlineVoices[prefs.voices?.chosen]?.name;
+function voiceRow({
+  value,
+  title,
+  detail,
+  selected,
+  disabled,
+  onclick,
+  actions = [],
+  notes = [],
+}) {
+  const radio = h(
+    "button.md",
+    { role: "radio", "aria-checked": String(selected), disabled, onclick },
+    h("i"),
+    h("span", null, title, detail && h("small", null, detail)),
+  );
+  return h(
+    ".voice-row",
+    null,
+    h(
+      ".voice-main",
+      null,
+      radio,
+      actions.length ? h(".voice-act", null, ...actions) : null,
+    ),
+    ...notes.filter(Boolean),
+  );
+}
 function voiceModels() {
   clearTimeout(voiceTimer);
   const { voices } = prefs;
   if (!voices || prefs.hears === "ai") return [];
-  const { whisper, parakeet, small, cloud } = voices;
+  const { whisper, tinyasr, parakeet, small, cloud } = voices;
+  const chosen = voices.chosen === "whisper" ? "" : voices.chosen;
   const problem = cloud[voices.chosen]?.problem;
-  if ([whisper, parakeet, small].some(downloading))
+  if ([whisper, tinyasr, parakeet, small].filter(Boolean).some(downloading))
     voiceTimer = setTimeout(async () => {
       const next = await sky.invoke("settings").catch(() => null);
       if (next && page === "voice") applyPrefs(next);
     }, 500);
-  return [
-    h("p.lab", null, tr("Voice model")),
-    choices(
-      tr("Voice model"),
-      [
-        {
-          value: "",
-          title: "Whisper",
-          detail: tr(whisper.here ? "Comes with TB" : "Download it first."),
-          disabled: !whisper.here,
-        },
-        {
-          value: "parakeet",
-          title: tr("Parakeet by NVIDIA"),
-          detail: tr(
-            parakeet.here
-              ? "More accurate. The voice model of FreeVoice."
-              : "More accurate. The voice model of FreeVoice. Download it first.",
-          ),
-          disabled: !parakeet.here,
-        },
-        {
-          value: "small",
-          title: "Whisper Small",
-          detail: tr(
-            small.here
-              ? "Almost as accurate, but slower"
-              : "Almost as accurate, but slower. Download it first.",
-          ),
-          disabled: !small.here,
-        },
-        ...Object.entries(onlineVoices).map(([id, { name, model }]) => ({
-          value: id,
-          title: tr("{service}, online", { service: name }),
-          detail: tr(
-            cloud[id].ready
-              ? "{model}. Sends your voice to {service}."
-              : "{model}. Sends your voice to {service}. Needs your API key.",
-            { model, service: name },
-          ),
-        })),
-      ],
-      voices.chosen === "whisper" ? "" : voices.chosen,
-      attempt(async (value) => {
+  const localItem = (id, name, value, title, readyDetail, model) => {
+    const busy = downloading(model);
+    const canDownload = !model.here && !busy && model.room;
+    return voiceRow({
+      value,
+      title,
+      detail: tr(
+        model.here
+          ? readyDetail
+          : busy
+            ? model.state === "checking"
+              ? "Checking download…"
+              : "Downloading…"
+            : canDownload
+              ? "{detail} Click to download."
+              : readyDetail,
+        { detail: tr(readyDetail) },
+      ),
+      selected: chosen === value,
+      disabled: !model.here && !canDownload,
+      onclick: attempt(async () => {
         voiceKey = null;
-        if (!cloud[value] || cloud[value].ready)
-          return set("voiceModel", value);
-        askForVoiceKey(value);
-        applyPrefs(prefs);
-        voiceKey.field.focus();
+        if (model.here) return set("voiceModel", value);
+        if (canDownload) return voiceAct("download", id)();
+      }),
+      actions: voiceRowAction(id, name, model),
+      notes: voiceRowNote(name, model),
+    });
+  };
+  const openCloud = (id) =>
+    attempt(async () => {
+      voiceKey = null;
+      if (cloud[id].ready) return set("voiceModel", id);
+      askForVoiceKey(id);
+      applyPrefs(prefs);
+      voiceKey.field.focus();
+    });
+  const rows = [
+    localItem("whisper", "Whisper", "", "Whisper", "Comes with TB", whisper),
+    ...(tinyasr
+      ? [
+          localItem(
+            "tinyasr",
+            "TinyASR",
+            "tinyasr",
+            tr("TinyASR by Telegram"),
+            "Tiny and fast (~36 MB). Runs on your CPU.",
+            tinyasr,
+          ),
+        ]
+      : []),
+    localItem(
+      "parakeet",
+      "Parakeet",
+      "parakeet",
+      tr("Parakeet by NVIDIA"),
+      "More accurate. The voice model of FreeVoice.",
+      parakeet,
+    ),
+    localItem(
+      "small",
+      "Whisper Small",
+      "small",
+      "Whisper Small",
+      "Almost as accurate, but slower",
+      small,
+    ),
+    ...Object.entries(onlineVoices).map(([id, { name, model }]) =>
+      voiceRow({
+        value: id,
+        title: tr("{service}, online", { service: name }),
+        detail: tr(
+          cloud[id].ready
+            ? "{model}. Sends your voice to {service}."
+            : "{model}. Sends your voice to {service}. Needs your API key.",
+          { model, service: name },
+        ),
+        selected: chosen === id,
+        onclick: openCloud(id),
+        actions: prefs.credentials[id]?.saved
+          ? [
+              h(
+                "button.link",
+                { onclick: voiceAct("forget", id) },
+                tr("Remove key"),
+              ),
+            ]
+          : [btn("sec sm", tr("Add key"), openCloud(id))],
       }),
     ),
+  ];
+  const group = h(
+    ".mds",
+    { role: "radiogroup", "aria-label": tr("Voice model") },
+    ...rows,
+  );
+  const radios = [...group.querySelectorAll('[role="radio"]')];
+  group.onkeydown = (event) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[
+      event.key
+    ];
+    if (!step) return;
+    const enabled = radios.filter((node) => !node.disabled);
+    const at = enabled.indexOf(document.activeElement);
+    if (at < 0) return;
+    event.preventDefault();
+    enabled[(at + step + enabled.length) % enabled.length].click();
+  };
+  return [
+    h("p.lab", null, tr("Voice model")),
+    group,
     ...voiceKeyForm(),
     problem &&
       tip(
@@ -365,9 +456,6 @@ function voiceModels() {
         }),
         "warn",
       ),
-    ...voiceDownload("parakeet", "Parakeet", parakeet),
-    ...voiceDownload("small", "Whisper Small", small),
-    ...voiceDownload("whisper", "Whisper", whisper),
     parakeet.shared &&
       tip(
         tr(
@@ -381,22 +469,19 @@ function voiceModels() {
         "button.link",
         {
           onclick: quietly(() =>
+            sky.invoke("openLink", "https://github.com/dkaraush/tinyasr"),
+          ),
+        },
+        tr("About TinyASR"),
+      ),
+      h(
+        "button.link",
+        {
+          onclick: quietly(() =>
             sky.invoke("openLink", "https://github.com/asifff113/freevoice"),
           ),
         },
         tr("About FreeVoice"),
-      ),
-      voiceDelete("parakeet", "Parakeet", parakeet),
-      voiceDelete("small", "Whisper Small", small),
-      voiceDelete("whisper", "Whisper", whisper),
-      ...Object.entries(onlineVoices).map(
-        ([id, { name }]) =>
-          prefs.credentials[id]?.saved &&
-          h(
-            "button.link",
-            { onclick: voiceAct("forget", id) },
-            tr("Remove {service} key", { service: name }),
-          ),
       ),
     ),
   ];
@@ -853,8 +938,30 @@ const pages = {
         prefs.voice,
         attempt((on) => set("voice", on)),
       ),
+      prefs.voice && h(".lab", null, tr("Listening mode")),
+      prefs.voice &&
+        choices(
+          tr("Listening mode"),
+          [
+            {
+              value: "one",
+              title: tr("One command"),
+              detail: tr("Listens once, then turns off."),
+            },
+            {
+              value: "keep",
+              title: tr("Keep listening until I stop"),
+              detail: tr(
+                "One mic session stays open while TB works and after replies.",
+              ),
+            },
+          ],
+          prefs.voiceMode || "one",
+          attempt((value) => set("voiceMode", value)),
+        ),
       prefs.voice &&
         !prefs.wakeVoice &&
+        prefs.voiceMode !== "keep" &&
         toggles(
           tr("Start listening when TB opens"),
           (prefs.hears === "ai" &&
@@ -883,6 +990,16 @@ const pages = {
           ),
           prefs.wakeVoice === true,
           attempt((on) => set("wakeVoice", on)),
+        ),
+      prefs.voice &&
+        prefs.voiceMode === "keep" &&
+        toggles(
+          tr("Accept follow-ups without “Hey TB”"),
+          tr(
+            "Only clearly directed follow-ups. Side conversation stays local and is dropped.",
+          ),
+          prefs.wakeFree !== false,
+          attempt((on) => set("wakeFree", on)),
         ),
       ...[hearing()].flat(),
       prefs.voice &&
@@ -1328,7 +1445,7 @@ function closeSettings() {
   page = "";
   refresh();
   input.focus();
-  if (prefs?.wakeVoice) {
+  if (prefs?.wakeVoice && !persistent) {
     wakeEnabledHere = true;
     void beginWake();
   }

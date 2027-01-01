@@ -2,6 +2,7 @@
 // always stays, unless its files disappear from outside.
 const { OnDevice } = require("./on-device");
 const { parakeet } = require("./voice-model");
+const { tinyasr } = require("./tinyasr");
 const { model, modelDigest } = require("./whisper");
 
 const source =
@@ -27,7 +28,7 @@ const small = {
     },
   ],
 };
-const sets = { whisper: base, parakeet, small };
+const sets = { whisper: base, tinyasr, parakeet, small };
 // Which one takes over if the chosen one isn't here or can't start.
 const order = Object.keys(sets);
 
@@ -49,7 +50,8 @@ class Voices {
     Object.assign(this, { servers, cloud, config, save, use, changed });
     this.installed = installed;
     this.files = {};
-    for (const id of order)
+    this.order = order.filter((id) => servers[id]);
+    for (const id of this.order)
       this.files[id] = new OnDevice({
         ...options,
         folder: folders[id],
@@ -60,11 +62,11 @@ class Voices {
   }
   ready(id) {
     const server = this.servers[id];
-    return server.ready ? server.ready() : server.available();
+    return !!server && (server.ready ? server.ready() : server.available());
   }
   // The first one that's here, apart from `except`.
   other(except) {
-    return order.find((id) => id !== except && this.ready(id));
+    return this.order.find((id) => id !== except && this.ready(id));
   }
   // The model on this computer that was in use before a service was chosen.
   behind() {
@@ -85,7 +87,7 @@ class Voices {
     whisper.incomplete = !this.ready("whisper");
     whisper.deleted = whisper.incomplete && !!whisperDeleted;
     this.chosen = chosen;
-    for (const id of order) this.servers[id].spare = null;
+    for (const id of this.order) this.servers[id].spare = null;
     // Whisper is what the others fall back on, so it has nothing behind it.
     if (chosen !== "whisper")
       this.servers[chosen].spare = this.servers[this.other(chosen)] ?? null;
@@ -95,11 +97,13 @@ class Voices {
       this.use(online);
     } else this.use(this.servers[chosen]);
     // Whisper Small needs seconds, so a quicker one shows the words meanwhile.
-    const quick = ["whisper", "parakeet"].find((id) => this.ready(id));
+    const quick = ["tinyasr", "whisper", "parakeet"].find((id) =>
+      this.ready(id),
+    );
     const { small } = this.servers;
     if (small) small.helper = quick ? this.servers[quick] : null;
     const helper = chosen === "small" && !this.service && quick;
-    for (const id of order)
+    for (const id of this.order)
       if (id !== chosen && id !== helper) this.servers[id].stop();
   }
   // An update brings back every file of TB. Delete Whisper again if somebody
@@ -130,8 +134,12 @@ class Voices {
       throw Error("Download this voice model first.");
   }
   state() {
-    // Choosing is only offered where TB brings the programs for all of them.
-    if (!this.servers.parakeet.available()) return null;
+    // Choosing is only offered where TB brings the programs for another voice model.
+    if (
+      !this.servers.parakeet?.available() &&
+      !this.servers.tinyasr?.available()
+    )
+      return null;
     const found = { chosen: this.service || this.chosen, cloud: {} };
     for (const [id, voice] of Object.entries(this.cloud))
       found.cloud[id] = {
@@ -139,7 +147,7 @@ class Voices {
         ready: voice.ready(),
         problem: voice.problem,
       };
-    for (const id of order) {
+    for (const id of this.order) {
       const { state, done, total, storage, needs } = this.files[id].state();
       const here = this.ready(id);
       // FreeVoice's copy belongs to FreeVoice. TB only reads it.
@@ -191,7 +199,7 @@ class Voices {
     return this.state();
   }
   close() {
-    for (const id of order) this.files[id].close();
+    for (const id of this.order) this.files[id].close();
   }
 }
 module.exports = { Voices, base, small };

@@ -4,7 +4,7 @@ Everything TB does, in one place: what each feature is for, how it behaves, the 
 
 It’s written for someone who joined today. You don’t need to know the code to follow it. If you do want the code, every feature ends with the files and tests behind it.
 
-This guide describes **TB 0.9.45**.
+This guide describes **TB 0.9.47**.
 
 **On this page**
 
@@ -481,7 +481,8 @@ When detecting the start of a local request, TB limits how much a short noise li
 | **VOICE-20** | **Settings → Voice → When you pause** sets how much quiet ends a request: 1.2 seconds, 2 seconds or 3.5 seconds. **Normal** is 2. Words that sound unfinished, such as “open Chrome and”, get 1.5 seconds more. Hold the microphone button to take longer pauses, within the request limit. “Stop” and whole local commands use the shorter pause in tap-to-listen mode. |
 | **VOICE-21** | With Whisper Small, a quicker voice model on the computer shows the words while you talk, if there is one. Whisper Small reads the finished request. |
 | **VOICE-22** | On Windows x64, a loud sound only counts if the speech detector hears a voice in it. This applies to every voice model that TB sends finished requests to, also online, so noise isn’t sent there. TB waits up to 4 seconds for the detector before it listens. A lone “uh”, “ah” or “um” isn’t a request on any system. |
-| **VOICE-23** | **Settings → Voice → Listen for “Hey TB”** is off by default. When on, opening the bar uses local speech recognition to check for “Hey TB” instead of listening for an unrestricted command. You can say the request with the phrase or give one request within eight seconds. Other conversation leaves the active task alone. A pending review cannot be answered through this listener. **Stop**, hiding the bar, and opening Settings end wake listening. The microphone button still gives you a manual command. |
+| **VOICE-23** | **Settings → Voice → Listen for “Hey TB”** is off by default. When on, opening the bar uses local speech recognition (including TinyASR on its own when Whisper is absent) to check for “Hey TB” instead of listening for an unrestricted command. Legitimate leading variants such as “HeyTB” and “Hey, T.B.” count, and “Hey TB, Hey TB” re-arms the eight-second window. Quoted or incidental mentions do nothing. You can say the request with the phrase or give one request within eight seconds. Other conversation leaves the active task alone. A pending review cannot be answered through this listener. **Stop**, hiding the bar, and opening Settings end wake listening in one-command mode. The microphone button still gives you a manual command. |
+| **VOICE-24** | **Settings → Voice → Listening mode** adds **Keep listening until I stop** alongside **One command** (the default). The first mic click opens one 16 kHz capture stream and arms the first command. That stream stays open while TB works, after Done or a reply, when another app takes focus, across model round limits and after recoverable errors. With **Listen for “Hey TB”** off, clicking the mic re-arms one command, and **Accept follow-ups without “Hey TB”** accepts only clearly directed contextual follow-ups on this computer while dropping side conversation, noise and bare imperatives. Clicking **Stop listening** or saying an addressed “Stop listening” closes capture while the task keeps running. Global **Stop**, quit, permission loss and device loss end capture. Late audio and transcripts never affect a newer session. |
 
 ### Screens
 

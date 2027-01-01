@@ -110,6 +110,12 @@
 #clear {
   white-space: nowrap;
 }
+#go.live {
+  box-shadow: inset 0 0 0 2px var(--color-ok);
+}
+#go.armed {
+  box-shadow: inset 0 0 0 2px var(--color-sky);
+}
 
 #sheet,
 #settings {

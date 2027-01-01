@@ -91,10 +91,17 @@ const {
 } = require("./local-services");
 const { DownloadedWhisper, WhisperServer } = require("./whisper");
 const { VoiceModel } = require("./voice-model");
+const { TinyAsrModel } = require("./tinyasr");
 const { Ear } = require("./ear");
 const { Speech } = require("./speech");
 const { CommandMic } = require("./command-mic");
-const { WakePhrase, rate: wakeRate } = require("./wake-phrase");
+const { WakePhrase, wakeCommand, rate: wakeRate } = require("./wake-phrase");
+const { VoiceSession } = require("./voice-session");
+const {
+  gate: voiceGate,
+  stopListening: spokenStopListening,
+  answerFor,
+} = require("./voice-gate");
 const { Voices, small } = require("./voices");
 const {
   CloudVoice,
@@ -343,13 +350,16 @@ function packagedWhisper() {
   const translated = windows && app.runningUnderARM64Translation;
   const server = new WhisperServer(programs, { translated });
   server.incomplete = !server.available();
-  // From source, people may not have built it. An installed app always has it.
-  if (server.incomplete && !app.isPackaged) return;
-  whisper = server;
   // Choosing another voice is only possible where TB brings the program for it.
   const models = path.join(app.getPath("userData"), "models");
+  const tinyasrFolder = path.join(models, "tinyasr");
   const folder = path.join(models, "parakeet");
   const smallFolder = path.join(models, "whisper-small");
+  const tinyasrModel = new TinyAsrModel({
+    dir: packagedPrograms("tinyasr"),
+    folder: tinyasrFolder,
+    words: startApps.names,
+  });
   const voiceModel = new VoiceModel({
     folder,
     supported:
@@ -362,9 +372,19 @@ function packagedWhisper() {
       }),
     words: startApps.names,
   });
+  // From source, people may not have built any local voice engine.
+  if (
+    server.incomplete &&
+    !app.isPackaged &&
+    !tinyasrModel.available() &&
+    !voiceModel.available()
+  )
+    return;
+  whisper = server;
   voices = new Voices({
     servers: {
       whisper,
+      tinyasr: tinyasrModel,
       parakeet: voiceModel,
       small: new DownloadedWhisper(programs, {
         folder: smallFolder,
@@ -382,7 +402,12 @@ function packagedWhisper() {
         }),
       ]),
     ),
-    folders: { whisper: programs, parakeet: folder, small: smallFolder },
+    folders: {
+      whisper: programs,
+      tinyasr: tinyasrFolder,
+      parakeet: folder,
+      small: smallFolder,
+    },
     installed: app.isPackaged,
     config: () => config,
     save: (changes) => write({ ...config, ...changes }),
@@ -402,8 +427,8 @@ function packagedWhisper() {
           stdio: "ignore",
         }),
     });
-    void voices.start();
-  } else usePackagedWhisper(server);
+  }
+  void voices.start();
 }
 let config = {},
   configPath,
@@ -415,6 +440,206 @@ const ui = (name, data) => bar && !bar.isDestroyed() && toBar("ui", name, data);
 const commandMic = new CommandMic((id) => ui("microphone-off", id));
 let wakeCapture;
 let wakeSequence = 0;
+
+// “Keep listening until I stop”: one microphone opening that stays open. Its
+// capture, its sentences and its results are numbered apart, and a result that
+// belongs to an older opening, sentence or state is dropped without touching
+// the task. Only an accepted sentence reaches submitRequest.
+const persistentMic = new VoiceSession({
+  rate: wakeRate,
+  transcribe: (audio, signal) =>
+    transcribe(audio, fetch, signal, tr, { local: true }),
+  onUtterance: (utterance) => hearPersistent(utterance),
+  onFailure: (error) => {
+    if (!persistentMic.open) return;
+    persistentFailures++;
+    // Wait for repeated or missing-model failures before dropping capture.
+    const fatal =
+      error instanceof WhisperUnavailable || persistentFailures >= 2;
+    if (!fatal) return;
+    endPersistent(
+      persistentMic.id,
+      "model",
+      tr("Local speech recognition isn’t ready. Check Voice in Settings."),
+    );
+  },
+});
+const persistentMode = () => config.voiceMode === "keep";
+const hasLocalVoice = () =>
+  !!(
+    voices?.order?.some((id) => voices.ready(id)) ||
+    (whisper && !whisper.incomplete)
+  );
+// What the gate needs to know about the microphone and the work.
+const persistentState = () => ({
+  now: Date.now(),
+  armedUntil: persistentArmed,
+  wakeEnabled: config.wakeVoice === true,
+  wakeUntil: persistentWakeUntil,
+  wakeFree: config.wakeFree !== false,
+  active: busy,
+  lastAt: persistentLastSpoke,
+  question: persistentQuestion,
+});
+let persistentArmed = 0,
+  persistentWakeUntil = 0,
+  persistentLastSpoke = 0,
+  persistentQuestion = null,
+  persistentFailures = 0,
+  persistentWakeTimer;
+// A privacy-sensitive state: reviews, setup, lessons and restart recovery. No
+// sentence is dispatched, and anything still being read is dropped.
+function sensitive() {
+  return !!reviewing() || !!setup?.active || !!recovery || !!lesson;
+}
+function persistentTooltip() {
+  return config.wakeVoice === true
+    ? tr("Listening for “Hey TB”")
+    : tr("Listening until you stop");
+}
+function clearWakeWindow() {
+  clearTimeout(persistentWakeTimer);
+  persistentWakeTimer = undefined;
+  persistentWakeUntil = 0;
+}
+function syncPersistent() {
+  if (!persistentMic.open) return;
+  const now = Date.now();
+  ui("listening-state", {
+    wake: config.wakeVoice === true,
+    wakeFree: config.wakeFree !== false,
+    armed: persistentArmed > now || persistentWakeUntil > now,
+  });
+  if (!busy && !voice) presence?.setToolTip(persistentTooltip());
+}
+// Ends the persistent capture. The task under way is left exactly as it is.
+function endPersistent(
+  id = persistentMic.id,
+  reason = "stopped",
+  message = "",
+) {
+  if (!persistentMic.stop(id)) return;
+  clearWakeWindow();
+  persistentArmed = 0;
+  persistentQuestion = null;
+  persistentFailures = 0;
+  ui("listening-off", { id, reason, message });
+  if (!busy && !voice && !wakeCapture) presence?.setToolTip("TB");
+}
+// Opens the one capture for this mode. It arms the first command itself, so
+// the first click works with the wake phrase turned off.
+async function startPersistent() {
+  if (persistentMic.open) {
+    persistentArmed = Date.now() + 20000;
+    clearWakeWindow();
+    ui("listening-armed", true);
+    return {
+      id: persistentMic.id,
+      rate: wakeRate,
+      persistent: true,
+      armed: true,
+      wake: config.wakeVoice === true,
+      wakeFree: config.wakeFree !== false,
+    };
+  }
+  if (windowOnly.active || waylandOnly || config.voice === false) return;
+  if (!configured()) {
+    setup.open("ai");
+    return;
+  }
+  if (reviewing()) return;
+  closeWakeCapture();
+  if (mac) {
+    try {
+      await requestMicrophone(systemPreferences, null);
+    } catch {
+      const message = tr(
+        "Microphone access is blocked. Allow it in System Settings.",
+      );
+      ui("listening-unavailable", { reason: "permission", message });
+      return { unavailable: true, reason: "permission", message };
+    }
+  }
+  try {
+    await ready("whisper", fetch, undefined, { local: true });
+    await Speech.ear?.listen();
+  } catch {
+    const message = tr(
+      "Local speech recognition isn’t ready. Check Voice in Settings.",
+    );
+    ui("listening-unavailable", { reason: "model", message });
+    return { unavailable: true, reason: "model", message };
+  }
+  if (persistentMic.open) return;
+  const id = persistentMic.start(epoch);
+  // Explicit arming for exactly one utterance.
+  persistentArmed = Date.now() + 20000;
+  clearWakeWindow();
+  persistentFailures = 0;
+  const state = {
+    id,
+    rate: wakeRate,
+    persistent: true,
+    armed: true,
+    wake: config.wakeVoice === true,
+    wakeFree: config.wakeFree !== false,
+  };
+  ui("listening-on", state);
+  presence?.setToolTip(persistentTooltip());
+  return state;
+}
+// One final local transcript. Only a sentence the gate accepts is routed, and
+// then through exactly the path a typed request and the wake listener use.
+function hearPersistent({ text, session }) {
+  if (!persistentMic.open || persistentMic.id !== session || sensitive())
+    return persistentMic.flush();
+  persistentFailures = 0;
+  const verdict = voiceGate({
+    text,
+    state: persistentState(),
+    hooks: { wakeCommand },
+  });
+  // “Hey TB” (or “Hey TB, Hey TB”) opens/refreshes the eight-second window.
+  if (verdict.wake && !verdict.accept) {
+    clearWakeWindow();
+    persistentWakeUntil = Date.now() + 8000;
+    persistentArmed = 0;
+    persistentWakeTimer = setTimeout(() => {
+      if (!persistentMic.open || persistentWakeUntil > Date.now()) return;
+      persistentWakeUntil = 0;
+      ui("listening-armed", persistentArmed > Date.now());
+    }, 8000);
+    persistentWakeTimer.unref?.();
+    return ui("listening-armed", true);
+  }
+  if (!verdict.accept) return;
+  // One explicit utterance, then the arming is spent. The microphone stays on.
+  if (verdict.method === "explicit") {
+    persistentArmed = 0;
+    ui("listening-armed", false);
+  }
+  if (verdict.method === "wake") {
+    clearWakeWindow();
+    ui("listening-armed", false);
+  }
+  if (spokenStopListening({ text: verdict.text, method: verdict.method })) {
+    endPersistent(session, "stopped", tr("Microphone off"));
+    return;
+  }
+  if (spokenStop(verdict.text)) return stop();
+  // Commands that are typed-only stay that way for speech.
+  if (
+    desktopCommand(verdict.text) ||
+    browserCommand(verdict.text) ||
+    learningCommand(verdict.text)
+  ) {
+    ui("listening-note", tr("Type this command in the bar."));
+    return;
+  }
+  persistentMic.retime(epoch);
+  ui("listening-accepted", { text: verdict.text, method: verdict.method });
+  void submitRequest(verdict.text);
+}
 // What the menu says while something happens.
 let doingNow = "";
 const status = (text) => {
@@ -1376,6 +1601,8 @@ const guard = new Guard({
         },
         onStop: () => stop(),
         onVisible: (visible) => {
+          // Nothing said before or during a review can become a request.
+          persistentMic.flush();
           ui("review", visible);
           visibility.review(visible);
         },
@@ -1630,6 +1857,14 @@ function change(name, value) {
     throw Error("Turn on Voice first.");
   write(next);
   if (name === "wakeVoice" && !value) closeWakeCapture();
+  // Changing the mode or model ends the opening that used the old setting.
+  if (["voiceMode", "voice", "voiceModel"].includes(name)) endPersistent();
+  if (["voiceMode", "wakeFree", "autoListen", "wakeVoice"].includes(name)) {
+    persistentArmed = 0;
+    clearWakeWindow();
+    persistentQuestion = null;
+    syncPersistent();
+  }
   if (name === "oneWindow" || name === "shareControls") request = undefined;
   if (name === "automaticUpdates") updates.schedule(value);
   if (name === "show") applyPresence();
@@ -1696,11 +1931,13 @@ function settings() {
     startedAtLogin,
     voice: config.voice !== false,
     wakeVoice: config.wakeVoice === true,
+    voiceMode: config.voiceMode === "keep" ? "keep" : "one",
+    wakeFree: config.wakeFree !== false,
     autoListen: listensOnOpen(config, {
-      voiceHere: !!whisper,
+      voiceHere: hasLocalVoice(),
       direct: hearsDirectly() || !!voices?.service,
     }),
-    packagedVoice: !!whisper,
+    packagedVoice: hasLocalVoice(),
     voices: voices?.state() ?? null,
     speechPause: config.speechPause || "",
     onboarded: !!config.onboarded,
@@ -2875,11 +3112,21 @@ function stop(message = "") {
   // Release the OCR pool with the session; a new one is built on demand.
   closeLabelWorker();
   voice = busy = waiting = holding = false;
+  // Global Stop cancels both work and capture. A recoverable pause or error
+  // keeps persistent listening open so the user can follow up immediately.
+  const micLost =
+    message === "Voice stopped. Check your microphone and try again.";
+  if (!message || micLost)
+    endPersistent(
+      persistentMic.id,
+      micLost ? "device" : "stopped",
+      micLost ? message : "",
+    );
   visibility?.cancelFocus?.();
   visibility?.restore(false);
-  presence?.setToolTip("TB");
+  presence?.setToolTip(persistentMic.open ? persistentTooltip() : "TB");
   globalShortcut.unregister("Escape");
-  ui("reset");
+  ui("reset", persistentMic.open ? { keepListening: true } : undefined);
   if (blocked) {
     request = null;
     end("notice", unsure(tr, blocked, false));
@@ -2894,6 +3141,19 @@ function listeningTip() {
 const ranHere = (request) =>
   !!request && (request.number !== undefined || isWorkflow(request.text));
 function finish(message, kind = "done") {
+  // A wake-free follow-up may refer to what TB just said or did.
+  persistentLastSpoke = Date.now();
+  persistentQuestion =
+    kind === "reply" && /\?\s*$/.test(message ?? "")
+      ? { until: Date.now() + answerFor, text: message, options: [] }
+      : choice?.token === epoch
+        ? {
+            until: Date.now() + answerFor,
+            text: choice.question,
+            options: choice.options,
+          }
+        : null;
+  persistentMic.retime(epoch);
   // The AI found that a later request had changed this one.
   if (request?.task?.since.length && message && isOver(message)) {
     message = tr("Done");
@@ -2941,7 +3201,13 @@ function finish(message, kind = "done") {
   visibility?.restore();
   if (commandMic.id === undefined) voice = false;
   presence?.setToolTip(
-    voice ? listeningTip() : wakeCapture ? tr("Listening for “Hey TB”") : "TB",
+    voice
+      ? listeningTip()
+      : persistentMic.open
+        ? persistentTooltip()
+        : wakeCapture
+          ? tr("Listening for “Hey TB”")
+          : "TB",
   );
   disarm();
   voiceHandoff = undefined;
@@ -3383,7 +3649,7 @@ function asked() {
   if (choice?.token !== epoch) return null;
   const { question, options } = choice;
   // A notice has no sign that TB is still listening.
-  if (voice)
+  if (voice || persistentMic.open)
     return ["reply", [question, ...options.map((o) => "- " + o)].join("\n")];
   const button = (i) => ({ label: options[i], act: "pick:" + i });
   return [
@@ -5192,6 +5458,33 @@ ipcMain.on("hide", () => {
   stop();
   if (!bar.isDestroyed()) hideBar();
 });
+// “Keep listening until I stop”. The capture is one opening for the whole
+// session, so bytes only need to match that opening; the sentence inside it is
+// segmented here, on this computer.
+ipcMain.handle("listening", (event) => {
+  if (!fromBar(event)) return;
+  return startPersistent();
+});
+ipcMain.on("listeningAudio", (event, bytes, id) => {
+  if (!fromBar(event) || id === undefined || !persistentMic.open) return;
+  if (persistentMic.id !== id) return;
+  // Nothing said during a review, setup or a restart-recovery prompt reaches a
+  // task, and nothing buffered from before them survives either.
+  if (sensitive()) return persistentMic.flush();
+  persistentMic.audio(id, bytes);
+});
+// The bar turns the persistent microphone off. The current task keeps running.
+ipcMain.on("listeningOff", (event, id, reason = "stopped", message = "") => {
+  if (!fromBar(event) || id === undefined) return;
+  endPersistent(id, reason, typeof message === "string" ? message : "");
+});
+// Re-arms exactly one utterance while the persistent microphone stays open.
+ipcMain.on("listeningArm", (event, id) => {
+  if (!fromBar(event) || id === undefined || persistentMic.id !== id) return;
+  persistentArmed = Date.now() + 20000;
+  clearWakeWindow();
+  ui("listening-armed", true);
+});
 ipcMain.on("audio", (event, bytes, id) => {
   if (!fromBar(event)) return;
   if (setup?.trial) return setup.audio(bytes);
@@ -5211,6 +5504,7 @@ function wakeAllowed() {
     !setup?.active &&
     !lesson &&
     !commandMic.id &&
+    !persistentMic.open &&
     !bar?.isDestroyed() &&
     (bar?.isVisible() || busy || visibility?.parked)
   );
@@ -5260,7 +5554,13 @@ ipcMain.handle("wakeVoice", async (event) => {
   } catch {
     if (wakeCapture !== capture) return;
     closeWakeCapture(id);
-    return { unavailable: true };
+    return {
+      unavailable: true,
+      reason: "model",
+      message: tr(
+        "Local speech recognition isn’t ready. Check Voice in Settings.",
+      ),
+    };
   }
   if (wakeCapture !== capture || !wakeAllowed() || reviewing()) {
     closeWakeCapture(id);
@@ -5313,6 +5613,7 @@ ipcMain.handle("voice", async (event, automatic = false, trialId, held) => {
     }
     return { capture: false, rate: 16000 };
   }
+  if (persistentMode() && !held) return startPersistent();
   if (commandMic.id !== undefined || reviewing()) return;
   closeWakeCapture();
   if (busy) {
@@ -6050,6 +6351,8 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  endPersistent(persistentMic.id, "quit");
+  closeWakeCapture();
   drawing.clear();
   clearThinkingBar();
   visibility?.cancelFocus?.();
@@ -6128,7 +6431,7 @@ else
     packagedWhisper();
     useConnectorFolder(path.join(app.getPath("userData"), "connector"));
     // Voice works with every model here. Keep the choice of anyone who made one.
-    if (whisper) config = { localVoice: true, ...config };
+    if (hasLocalVoice()) config = { localVoice: true, ...config };
     session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
       if (waylandOnly || req.frame !== bar.webContents.mainFrame)
         return callback(null);

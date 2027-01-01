@@ -12,9 +12,15 @@ const flush = () => new Promise(setImmediate);
 
 test("only a leading, separate Hey TB counts as addressing TB", () => {
   assert.equal(wakeCommand("Hey, T. B., pause that."), "pause that.");
+  assert.equal(wakeCommand("Hey, T.B., pause that."), "pause that.");
+  assert.equal(wakeCommand("HeyTB, pause that."), "pause that.");
+  assert.equal(wakeCommand("HeyTB"), "");
   assert.equal(wakeCommand("Hey TB!"), "");
+  assert.equal(wakeCommand("Hey TB, Hey TB"), "");
+  assert.equal(wakeCommand("Hey TB, hey TB, pause."), "pause.");
   for (const text of [
     "Tell him hey TB",
+    "She said hey TB, open calculator",
     "Hey TV, pause",
     "Hey TBird",
     "hey, pause",
