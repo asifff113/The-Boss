@@ -5,6 +5,7 @@ const { OpenAI } = require("../app/openai");
 const { View, validRegion } = require("../app/zoom");
 const LocalVision = require("../app/local-vision");
 const { InvalidCloseup, tool, validate } = require("../app/commands");
+const windows = process.platform === "win32";
 
 const picture = (text) =>
   "data:image/jpeg;base64," + Buffer.from(text).toString("base64");
@@ -363,29 +364,98 @@ test("after a close-up, a click on Copy can keep the text in the same call", asy
   const keep = { action: "keep", text: "claude", effect: "none" };
   await view.read(current);
   const { prompt } = await view.read(current, view.resolve([zoom]).box);
-  assert.match(prompt, /Copy button here, end the same call with keep/);
-  const { steps } = view.resolve([click, keep]);
-  assert.equal(steps[0].x, 700);
-  assert.deepEqual(steps[1], keep);
-  // Anything else gets one correction, and not even its first step runs.
   const scroll = { action: "scroll", dy: 300, effect: "none" };
   const copy = { action: "press", text: "primary+c", effect: "none" };
-  for (const wrong of [
-    [scroll],
-    [copy],
-    [keep],
-    [click, click],
-    [click, copy],
-    [click, copy, keep],
-  ])
+  if (windows) {
+    assert.match(prompt, /Copy button here, end the same call with keep/);
+    const { steps } = view.resolve([click, keep]);
+    assert.equal(steps[0].x, 700);
+    assert.deepEqual(steps[1], keep);
+    // Anything else gets one correction, and not even its first step runs.
+    for (const wrong of [
+      [scroll],
+      [copy],
+      [keep],
+      [click, click],
+      [click, copy],
+      [click, copy, keep],
+    ])
+      assert.throws(
+        () => view.resolve(wrong),
+        (error) =>
+          error instanceof InvalidCloseup &&
+          /wait alone to return/.test(error.hint),
+        JSON.stringify(wrong),
+      );
+  } else {
+    assert.doesNotMatch(prompt, /\bkeep\b/);
+    for (const unsupported of [[click, keep], [keep], [click, copy, keep]])
+      assert.throws(
+        () => view.resolve(unsupported),
+        /Unsupported action/,
+        JSON.stringify(unsupported),
+      );
+    for (const wrong of [[scroll], [copy], [click, click], [click, copy]])
+      assert.throws(
+        () => view.resolve(wrong),
+        (error) =>
+          error instanceof InvalidCloseup &&
+          /wait alone to return/.test(error.hint) &&
+          !/\bkeep\b/.test(error.hint),
+        JSON.stringify(wrong),
+      );
+  }
+  assert.deepEqual(log.actions, []);
+});
+
+test("non-Windows close-up prompts and correction hints omit keep", async () => {
+  const current = () => true;
+  const keep = { action: "keep", text: "claude", effect: "none" };
+  const scroll = { action: "scroll", dy: 300, effect: "none" };
+
+  for (const platform of ["linux", "darwin"]) {
+    const { callbacks } = setup();
+    const view = new View({
+      ...callbacks,
+      platform,
+      zoom: async () => ({ image: closeup, frame: updated, region }),
+    });
+    await view.read(current);
+    const { prompt } = await view.read(current, view.resolve([zoom]).box);
+    assert.doesNotMatch(prompt, /\bkeep\b/, platform);
     assert.throws(
-      () => view.resolve(wrong),
+      () => view.resolve([scroll]),
       (error) =>
         error instanceof InvalidCloseup &&
-        /wait alone to return/.test(error.hint),
-      JSON.stringify(wrong),
+        /wait alone to return/.test(error.hint) &&
+        !/\bkeep\b/.test(error.hint),
+      platform,
     );
-  assert.deepEqual(log.actions, []);
+    if (windows) {
+      assert.throws(
+        () => view.resolve([click, keep]),
+        (error) =>
+          error instanceof InvalidCloseup && !/\bkeep\b/.test(error.hint),
+        platform,
+      );
+    }
+  }
+
+  const { callbacks } = setup();
+  const winView = new View({
+    ...callbacks,
+    platform: "win32",
+    zoom: async () => ({ image: closeup, frame: updated, region }),
+  });
+  await winView.read(current);
+  const { prompt } = await winView.read(current, winView.resolve([zoom]).box);
+  assert.match(prompt, /Copy button here, end the same call with keep/);
+  assert.throws(
+    () => winView.resolve([scroll]),
+    (error) =>
+      error instanceof InvalidCloseup &&
+      /Copy button and then keep/.test(error.hint),
+  );
 });
 
 test("a wrong step after a close-up is corrected instead of ending the request", async () => {
