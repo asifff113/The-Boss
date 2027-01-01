@@ -212,7 +212,7 @@
     "@resvg/resvg-js": "^2.6.2",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "marked": "18.4.4",
+    "marked": "18.4.5",
     "prettier": "^3.10.3"
   },
   "dependencies": {
