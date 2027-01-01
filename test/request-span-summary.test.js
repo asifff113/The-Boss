@@ -15,6 +15,7 @@ function row(overrides) {
     type,
     route: "model-request",
     run: "warm",
+    trialId: "model-request-0000",
     outcome: "finished",
     totalMs: 100,
     userWaitMs: 10,
@@ -204,4 +205,117 @@ test("a route with no rows is absent and left in coverage", () => {
     summary.coverage.some((entry) => entry.route === "workflow-replay"),
     true,
   );
+});
+
+test("coverage counts distinct matched cold and warm trial IDs", () => {
+  const summary = summarize(buildRows(30));
+  assert.equal(summary.complete, true);
+  for (const route of routes) {
+    assert.deepEqual(summary.routes[route].pairing, {
+      pairs: 30,
+      duplicateObservations: 0,
+      unmatchedObservations: 0,
+      required: 30,
+    });
+  }
+});
+
+test("one repeated pair does not reach the 30-pair requirement", () => {
+  const rows = buildRows(1).flatMap((single) => Array(30).fill(single));
+  const summary = summarize(rows);
+  assert.equal(summary.complete, false);
+  for (const route of routes) {
+    const entry = summary.coverage.find((item) => item.route === route);
+    assert.equal(entry.pairs, 1);
+    assert.equal(entry.required, 30);
+    assert.equal(entry.duplicateObservations, 58);
+    assert.equal(entry.unmatchedObservations, 0);
+  }
+});
+
+test("29 distinct pairs are incomplete and 30 distinct pairs are complete", () => {
+  const incomplete = summarize(buildRows(29));
+  assert.equal(incomplete.complete, false);
+  for (const route of routes) {
+    assert.equal(
+      incomplete.coverage.find((item) => item.route === route).pairs,
+      29,
+    );
+  }
+  assert.equal(summarize(buildRows(30)).complete, true);
+});
+
+test("cold and warm rows with disjoint IDs are not pairs", () => {
+  const rows = buildRows(30).map((single) => ({
+    ...single,
+    trialId: single.trialId + "-" + single.run,
+  }));
+  const summary = summarize(rows);
+  assert.equal(summary.complete, false);
+  for (const route of routes) {
+    const entry = summary.coverage.find((item) => item.route === route);
+    assert.equal(entry.pairs, 0);
+    assert.equal(entry.unmatchedObservations, 60);
+    assert.equal(entry.duplicateObservations, 0);
+  }
+});
+
+test("an unmatched observation is reported without being paired", () => {
+  const rows = buildRows(30);
+  const extra = {
+    ...buildRows(30).find(
+      (single) => single.route === "model-request" && single.run === "warm",
+    ),
+    trialId: "model-request-9999",
+  };
+  const summary = summarize([...rows, extra]);
+  const entry = summary.routes["model-request"].pairing;
+  assert.equal(entry.pairs, 30);
+  assert.equal(entry.unmatchedObservations, 1);
+  assert.equal(summary.complete, true);
+});
+
+test("a non-boolean wrongAction flag is rejected, never counted as false", () => {
+  const summary = summarize([
+    row({ wrongAction: "true" }),
+    row({ trialId: "model-request-0001", wrongAction: 1 }),
+    row({ trialId: "model-request-0002", wrongAction: undefined }),
+    row({ trialId: "model-request-0003" }),
+  ]);
+  assert.deepEqual(summary.rejected, { "invalid-wrongAction": 3 });
+  assert.equal(summary.rejectedRows, 3);
+  assert.equal(summary.routes["model-request"].warm.wrongActions, 0);
+  assert.equal(summary.routes["model-request"].warm.samples, 1);
+});
+
+test("a phase marked both measured and skipped is rejected", () => {
+  assert.deepEqual(normalize(row({ skipped: ["intentMs"] })), {
+    error: "measured-and-skipped-intentMs",
+  });
+  const summary = summarize([row({ skipped: ["intentMs"] })]);
+  assert.deepEqual(summary.rejected, { "measured-and-skipped-intentMs": 1 });
+  assert.equal(summary.rejectedRows, 1);
+  assert.equal("model-request" in summary.routes, false);
+});
+
+test("a duplicate or unknown skipped phase is rejected", () => {
+  assert.deepEqual(normalize(row({ skipped: ["screenMs", "screenMs"] })), {
+    error: "duplicate-skipped-phase",
+  });
+});
+
+test("a trial ID must be a short content-free label", () => {
+  assert.deepEqual(normalize({ ...row(), trialId: undefined }), {
+    error: "invalid-trialId",
+  });
+  assert.deepEqual(normalize({ ...row(), trialId: 7 }), {
+    error: "invalid-trialId",
+  });
+  assert.deepEqual(normalize({ ...row(), trialId: "a".repeat(33) }), {
+    error: "invalid-trialId",
+  });
+  assert.deepEqual(normalize({ ...row(), trialId: "open the invoice" }), {
+    error: "invalid-trialId",
+  });
+  assert.equal(normalize({ ...row(), trialId: "trial_01-A" }).error, undefined);
 });

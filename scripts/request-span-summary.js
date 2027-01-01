@@ -17,6 +17,10 @@ const phases = [
 const runModes = ["cold", "warm"];
 const outcomes = ["finished", "paused", "failed", "stopped"];
 const screenRequired = { "local-command": false };
+// A trial ID is a short, content-free label that links one cold observation
+// with its warm observation. It must never carry a prompt, a transcript or a
+// screen value, so it is limited to a bounded set of plain characters.
+const trialIdPattern = /^[A-Za-z0-9_-]{1,32}$/;
 
 function isTime(value) {
   return Number.isFinite(value) && value >= 0;
@@ -49,10 +53,22 @@ function normalize(row) {
   if (skipped.some((phase) => !phases.includes(phase))) {
     return { error: "unknown-skipped-phase" };
   }
+  if (new Set(skipped).size !== skipped.length) {
+    return { error: "duplicate-skipped-phase" };
+  }
+  if (typeof row.trialId !== "string" || !trialIdPattern.test(row.trialId)) {
+    return { error: "invalid-trialId" };
+  }
+  if (typeof row.wrongAction !== "boolean") {
+    return { error: "invalid-wrongAction" };
+  }
 
   const times = {};
   for (const phase of phases) {
     const value = row[phase];
+    if (value !== undefined && value !== null && skipped.includes(phase)) {
+      return { error: "measured-and-skipped-" + phase };
+    }
     if (value === undefined || value === null) {
       if (!skipped.includes(phase)) return { error: "missing-" + phase };
       continue;
@@ -82,12 +98,13 @@ function normalize(row) {
     type: type,
     route: row.route,
     run: row.run,
+    trialId: row.trialId,
     outcome: row.outcome,
     totalMs: row.totalMs,
     userWaitMs: userWaitMs,
     machineWaitMs: machineWaitMs,
     costUsd: row.costUsd === undefined ? 0 : row.costUsd,
-    wrongAction: row.wrongAction === true,
+    wrongAction: row.wrongAction,
     skipped: phases.filter((phase) => !(phase in times)),
   };
   for (const phase of phases) {
@@ -100,15 +117,50 @@ function groupKey(route, run) {
   return route + " " + run;
 }
 
+function pairRoute(observed) {
+  const seen = { cold: new Map(), warm: new Map() };
+  let duplicateObservations = 0;
+  for (const run of runModes) {
+    const group = observed[run];
+    if (!group) continue;
+    for (const row of group) {
+      const count = seen[run].get(row.trialId) || 0;
+      if (count) duplicateObservations += 1;
+      seen[run].set(row.trialId, count + 1);
+    }
+  }
+  const coldIds = seen.cold;
+  const warmIds = seen.warm;
+  let pairs = 0;
+  let unmatchedObservations = 0;
+  for (const id of new Set([...coldIds.keys(), ...warmIds.keys()])) {
+    const inCold = coldIds.has(id);
+    const inWarm = warmIds.has(id);
+    if (inCold && inWarm) {
+      pairs += 1;
+      continue;
+    }
+    unmatchedObservations +=
+      (inCold ? coldIds.get(id) : 0) + (inWarm ? warmIds.get(id) : 0);
+  }
+  return {
+    pairs: pairs,
+    duplicateObservations: duplicateObservations,
+    unmatchedObservations: unmatchedObservations,
+  };
+}
+
 function summarize(rows, options) {
   const minimumPairs = (options && options.minimumPairs) || 30;
   const rejected = {};
+  let rejectedRows = 0;
   const groups = new Map();
 
   for (const raw of rows || []) {
     const result = normalize(raw);
     if (result.error) {
       rejected[result.error] = (rejected[result.error] || 0) + 1;
+      rejectedRows += 1;
       continue;
     }
     const key = groupKey(result.row.route, result.row.run);
@@ -116,13 +168,20 @@ function summarize(rows, options) {
     groups.get(key).push(result.row);
   }
 
-  const summary = { routes: {}, rejected: rejected, coverage: [] };
+  const summary = {
+    routes: {},
+    rejected: rejected,
+    rejectedRows: rejectedRows,
+    coverage: [],
+  };
 
   for (const route of routes) {
     const entry = {};
+    const observed = {};
     for (const run of runModes) {
       const group = groups.get(groupKey(route, run)) || [];
       if (!group.length) continue;
+      observed[run] = group;
       const bucket = {
         samples: group.length,
         failures: group.filter((row) => row.outcome !== "finished").length,
@@ -149,16 +208,20 @@ function summarize(rows, options) {
       if (screenRequired[route] !== true) bucket.screenOptional = true;
       entry[run] = bucket;
     }
-    if (Object.keys(entry).length) summary.routes[route] = entry;
-    const pairs = Math.min(
-      entry.cold ? entry.cold.samples : 0,
-      entry.warm ? entry.warm.samples : 0,
-    );
-    if (pairs < minimumPairs) {
+    const pairing = pairRoute(observed);
+    if (Object.keys(entry).length) {
+      summary.routes[route] = {
+        ...entry,
+        pairing: { ...pairing, required: minimumPairs },
+      };
+    }
+    if (pairing.pairs < minimumPairs) {
       summary.coverage.push({
         route: route,
-        pairs: pairs,
+        pairs: pairing.pairs,
         required: minimumPairs,
+        duplicateObservations: pairing.duplicateObservations,
+        unmatchedObservations: pairing.unmatchedObservations,
       });
     }
   }
