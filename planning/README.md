@@ -1,5 +1,20 @@
 # TB development assignments
 
+## Pick up one assignment
+
+Give each worker its own link below. Use the same role when switching models on a machine. The two Antigravity workers need different numbers. Reviewers inspect changes without editing the implementation. The pages hold the assignment order. Check [live PRs](https://github.com/asifff113/The-Boss/pulls) and the latest checkpoint for progress.
+
+| Worker | Open this page | First task |
+| --- | --- | --- |
+| Antigravity 1 | [A · Shared CI](workers/antigravity-1.md) | TB-01 |
+| Antigravity 2 | [B · Continuous voice](workers/antigravity-2.md) | TB-03 |
+| Puku AI | [P · Research test cases](workers/puku-ai.md) | TB-37A |
+| Claude | [C · Recovery design review](workers/claude.md) | TB-06 review |
+| ChatGPT 1 | [R1 · Independent workflow review](workers/chatgpt-1.md) | TB-02 review |
+| ChatGPT 2 | [R2 · Independent research verification](workers/chatgpt-2.md) | TB-37A review |
+
+Read planning files on `planning/tb-tasks`. Start implementation from current `main` in a separate branch. Keep one writer per assignment. Use [the full task table](#all-assignments) to check prerequisites. TB-37 is split across [nine stages](37-stages.md). Never assign the entire research feature to several workers at once.
+
 **[Copy the first assignments](handoff.md)** · [Research project stages](37-stages.md) · [Full PDF research requirements](37.md) · [Open pull requests](https://github.com/asifff113/The-Boss/pulls)
 
 The 37 numbered briefs are proposed work. The baseline is [TB 0.9.48 at a60ed52](https://github.com/asifff113/The-Boss/tree/a60ed529bd83658ae7c4b745998601900c0e7c8b). Verify current behavior and PR status before changing anything. The task numbers are stable identifiers, separate from GitHub issue and PR numbers.
