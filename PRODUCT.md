@@ -1366,7 +1366,7 @@ Things we know about. [The roadmap](ROADMAP.md) says what comes next, and [the o
 4. **Run it yourself.** You need Node.js 24. [CONTRIBUTING.md](CONTRIBUTING.md#run-a-local-copy) has the commands.
 5. **Follow one request through the code.** Start at `run` in [main.js](app/main.js) with “scroll down”, then with something only an AI can do.
 6. **Read [the security page](SECURITY.md)** before you change anything that clicks, types, asks or sends.
-7. **Pick something small.** Until 31 December 2026 we’re [focusing on fixing bugs](ANNOUNCEMENT.md), so a bug you can reproduce is the best place to start.
+7. **Pick a focused change.** Start with a reproducible bug or an improvement from the [roadmap](ROADMAP.md).
 
 ## Words we use
 

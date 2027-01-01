@@ -20,9 +20,8 @@ test("every link inside the website leads somewhere", () => {
     if (file) assert.ok(existsSync(join(docs, file)), link);
     else assert.ok(ids.has(hash), link);
   }
-  // Other pages and the README link to these.
-  for (const id of ["demo", "stargazing", "recording", "latency", "questions"])
-    assert.ok(ids.has(id), id);
+  for (const id of ["demo", "latency", "questions"]) assert.ok(ids.has(id), id);
+  assert.ok(links.includes("demo/tb-walkthrough.mp4"));
 });
 
 test("the website offers the current version for each system", () => {

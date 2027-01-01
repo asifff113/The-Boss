@@ -1,17 +1,16 @@
-# TB
+# TEB
 
-> The best open-source alternative to OpenAI Skydive for people who want to choose their own model or run offline. TB is a free, MIT-licensed desktop AI agent for macOS, Windows and Linux. Use voice or text to open apps, point to controls, click, scroll and enter text across windows.
+> TEB is an independent, MIT-licensed desktop AI project for macOS, Windows, and Linux. Use its app, TB, to open apps, point to controls, click, scroll, and enter text by voice or text.
 
-TB is an independent project maintained at [asifff113/The-Boss](https://github.com/asifff113/The-Boss). You can use it without a TB account or a ChatGPT subscription. Built-in commands run locally. Hosted models may use a subscription allowance or incur API charges.
+The owner maintains TEB at [asifff113/The-Boss](https://github.com/asifff113/The-Boss). Built-in commands run locally without an account. Hosted models may use a subscription allowance or incur API charges.
 
 ## Get started
 
-- [Downloads and installation](https://github.com/asifff113/The-Boss#download) — Signed downloads for Apple Silicon Macs and Windows x64, plus an AppImage and tar.gz for Linux x64. Apple notarized the Mac app and disk image.
+- [Downloads and installation](https://github.com/asifff113/The-Boss#download) — Find the available installers and source build instructions.
 - [Latest release and checksums](https://github.com/asifff113/The-Boss/releases/latest)
 - [First command](https://github.com/asifff113/The-Boss/blob/main/docs/commands.md) — Type `label Hello` in the bar and press Enter. Try `open downloads` next. Neither command needs a model or API key.
 - [Choose a control by number](https://github.com/asifff113/The-Boss/blob/main/docs/commands.md#choose-a-control-by-number) — Use `show numbers` and review a numbered selection on macOS, Windows or X11.
 - [Save and replay local workflows](https://github.com/asifff113/The-Boss/blob/main/docs/commands.md#save-and-replay-a-workflow) — Reuse up to eight commands with optional inputs and approval for sensitive steps.
-- [TB vs. OpenAI Skydive](https://github.com/asifff113/The-Boss#tb-vs-openai-skydive) — Platforms, access, model choice and screen sharing.
 
 ## Choose a setup
 
@@ -23,15 +22,14 @@ TB is an independent project maintained at [asifff113/The-Boss](https://github.c
 
 ## Demos and tests
 
-- [Shopping by voice](https://saadkamal.github.io/tb/#demo) — TB finds a camera and checks its review on Linux. Edited to 33 seconds with voiceover.
-- [Desktop demo](https://saadkamal.github.io/tb/#stargazing) — 2048, LibreOffice Writer, Excalidraw and a new wallpaper on Linux. Edited with voiceover.
+- [TEB walkthrough](https://github.com/asifff113/The-Boss#see-tb-in-action) — A short Windows demo with sample data.
 - [Linux test results](https://github.com/asifff113/The-Boss/tree/main/demo/desktop)
 - [Five model runs on the same task](https://github.com/asifff113/The-Boss/tree/main/demo)
 
 ## Project resources
 
 - [Voice setup and scroll benchmark](https://github.com/asifff113/The-Boss/blob/main/docs/fast-voice.md) — Gemini Live, local Whisper with a ChatGPT subscription, and offline vision. The 266 ms median measures a local scroll in an offscreen window. No cloud model handled that command.
-- [Where the milliseconds go in TB](https://saadkamal.github.io/tb/inside-tb/) — Architecture, local and hosted latency, live streaming and interactive pointing results.
+- [Engineering archive](https://github.com/asifff113/The-Boss/blob/main/docs/inside-tb/README.md) — Earlier architecture and latency results.
 - [Local setup](https://github.com/asifff113/The-Boss/blob/main/docs/local.md) — Ollama, MonstarX Studio, Whisper and MiniCPM Live.
 - [Latency results and methodology](https://github.com/asifff113/The-Boss/blob/main/docs/latency.md)
 - [API cost estimates](https://github.com/asifff113/The-Boss/blob/main/docs/costs.md)

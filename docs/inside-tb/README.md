@@ -1,6 +1,6 @@
-# [![Where the milliseconds go in TB](cover.png)](https://saadkamal.github.io/tb/inside-tb/)
+# [![Where the milliseconds go in TB](cover.png)](index.html)
 
-**[Read the interactive article →](https://saadkamal.github.io/tb/inside-tb/)** &nbsp; · &nbsp; [Explore the 35 predictions](https://saadkamal.github.io/tb/inside-tb/#try-title)
+Open the [interactive HTML](index.html) in a browser from a local checkout to explore the 35 predictions.
 
 *Saad Kamal · December 15, 2026 · TB 0.6.0*
 
@@ -122,7 +122,7 @@ I measured the checkbox again in Electron and checked that the new capture match
 
 The four points were inside the actual checkbox. I fixed the [scorer](https://github.com/asifff113/The-Boss/blob/main/scripts/pointing.js), kept the [original responses and flags](https://github.com/asifff113/The-Boss/tree/main/docs/benchmarks), and rescored the saved points. No model got a second guess. Gemma’s score stayed at 1/7. You can check the correction with `npm run results`.
 
-[Inspect all 35 predictions on the original screenshots in the interactive edition →](https://saadkamal.github.io/tb/inside-tb/#try-title)
+[Inspect all 35 predictions in the interactive HTML](index.html#try-title).
 
 <!-- explorer -->
 

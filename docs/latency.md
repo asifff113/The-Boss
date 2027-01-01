@@ -4,7 +4,7 @@
 
 **A changing screen.** In eight tests with Gemini Live, TB had its first action ready **0.91 to 1.58 seconds after the voice clip ended**. I used real API calls, a computer-generated voice and a simulated desktop. A real app still needs time to respond to the click or keystroke.
 
-[Read the engineering post](https://saadkamal.github.io/tb/inside-tb/) · [Local models](#local-models) · [Run the test](#run-it-yourself) · [Raw timings](#raw-timings) · [What TB streams](#what-tb-streams) · [API costs](costs.md)
+[Read the engineering post](inside-tb/README.md) · [Local models](#local-models) · [Run the test](#run-it-yourself) · [Raw timings](#raw-timings) · [What TB streams](#what-tb-streams) · [API costs](costs.md)
 
 ## A browser, a file copy and a new wallpaper
 
@@ -12,7 +12,7 @@ I tested six requests on a real Linux desktop using GPT-6.3 Astra Fast through m
 
 ## Ten commands on a recipe page
 
-[Watch the full minute with timings](https://saadkamal.github.io/tb/demo/replay.mp4) · [Compare all five setups and inspect the event logs](../demo/README.md)
+[Watch the full minute with timings](demo/replay.mp4?raw=true) · [Compare all five setups and inspect the event logs](../demo/README.md)
 
 I asked TB to scroll through a recipe, read ingredient amounts and find the timer. On the final runs, Gemini 4 Live and Gemini 3.8 Live direct from Google each took about **1.26 seconds** at the median. Both completed all ten requests. OpenRouter’s Gemini 3.8 Live took **1.49 seconds**. The models had help from the app. TB used the spoken direction for scrolling and checked the text of the timer buttons locally.
 
