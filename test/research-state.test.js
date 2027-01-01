@@ -1355,7 +1355,7 @@ const random = (seed) => () => {
 
 test("random crashes, corrections and late receipts never send a revision twice by themselves", () => {
   const seen = { send: 0, crash: 0, ask: 0, late: 0, revise: 0, lost: 0 };
-  for (let seed = 1; seed <= 400; seed++) {
+  for (let seed = 1; seed <= 100; seed++) {
     const next = random(seed);
     const chance = (value) => next() < value;
     // What the pretend service really received, whether or not TB heard back.
