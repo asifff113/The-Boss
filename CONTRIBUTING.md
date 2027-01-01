@@ -87,7 +87,7 @@ If you’re changing a rule or a token, send that on its own and say what it fix
 
 ## Update the screenshots and artwork
 
-Run `npm run screenshots` in a graphical session to capture the README gallery. It uses sample data and captures only TB’s own windows. Run `npm run demo-previews` to rebuild both README play buttons from the clean video posters. Set the durations in [the preview script](scripts/demo-previews.js) when replacing a demo. Run `node scripts/shopping-gif.js` with FFmpeg and Arial installed to rebuild the README animation from the published shopping video. Run `npm run assets` in a graphical session after changing the icon or the website’s opening view. It redraws the app icons, the README banner and the [social card](docs/social.png). On your fork, upload the card under **Settings → General → Social preview**.
+Use sample data for README media. `npm run screenshots` renders TB’s own windows in a separate profile for the gallery. The README walkthrough lives in `docs/demo/tb-walkthrough.mp4` with an animated GIF preview beside it. When replacing it, update both files and check the preview link in [the README](README.md). The [TB banner](docs/social.png) can also be used as the repository’s social preview.
 
 ## Update the engineering post
 
