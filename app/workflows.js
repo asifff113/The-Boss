@@ -11,6 +11,7 @@ const {
 const { withoutTrailingPunctuation } = require("./languages");
 const { findLabel, hit } = require("./controls/map");
 const { learningCommand } = require("./workflow-learning");
+const { previewSteps } = require("./workflow-preview");
 const { saveFile } = require("./save-file");
 
 // Reserve these prefixes even on a typo in the arguments. Never forward a
@@ -19,8 +20,10 @@ const request = (text) => withoutCommandPrefix(text.trim());
 const managesWorkflows = (text) =>
   !!learningCommand(text) ||
   /^(?:(?:save|delete)\s+workflow|list\s+workflows)\b/i.test(request(text));
+const previewsWorkflow = (text) => /^preview\s+workflow\b/i.test(request(text));
 const isWorkflow = (text) =>
-  managesWorkflows(text) || /^run\s+workflow\b/i.test(request(text));
+  managesWorkflows(text) ||
+  /^(?:run|preview)\s+workflow\b/i.test(request(text));
 
 function json(text) {
   try {
@@ -33,12 +36,15 @@ function json(text) {
 // States come from a native control. A label that says "checked" and an
 // absent state both tell us nothing about whether the box is ticked.
 const conditions = new Map([
-  ["selected", { roles: ["tab", "radio"], value: true }],
-  ["unselected", { roles: ["tab", "radio"], value: false }],
-  ["checked", { roles: ["checkbox", "switch"], value: true }],
-  ["unchecked", { roles: ["checkbox", "switch"], value: false }],
-  ["expanded", { roles: ["menuitem"], value: true }],
-  ["collapsed", { roles: ["menuitem"], value: false }],
+  ["selected", { name: "selected", roles: ["tab", "radio"], value: true }],
+  ["unselected", { name: "unselected", roles: ["tab", "radio"], value: false }],
+  ["checked", { name: "checked", roles: ["checkbox", "switch"], value: true }],
+  [
+    "unchecked",
+    { name: "unchecked", roles: ["checkbox", "switch"], value: false },
+  ],
+  ["expanded", { name: "expanded", roles: ["menuitem"], value: true }],
+  ["collapsed", { name: "collapsed", roles: ["menuitem"], value: false }],
 ]);
 
 function compile(lines, allowStates) {
@@ -80,7 +86,7 @@ function compile(lines, allowStates) {
   return { steps, fields: [...fields], usesStates };
 }
 
-function bind({ steps, fields }, argument, single) {
+function bind({ steps, fields }, argument, single, { keepField = false } = {}) {
   const inputs = single
     ? fields.length === 1
       ? { [fields[0]]: single }
@@ -115,7 +121,7 @@ function bind({ steps, fields }, argument, single) {
       (!step.text.trim() || step.text.length > 96)
     )
       throw Error("Expected a control name up to 96 characters.");
-    return step;
+    return keepField && field ? { ...step, field } : step;
   });
 }
 
@@ -285,14 +291,16 @@ async function workflow(text, options) {
   // Parse literal values first. Only retry a bare name, and never turn
   // an incomplete "with..." argument into part of the workflow name.
   const match =
-    /^(save|delete|run)\s+workflow\s+([a-z][a-z0-9 -]*?)(?: (?:with (.+)|([\[{].*)))?$/i.exec(
+    /^(save|delete|run|preview)\s+workflow\s+([a-z][a-z0-9 -]*?)(?: (?:with (.+)|([\[{].*)))?$/i.exec(
       line,
     ) ||
     (!/\swith(?:\s|$)/i.test(command) &&
-      /^(run|delete)\s+workflow\s+([a-z][a-z0-9 -]*)$/i.exec(command));
+      /^(run|delete|preview)\s+workflow\s+([a-z][a-z0-9 -]*)$/i.exec(command));
   if (!match) throw Error("Check the workflow name and arguments.");
   const [, operation, words, single, argument] = match;
   const verb = operation.toLowerCase();
+  if (voice && verb === "preview")
+    throw Error("Type preview workflow in the bar.");
   if (voice && verb !== "run")
     throw Error("Type changes to saved workflows in the bar.");
   const name = words.trim().toLowerCase().replace(/\s+/g, "-");
@@ -322,7 +330,26 @@ async function workflow(text, options) {
   const saved = workflows[name];
   const template =
     saved?.version === 2 ? compile(saved.steps, true) : compile(saved, false);
+  if (verb === "preview") {
+    const bound = bind(template, argument, single, { keepField: true });
+    const runCommand =
+      "run workflow " +
+      name +
+      (single ? " with " + single : argument ? " " + argument : "");
+    return previewSteps({
+      name,
+      steps: bound,
+      guard: options.guard,
+      signal: options.signal ?? options.guard?.signal,
+      readWindow: options.readWindow,
+      appInfo: options.appInfo,
+      platform: options.platform,
+      tr: options.tr,
+      onPrepared: (prepared) =>
+        options.onPrepared?.({ ...prepared, runCommand }),
+    });
+  }
   return replay(bind(template, argument, single), options);
 }
 
-module.exports = { isWorkflow, managesWorkflows, workflow };
+module.exports = { isWorkflow, managesWorkflows, previewsWorkflow, workflow };
