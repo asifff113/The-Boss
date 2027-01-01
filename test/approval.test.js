@@ -6,7 +6,7 @@ const { Answer, spokenAnswer } = require("../app/controls/answer");
 const { loudness } = require("../app/wave");
 const { Guard } = require("../app/controls/guard");
 const { translate } = require("../app/i18n");
-const tr = (text, values) => translate("en", text, values);
+const tr = translate;
 
 const click = (effect) => ({ action: "click", x: 5, y: 5, effect });
 const press = (text, effect) => ({ action: "press", text, effect });
@@ -84,6 +84,37 @@ test("a model can add a question but never remove one", () => {
   assert.equal(cost(click("made up"), { item: item("Continue") }), null);
 });
 
+test("tabs, copying and pasting in a browser never ask, whatever the AI calls them", () => {
+  const chrome = { id: "chrome.exe", name: "chrome" };
+  const effects = ["none", "agree", "send", "run", "pay", "move", "delete"];
+  for (const app of [chrome, browser])
+    for (const key of [
+      "ctrl+t",
+      "primary+T",
+      "ctrl+tab",
+      "ctrl+shift+tab",
+      "primary+v",
+      "ctrl+c",
+      "primary+l",
+      "alt+left",
+      "pagedown",
+    ])
+      for (const effect of effects)
+        assert.equal(cost(press(key, effect), { app }), null, key + effect);
+  // Return can send or buy, and closing a tab can lose something.
+  for (const key of ["enter", "space", "ctrl+w", "ctrl+enter", "delete"])
+    assert(cost(press(key, "send"), { app: chrome }), key);
+  assert.equal(cost(click("send"), { app: chrome }), "send");
+  // Elsewhere the same keys can do something else.
+  const explorer = { id: "explorer.exe", name: "explorer" };
+  assert.equal(cost(press("ctrl+v", "move"), { app: explorer }), "move");
+  const terminal = { id: "WindowsTerminal.exe", name: "Terminal" };
+  assert.equal(cost(press("ctrl+v", "none"), { app: terminal }), "run");
+  assert.equal(cost(press("ctrl+v", "none"), { app: null }), "unknown");
+  for (const id of ["mychrome.exe", "chrome.exe.scr", "archive.exe"])
+    assert.equal(cost(press("ctrl+t", "run"), { app: { id } }), "run", id);
+});
+
 test("answering a cookie notice isn’t accepting terms", () => {
   for (const name of [
     "Accept All",
@@ -115,6 +146,47 @@ test("answering a cookie notice isn’t accepting terms", () => {
   assert.match(effect.description, /Accepting cookies is none, not agree\./);
 });
 
+test("logging out is never called deleting", () => {
+  const { needsHand } = require("../app/controls/cost");
+  for (const name of [
+    "Log out",
+    "Logout",
+    "Sign out",
+    "Log out of all devices",
+  ]) {
+    assert.equal(cost(click("none"), { item: item(name) }), null, name);
+    // An AI that calls it deleting still adds a question that needs a hand.
+    const step = click("delete");
+    assert.equal(cost(step, { item: item(name) }), "unknown", name);
+    assert.equal(needsHand(step, "unknown"), true);
+  }
+  // The name must start with it, and other words still count.
+  for (const [name, kind] of [
+    ["Log out and delete account", "delete"],
+    ["Yes", "delete"],
+    ["Forget how to log out", "delete"],
+    ["Logo outline", "delete"],
+  ])
+    assert.equal(cost(click("delete"), { item: item(name) }), kind, name);
+  assert.equal(cost(click("pay"), { item: item("Log out") }), "pay");
+  const { question } = require("../app/controls/question");
+  const asked = question(
+    {
+      step: click("delete"),
+      item: item("Log out"),
+      kind: "unknown",
+      app: { id: "chrome.exe", name: "Google Chrome" },
+      hand: true,
+    },
+    (text, values = {}) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]),
+  );
+  assert.match(asked.title, /Log out/);
+  assert.doesNotMatch(JSON.stringify(asked), /delete|keep it/i);
+  const { tool } = require("../app/commands");
+  const { effect } = tool.parameters.properties.steps.items.properties;
+  assert.match(effect.description, /Logging out is none, not delete\./);
+});
+
 test("the AI hears what every effect means, and what has none", () => {
   const { effects } = require("../app/controls/cost");
   const { tool } = require("../app/commands");
@@ -127,7 +199,7 @@ test("the AI hears what every effect means, and what has none", () => {
   assert.equal(Math.min(...places), places[effects.indexOf("none")]);
 });
 
-test("anything Opensky can’t place asks first", () => {
+test("anything TB can’t place asks first", () => {
   assert.equal(cost(click(), {}), "unknown");
   assert.equal(cost(press("enter"), { app: browser }), "unknown");
   assert.equal(cost(press("enter", "none"), { app: null }), "unknown");
@@ -184,7 +256,7 @@ test("paying, deleting, commands and unfamiliar keys need a hand", () => {
   assert(!needsHand({ action: "record" }, "record"));
 });
 
-test("“Accept All” that Opensky can’t read can be allowed by voice", () => {
+test("“Accept All” that TB can’t read can be allowed by voice", () => {
   const ask = (step, options) => {
     const kind = cost(step, {});
     const hand = needsHand(step, kind);
@@ -215,7 +287,7 @@ test("the question names the action and shows the exact words", () => {
     { voice: true, keys: "⌘ ⇧ Return", platform: "darwin" },
   );
   assert.equal(send.title, "Send this?");
-  assert.match(send.details, /^“Hi”\nOpensky will click “Send” in Slack\.$/);
+  assert.match(send.details, /^“Hi”\nTB will click “Send” in Slack\.$/);
   assert.equal(send.no, "Don’t send");
   assert.equal(send.how, "Say “Allow” or “Don’t send”");
   const pay = question(
@@ -251,7 +323,7 @@ test("Page Up and Page Down keep their two-word names in a question", () => {
   assert.equal(review.title, "Send this?");
   assert.equal(
     review.details,
-    "Opensky will press Ctrl + Page Down in Google Chrome.",
+    "TB will press Ctrl + Page Down in Google Chrome.",
   );
   assert.equal(step.text, "ctrl+pagedown");
 });
@@ -281,8 +353,8 @@ test("only a whole “Allow” allows, and no is easy", () => {
     "dont send",
     "No",
     "Stop.",
-    "¡Para!",
-    "停止",
+    "Stop listening",
+    "Cancel",
   ])
     assert.equal(spokenAnswer(text, words), false, text);
   for (const text of [
@@ -294,7 +366,7 @@ test("only a whole “Allow” allows, and no is easy", () => {
     "a loud",
   ])
     assert.notEqual(spokenAnswer(text, words), true, text);
-  assert.equal(spokenAnswer("허용", { yes: "허용", no: "취소" }), true);
+  assert.equal(spokenAnswer("Send", { yes: "Send", no: "Don’t send" }), true);
 });
 
 const block = (value) => {

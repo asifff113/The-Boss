@@ -13,7 +13,6 @@ function hear(text) {
     "data:audio/wav;base64,AA==",
     async () => Response.json({ text }),
     new AbortController().signal,
-    "en",
   );
 }
 
@@ -58,27 +57,6 @@ test("Whisper keeps a period key on a valid chord and cleans ordinary sentences"
     "Please don't press ctrl+",
   );
   assert.equal(await hear("Thank you."), "");
-});
-
-test("the Chinese short scroll phrases require a whole local command", () => {
-  for (const language of ["zh", "zh-Hans", "zh-Hant", "auto"]) {
-    assert.deepEqual(local("往上滑", language, "win32"), {
-      action: "scroll",
-      dy: -600,
-    });
-    assert.deepEqual(local("往下滑。", language, "win32"), {
-      action: "scroll",
-      dy: 600,
-    });
-  }
-  assert.equal(local("往上滑", "en", "win32"), undefined);
-  for (const text of [
-    "不要往上滑",
-    "如何往上滑？",
-    "往下滑然后点击",
-    "再往上滑一点",
-  ])
-    assert.equal(local(text, "zh", "win32"), undefined);
 });
 
 function saved(t) {

@@ -25,10 +25,6 @@ const attempt = (fn) => async (value) => {
   }
 };
 const quietly = (fn) => (value) => attempt(fn)(value).catch(() => {});
-const languageName = (id) => {
-  const entry = prefs.languages.find((l) => l.id === id);
-  return entry?.native || entry?.label || tr("Automatic");
-};
 const askNames = {
   matters: "Moving, sending, buying, deleting",
   all: "Every click and keystroke",
@@ -97,7 +93,14 @@ window.addEventListener("focus", () => {
 function aiLine() {
   if (!prefs.configured) return tr("Not set up yet");
   const name = modelName(prefs.model);
-  return tr(serviceName(prefs.provider)) + (name ? ", " + name : "");
+  const effort =
+    effortOf(prefs.model)?.effort ||
+    (isLive(prefs.provider)
+      ? ""
+      : prefs.effort || usualEffort(prefs.provider, prefs.model));
+  return [tr(serviceName(prefs.provider)), name, effort && tr(efforts[effort])]
+    .filter(Boolean)
+    .join(", ");
 }
 function aiStatus() {
   const id = prefs.provider;
@@ -114,6 +117,16 @@ function aiStatus() {
 // conversation, so only there it's a choice.
 function hearing() {
   const computer = { computer: here() };
+  const service = prefs.hears === "here" && onlineVoice();
+  const online =
+    service &&
+    tip(
+      tr(
+        "What you say goes to {service}, which turns it into text. This can cost money. Your answers to TB’s questions stay on {computer}.",
+        { ...computer, service },
+      ),
+    );
+  if (online && prefs.provider !== "chatgpt") return online;
   if (prefs.provider !== "chatgpt")
     return tip(
       prefs.hears === "ai"
@@ -125,22 +138,357 @@ function hearing() {
             computer,
           ),
     );
-  return (
+  return [
     prefs.voice &&
-    toggles(
-      tr("Turn speech into text on {computer}", computer),
-      tr(
-        prefs.hears === "here"
-          ? "The sound is never saved or sent"
-          : "Off. ChatGPT hears you directly.",
+      toggles(
+        service
+          ? tr("Turn speech into text first")
+          : tr("Turn speech into text on {computer}", computer),
+        tr(
+          prefs.hears === "here"
+            ? service
+              ? "With the voice model you chose below. ChatGPT gets the text."
+              : "The sound is never saved or sent"
+            : "Off. ChatGPT hears you directly.",
+        ),
+        prefs.hears === "here",
+        attempt((on) => set("localVoice", on)),
       ),
-      prefs.hears === "here",
-      attempt((on) => set("localVoice", on)),
-    )
-  );
+    online,
+  ];
 }
-const connect = async (connection, model) => {
-  const saved = await sky.invoke("connect", { connection, model });
+// Which model turns speech into text, where TB brings more than one.
+let voiceAsked = "",
+  voiceTimer;
+const amount = (bytes) =>
+  bytes < 5e8
+    ? tr("{size} MB", { size: Math.max(1, Math.round(bytes / 1e6)) })
+    : tr("{size} GB", { size: (bytes / 1e9).toFixed(1) });
+const voiceTrouble = {
+  space: "There isn’t enough free space.",
+  certificate:
+    "TB couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network.",
+  stopped:
+    "The download stopped. What’s here is kept. Check your internet connection, then carry on.",
+};
+voiceTrouble.failed = voiceTrouble.changed = voiceTrouble.stopped;
+const voiceAct = (action, id) =>
+  quietly(async () => {
+    voiceAsked = "";
+    const voices = await sky.invoke("voiceModel", action, id);
+    applyPrefs({ ...prefs, voices });
+  });
+const downloading = ({ state }) => state === "getting" || state === "checking";
+// Getting one of them, or how far that is.
+function voiceDownload(id, name, model) {
+  if (downloading(model))
+    return [
+      h(
+        ".prog",
+        null,
+        h("i", { style: `width: ${(100 * model.done) / model.total}%` }),
+      ),
+      tip(
+        model.state === "checking"
+          ? tr("Checking")
+          : tr("{done} of {total}", {
+              done: amount(model.done),
+              total: amount(model.total),
+            }),
+      ),
+      two(btn("sec", tr("Cancel"), voiceAct("cancel", id))),
+    ];
+  if (model.here) return [];
+  const trouble = voiceTrouble[model.state];
+  return [
+    trouble && tip(tr(trouble), "warn"),
+    model.room
+      ? two(
+          btn(
+            "sec",
+            tr(
+              model.done
+                ? "Resume {name} ({size})"
+                : "Download {name} ({size})",
+              { name, size: amount(model.total) },
+            ),
+            voiceAct("download", id),
+          ),
+        )
+      : tip(
+          tr("Downloading {name} needs {size} GB free.", {
+            name,
+            size: model.needs,
+          }),
+          "warn",
+        ),
+  ];
+}
+// Deleting takes two presses, and the second one says how much it frees.
+const voiceDelete = (id, name, model) =>
+  model.removable &&
+  !downloading(model) &&
+  h(
+    "button.link",
+    {
+      onclick() {
+        if (voiceAsked === id) return voiceAct("remove", id)();
+        voiceAsked = id;
+        applyPrefs(prefs);
+      },
+    },
+    voiceAsked === id
+      ? tr("Delete {name} and free {size}?", { name, size: amount(model.done) })
+      : tr("Delete {name}", { name }),
+  );
+// Models at a service need the person's own key. The field stays the same one
+// while the page is drawn again, so nothing typed in it gets lost.
+const onlineVoices = {
+  groq: { name: "Groq", model: "Whisper Large" },
+  openai: { name: "OpenAI", model: "GPT-Transcribe" },
+};
+let voiceKey = null;
+function askForVoiceKey(id) {
+  const { name } = onlineVoices[id];
+  const field = h("input.field", {
+    type: "password",
+    "aria-label": tr("{service} API key", { service: name }),
+    placeholder: tr("{service} API key", { service: name }),
+    autocomplete: "off",
+    spellcheck: "false",
+  });
+  const save = quietly(async () => {
+    const voices = await sky.invoke("voiceModel", "key", id, field.value);
+    field.value = "";
+    voiceKey = null;
+    applyPrefs({ ...(await sky.invoke("settings")), voices });
+  });
+  field.onkeydown = (event) => {
+    if (event.key === "Enter") save();
+  };
+  voiceKey = { id, field, save };
+}
+function voiceKeyForm() {
+  if (!voiceKey) return [];
+  const { id, field, save } = voiceKey;
+  const { name } = onlineVoices[id];
+  return [
+    field,
+    two(
+      btn("sec", tr("Cancel"), () => {
+        voiceKey = null;
+        applyPrefs(prefs);
+      }),
+      btn("sec", tr("Use {service}", { service: name }), save),
+    ),
+    h(
+      ".links",
+      null,
+      h(
+        "button.link",
+        { onclick: quietly(() => sky.invoke("getKey", id)) },
+        tr("No key yet? Get one from {service}", { service: name }),
+      ),
+    ),
+  ];
+}
+const onlineVoice = () => onlineVoices[prefs.voices?.chosen]?.name;
+function voiceModels() {
+  clearTimeout(voiceTimer);
+  const { voices } = prefs;
+  if (!voices || prefs.hears === "ai") return [];
+  const { whisper, parakeet, small, cloud } = voices;
+  const problem = cloud[voices.chosen]?.problem;
+  if ([whisper, parakeet, small].some(downloading))
+    voiceTimer = setTimeout(async () => {
+      const next = await sky.invoke("settings").catch(() => null);
+      if (next && page === "voice") applyPrefs(next);
+    }, 500);
+  return [
+    h("p.lab", null, tr("Voice model")),
+    choices(
+      tr("Voice model"),
+      [
+        {
+          value: "",
+          title: "Whisper",
+          detail: tr(whisper.here ? "Comes with TB" : "Download it first."),
+          disabled: !whisper.here,
+        },
+        {
+          value: "parakeet",
+          title: tr("Parakeet by NVIDIA"),
+          detail: tr(
+            parakeet.here
+              ? "More accurate. The voice model of FreeVoice."
+              : "More accurate. The voice model of FreeVoice. Download it first.",
+          ),
+          disabled: !parakeet.here,
+        },
+        {
+          value: "small",
+          title: "Whisper Small",
+          detail: tr(
+            small.here
+              ? "Almost as accurate, but slower"
+              : "Almost as accurate, but slower. Download it first.",
+          ),
+          disabled: !small.here,
+        },
+        ...Object.entries(onlineVoices).map(([id, { name, model }]) => ({
+          value: id,
+          title: tr("{service}, online", { service: name }),
+          detail: tr(
+            cloud[id].ready
+              ? "{model}. Sends your voice to {service}."
+              : "{model}. Sends your voice to {service}. Needs your API key.",
+            { model, service: name },
+          ),
+        })),
+      ],
+      voices.chosen === "whisper" ? "" : voices.chosen,
+      attempt(async (value) => {
+        voiceKey = null;
+        if (!cloud[value] || cloud[value].ready)
+          return set("voiceModel", value);
+        askForVoiceKey(value);
+        applyPrefs(prefs);
+        voiceKey.field.focus();
+      }),
+    ),
+    ...voiceKeyForm(),
+    problem &&
+      tip(
+        tr("{problem} A model on {computer} takes over for now.", {
+          problem: tr(problem),
+          computer: here(),
+        }),
+        "warn",
+      ),
+    ...voiceDownload("parakeet", "Parakeet", parakeet),
+    ...voiceDownload("small", "Whisper Small", small),
+    ...voiceDownload("whisper", "Whisper", whisper),
+    parakeet.shared &&
+      tip(
+        tr(
+          "Parakeet comes from your copy of FreeVoice. It takes no extra space.",
+        ),
+      ),
+    h(
+      ".links",
+      null,
+      h(
+        "button.link",
+        {
+          onclick: quietly(() =>
+            sky.invoke("openLink", "https://github.com/asifff113/freevoice"),
+          ),
+        },
+        tr("About FreeVoice"),
+      ),
+      voiceDelete("parakeet", "Parakeet", parakeet),
+      voiceDelete("small", "Whisper Small", small),
+      voiceDelete("whisper", "Whisper", whisper),
+      ...Object.entries(onlineVoices).map(
+        ([id, { name }]) =>
+          prefs.credentials[id]?.saved &&
+          h(
+            "button.link",
+            { onclick: voiceAct("forget", id) },
+            tr("Remove {service} key", { service: name }),
+          ),
+      ),
+    ),
+  ];
+}
+// The service says itself which models and efforts there are. Asking can take a
+// few seconds, so the page shows the usual ones until then. The answer belongs
+// to one connection and, for a server, to one address.
+const listsModels = () =>
+  browsable.includes(prefs.provider) ||
+  ["chatgpt", "antigravity", "custom", "ollama"].includes(prefs.provider);
+let modelOffer = null;
+function askForModels() {
+  const from = prefs.provider + " " + prefs.customBaseUrl;
+  if (modelOffer?.from === from) return modelOffer.asked;
+  const offer = (modelOffer = { from, models: null });
+  offer.asked = sky.invoke("models", true).then(
+    (models) => (offer.models = models),
+    (error) => {
+      // Ask again next time.
+      if (modelOffer === offer) modelOffer = null;
+      throw error;
+    },
+  );
+  return offer.asked;
+}
+function offeredModels() {
+  if (!listsModels() || !prefs.configured) return null;
+  const from = prefs.provider + " " + prefs.customBaseUrl;
+  if (modelOffer?.from !== from)
+    askForModels().then(
+      () => page === "ai" && applyPrefs(prefs),
+      () => {},
+    );
+  return modelOffer?.from === from ? modelOffer.models : null;
+}
+// The efforts of a model. The service's own list comes first.
+const effortsFor = (id) =>
+  modelOffer?.models?.find((m) => m.id === id)?.efforts ??
+  knownEfforts(prefs.provider, id);
+// Keep the effort when the model changes, if the new one has it too.
+const keptEffort = (id) =>
+  effortsFor(id).includes(prefs.effort) ? prefs.effort : "";
+// The page lists everything if that's little enough to read at a glance.
+const atAGlance = 10;
+// Its list takes a few seconds. Until then, these are the suggested models and
+// the one in use, with the efforts that all of its models have.
+function antigravityChoices(ids) {
+  const { models } = plans.antigravity;
+  const now = effortOf(prefs.model);
+  const suggested = models.map((m) => m.id);
+  return modelFamilies(
+    ids ?? [...new Set([...suggested, prefs.model])],
+    suggested,
+  ).map(({ base, name, efforts: listed }) => {
+    const has =
+      ids || !listed.length
+        ? listed
+        : inOrder(["low", "medium", "high", ...listed]);
+    const effort = has.includes(now?.effort) ? now.effort : has[0];
+    return {
+      connection: "antigravity",
+      id: effort ? base + "-" + effort : base,
+      name,
+      detail: models.find((m) => effortOf(m.id).base === base)?.detail ?? "",
+      efforts: has,
+    };
+  });
+}
+function effortRow(has, current, change) {
+  return [
+    h(".lab", null, tr("Effort")),
+    h(
+      ".wide",
+      null,
+      segments(
+        tr("Effort"),
+        has.map((effort) => [effort, tr(efforts[effort])]),
+        current,
+        attempt(change),
+      ),
+    ),
+    tip(
+      tr(
+        current
+          ? "Higher thinks longer before each step, so it’s slower."
+          : "The service decides until you choose one. Higher is slower.",
+      ),
+    ),
+  ];
+}
+const connect = async (connection, model, effort) => {
+  const saved = await sky.invoke("connect", { connection, model, effort });
   if (saved) applyPrefs(saved);
   return saved;
 };
@@ -211,10 +559,10 @@ const pages = {
       ),
       prefs.platform !== "linux" &&
         row(
-          tr("Show Opensky in"),
+          tr("Show TB in"),
           "",
           segments(
-            tr("Show Opensky in"),
+            tr("Show TB in"),
             [
               ["bar", tr(places[0])],
               ["dock", tr(places[1])],
@@ -239,11 +587,35 @@ const pages = {
   ai() {
     const service = serviceFor(prefs.provider);
     const chat = prefs.provider === "chatgpt";
-    const list = chat
-      ? chatModels.map((m) => ({ ...m, connection: "chatgpt" }))
-      : (plans[prefs.provider]?.models || service?.models || [])
+    const offered = offeredModels();
+    const agy = prefs.provider === "antigravity";
+    const usual = chat
+      ? chatModels
+      : plans[prefs.provider]?.models || service?.models || [];
+    const list = agy
+      ? antigravityChoices(
+          offered?.length > 0 ? offered.map((m) => m.id) : null,
+        )
+      : usual
           .filter((m) => !m.live || m.id === prefs.model)
           .map((m) => ({ connection: prefs.provider, ...m }));
+    const all =
+      offered?.length > 0 &&
+      offered.length <= atAGlance &&
+      prefs.provider !== "custom";
+    if (all && !agy) {
+      // An account can lack a suggested model.
+      const has = (m) => m.live || offered.some((o) => o.id === m.id);
+      list.splice(0, list.length, ...list.filter(has));
+      for (const m of offered)
+        if (!list.some((l) => l.id === m.id))
+          list.push({
+            connection: prefs.provider,
+            id: m.id,
+            name: modelName(m.id),
+            detail: "",
+          });
+    }
     const current = prefs.provider + " " + prefs.model;
     const key = (m) => m.connection + " " + m.id;
     if (prefs.model && !list.some((m) => key(m) === current))
@@ -253,6 +625,15 @@ const pages = {
         name: modelName(prefs.model),
         detail: tr("The one you chose"),
       });
+    const found = list.find((m) => key(m) === current)?.efforts;
+    const has = isLive(prefs.provider)
+      ? []
+      : (found ?? effortsFor(prefs.model));
+    const effort = found
+      ? effortOf(prefs.model).effort
+      : prefs.effort ||
+        usualEffort(prefs.provider, prefs.model) ||
+        offered?.find((m) => m.id === prefs.model)?.effort;
     const pair = livePair(prefs.provider);
     const live = isLive(prefs.provider);
     const name = tr(serviceName(prefs.provider));
@@ -276,12 +657,20 @@ const pages = {
           current,
           attempt((value) => {
             const at = value.indexOf(" ");
-            return connect(value.slice(0, at), value.slice(at + 1));
+            const id = value.slice(at + 1);
+            return connect(value.slice(0, at), id, keptEffort(id));
           }),
         ),
-      (chat ||
-        browsable.includes(prefs.provider) ||
-        ["custom", "ollama", "antigravity"].includes(prefs.provider)) &&
+      ...(has.length > 1
+        ? effortRow(has, effort, (next) =>
+            found
+              ? connect(prefs.provider, effortOf(prefs.model).base + "-" + next)
+              : connect(prefs.provider, prefs.model, next),
+          )
+        : []),
+      !(agy && offered?.length > 0) &&
+        !all &&
+        listsModels() &&
         section("models", tr("More models"), ""),
       chat &&
         row(
@@ -324,12 +713,20 @@ const pages = {
       placeholder: tr("Search models"),
       "aria-label": tr("Search models"),
     });
-    sky.invoke("models").then(
-      (models) => {
+    // Another server's models are tested first, because not all of them see.
+    const asked =
+      prefs.provider === "custom" ? sky.invoke("models") : askForModels();
+    asked.then(
+      (offered) => {
+        // One row for each model. Its effort is chosen on the page before this.
+        const models =
+          prefs.provider === "antigravity"
+            ? antigravityChoices(offered.map((m) => m.id))
+            : offered.map(({ id }) => ({ id, name: modelName(id) }));
         find.oninput = () => {
           const query = find.value.trim().toLowerCase();
           const shown = models
-            .filter((m) => m.id.toLowerCase().includes(query))
+            .filter((m) => (m.name + " " + m.id).toLowerCase().includes(query))
             .slice(0, 60);
           list.replaceChildren(
             shown.length
@@ -337,12 +734,13 @@ const pages = {
                   tr("Model"),
                   shown.map((m) => ({
                     value: m.id,
-                    title: modelName(m.id),
-                    detail: modelName(m.id) === m.id ? "" : m.id,
+                    title: m.name,
+                    detail: m.efforts || m.name === m.id ? "" : m.id,
                   })),
                   prefs.model,
                   attempt(async (id) => {
-                    if (await connect(prefs.provider, id)) go("ai");
+                    if (await connect(prefs.provider, id, keptEffort(id)))
+                      go("ai");
                   }),
                 )
               : tip(
@@ -360,27 +758,66 @@ const pages = {
   },
   switch() {
     const setup = (step) => () => sky.invoke("openSetup", step).catch(fail);
-    const variable = prefs.credentials.openrouter?.env;
-    const router =
-      variable &&
-      !["openrouter", "routerlive"].includes(prefs.provider) &&
-      opens(
-        "OpenRouter",
-        tr("Key from {variable}", { variable }),
-        quietly(async () => {
-          router.disabled = true;
-          try {
-            if (
-              (await connect("openrouter", prefs.models.openrouter)) &&
-              page === "switch"
-            )
-              go("ai");
-          } finally {
-            router.disabled = false;
-          }
-        }),
-      );
+    // Whatever was connected before comes first. Its key is still here.
+    const back = prefs.earlier.map(
+      ({ connection, model, variable, address }) => {
+        const entry = opens(
+          tr(serviceName(connection)),
+          address
+            ? address.replace(/^https?:\/\//, "")
+            : variable
+              ? tr("Key from {variable}", { variable })
+              : tr("{model}. Key saved on {computer}", {
+                  model: modelName(model),
+                  computer: here(),
+                }),
+          quietly(async () => {
+            entry.disabled = true;
+            try {
+              if ((await connect(connection, model)) && page === "switch")
+                go("ai");
+            } finally {
+              entry.disabled = false;
+            }
+          }),
+        );
+        return entry;
+      },
+    );
+    // Removing one takes two presses, because it has to be pasted again.
+    const forget = prefs.earlier
+      .filter(({ connection, address }) =>
+        address ? true : prefs.credentials[connection].saved,
+      )
+      .map(({ connection, address }) => {
+        const service = serviceName(connection);
+        const remove = h(
+          "button.link",
+          {
+            onclick: quietly(async () => {
+              if (!remove.sure) {
+                remove.sure = true;
+                remove.textContent = address
+                  ? tr("Remove your server? You’d have to enter it again.")
+                  : tr(
+                      "Remove it? You’d have to paste your {service} key again.",
+                      {
+                        service,
+                      },
+                    );
+                return;
+              }
+              applyPrefs(await sky.invoke("forgetKey", connection));
+            }),
+          },
+          address
+            ? tr("Remove your server")
+            : tr("Remove {service} key", { service }),
+        );
+        return remove;
+      });
     return [
+      ...back,
       opens("ChatGPT", tr("Uses the plan you already have"), setup("chatgpt")),
       ...Object.entries(plans).map(([id, { ai, name }]) =>
         opens(
@@ -394,7 +831,6 @@ const pages = {
         tr("Private and free. One 1.9 GB download."),
         setup("local"),
       ),
-      router,
       opens(
         tr("API key"),
         tr("OpenAI, Google, OpenRouter, Vercel and more"),
@@ -406,6 +842,7 @@ const pages = {
         setup("server"),
       ),
       tip(tr("Your current AI stays connected until the new one works.")),
+      forget.length > 0 && h(".links", null, ...forget),
     ];
   },
   voice() {
@@ -416,11 +853,11 @@ const pages = {
         prefs.voice,
         attempt((on) => set("voice", on)),
       ),
-      section("language", tr("Language"), languageName(prefs.language)),
       prefs.voice &&
+        !prefs.wakeVoice &&
         toggles(
-          tr("Start listening when Opensky opens"),
-          prefs.hears === "ai" &&
+          tr("Start listening when TB opens"),
+          (prefs.hears === "ai" &&
             (followsWindow()
               ? tr(
                   "Your voice and the screen with the active window go to {service} until you stop. This can cost money.",
@@ -429,62 +866,43 @@ const pages = {
               : tr(
                   "Your voice and screen go to {service} until you stop. This can cost money.",
                   { service: tr(serviceName(prefs.provider)) },
-                )),
+                ))) ||
+            (onlineVoice() &&
+              tr(
+                "Everything TB hears goes to {service} until you stop. This can cost money.",
+                { service: onlineVoice() },
+              )),
           prefs.autoListen,
           attempt((on) => set("autoListen", on)),
         ),
-      hearing(),
+      prefs.voice &&
+        toggles(
+          tr("Listen for “Hey TB”"),
+          tr(
+            "Checks for the phrase on this computer while the bar is open or working.",
+          ),
+          prefs.wakeVoice === true,
+          attempt((on) => set("wakeVoice", on)),
+        ),
+      ...[hearing()].flat(),
+      prefs.voice &&
+        prefs.hears === "here" &&
+        row(
+          tr("When you pause"),
+          tr("How long TB waits before it starts"),
+          segments(
+            tr("When you pause"),
+            [
+              ["short", tr("Short")],
+              ["", tr("Normal")],
+              ["long", tr("Long")],
+            ],
+            prefs.speechPause,
+            attempt((value) => set("speechPause", value)),
+          ),
+        ),
+      ...voiceModels(),
     ];
-  },
-  language() {
-    const find = h("input.find", {
-      placeholder: tr("Search {count} languages", {
-        count: prefs.languages.length,
-      }),
-      "aria-label": tr("Search languages"),
-    });
-    const list = h("div");
-    const all = [
-      {
-        value: "auto",
-        title: tr("Automatic"),
-        detail: tr("Switches as you do"),
-        badge: tr("Suggested"),
-      },
-      ...prefs.languages.map((l) => ({
-        value: l.id,
-        title: l.native || l.label,
-        detail:
-          l.whisper === false && prefs.hears === "here"
-            ? tr("Typing only")
-            : l.native && l.native !== l.label
-              ? l.label
-              : "",
-      })),
-    ];
-    find.oninput = () => {
-      const query = find.value.trim().toLowerCase();
-      const shown = all.filter(
-        (l) =>
-          // Some have no name on this computer. A search by code finds them.
-          (query || l.title !== l.value) &&
-          (l.value + " " + l.title + " " + l.detail)
-            .toLowerCase()
-            .includes(query),
-      );
-      list.replaceChildren(
-        shown.length
-          ? choices(
-              tr("Language"),
-              shown,
-              prefs.language,
-              attempt((id) => set("language", id)),
-            )
-          : tip(tr("No language with that name.")),
-      );
-    };
-    find.oninput();
-    return [find, list];
   },
   ask() {
     const never = prefs.reviewMode === "never";
@@ -506,7 +924,7 @@ const pages = {
           {
             value: "never",
             title: tr("Never"),
-            detail: tr("Opensky acts without checking with you."),
+            detail: tr("TB acts without checking with you."),
           },
         ],
         prefs.reviewMode,
@@ -554,14 +972,14 @@ const pages = {
       return [
         tip(
           tr(
-            "Your desktop doesn’t let apps set this. Add a shortcut in its keyboard settings that opens Opensky.",
+            "Your desktop doesn’t let apps set this. Add a shortcut in its keyboard settings that opens TB.",
           ),
         ),
       ];
     return [
       caps(prefs.shortcutKeys),
       prefs.shortcutKeys.length
-        ? tip(tr("Opens and hides Opensky from any app."))
+        ? tip(tr("Opens and hides TB from any app."))
         : tip(tr("Not set"), "warn"),
       two(btn("sec", tr("Change"), () => recordShortcut())),
     ];
@@ -576,7 +994,7 @@ const pages = {
       section(
         "instructions",
         tr("Instructions"),
-        tr("How Opensky should work with you"),
+        tr("How TB should work with you"),
       ),
       prefs.screens?.length > 0 &&
         h(".lab", null, tr("Screen to share until you quit")),
@@ -651,15 +1069,11 @@ const pages = {
     ];
   },
   commands() {
-    const own = prefs.languages.find((l) => l.id === prefs.language)?.examples;
     return [
       h(
         ".cmds",
         null,
         ...[
-          ...(own && prefs.language !== "en"
-            ? own.map((text) => ["“" + text + "”", ""])
-            : []),
           ["“Scroll down”", "Any page"],
           ["“Open Calculator”", "Any app"],
           ["“Press Command A”", "Any keys"],
@@ -667,7 +1081,9 @@ const pages = {
           ["“Show numbers”", "Then “Click 6”"],
           ["“Point to the Search button”", ""],
           ["“Take a screenshot”", "To the clipboard"],
-          ["“Record 10”", "Seconds of video"],
+          prefs.platform === "win32"
+            ? ["“Start screen recording”", "The Windows recorder"]
+            : ["“Record 10”", "Seconds of video"],
         ].map(([say, what]) =>
           h("div", null, h("bdi", null, say), h("span", null, tr(what))),
         ),
@@ -704,7 +1120,7 @@ const pages = {
   },
   updates() {
     return [
-      row("Opensky " + prefs.version, prefs.updateProgress, ""),
+      row("TB " + prefs.version, prefs.updateProgress, ""),
       prefs.packaged &&
         toggles(
           tr(prefs.updatesItself ? "Update automatically" : "Check every day"),
@@ -727,7 +1143,6 @@ const titles = {
   models: ["More models", "ai"],
   switch: ["Switch AI", "ai"],
   voice: ["Voice", "main"],
-  language: ["Language", "voice"],
   ask: ["Ask before", "main"],
   access: ["Access", "main"],
   checks: ["Computer check", "access"],
@@ -913,6 +1328,10 @@ function closeSettings() {
   page = "";
   refresh();
   input.focus();
+  if (prefs?.wakeVoice) {
+    wakeEnabledHere = true;
+    void beginWake();
+  }
 }
 function settingsBack() {
   const back = titles[page]?.[1];
@@ -923,14 +1342,10 @@ function settingsBack() {
 // is being typed and the focused control.
 function applyPrefs(next) {
   prefs = next;
-  input.lang = prefs.language === "auto" ? "" : prefs.language;
+  // Another key can offer other models.
+  if (!prefs.configured) modelOffer = null;
   refresh();
-  if (
-    !page ||
-    recording ||
-    ["instructions", "models", "language"].includes(page)
-  )
-    return;
+  if (!page || recording || ["instructions", "models"].includes(page)) return;
   const top = $("settings").scrollTop;
   const list = () => [...$("settings").querySelectorAll("button, input")];
   const at = list().indexOf(document.activeElement);
@@ -945,9 +1360,12 @@ $("gear").onclick = () =>
 // Clicking anywhere else closes Settings, in the bar or in another app. Not
 // while that would lose something: text that isn't saved, keys being recorded
 // or a permission people are turning on in the system's own settings.
-function leaveSettings() {
+function leaveSettings(event) {
+  // They may be on their way to copy their key.
+  const key = page === "voice" && voiceKey;
   if (
     $("settings").hidden ||
+    (key && (key.field.value || event?.type === "blur")) ||
     recording ||
     (checking && ["access", "checks"].includes(page))
   )
@@ -966,7 +1384,6 @@ sky
   .invoke("settings")
   .then(async (saved) => {
     setPlatform(saved.platform);
-    setUiLanguage(saved.locale);
     applyPrefs(saved);
     // A login launch stays quiet: no microphone, screen or ChatGPT process
     // until the bar is opened and the person asks.

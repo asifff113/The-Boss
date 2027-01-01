@@ -21,6 +21,11 @@ const toggle = [
   "click Preview",
   "expect checked Preview",
 ];
+const draftDialog = [
+  "click Preview",
+  "wait for checked Draft ready",
+  "click Save",
+];
 const complete = "Workflow complete";
 const missing = "Expected one matching control in the active window.";
 const stale = "Paused · The target changed. Ask again.";
@@ -76,6 +81,21 @@ const cases = [
     learned: { control: "Preview", control2: "Next" },
     events: ["preview"],
     preview: true,
+    outcome: missing,
+  },
+  {
+    name: "dialog-ready",
+    steps: draftDialog,
+    preview: true,
+    events: ["preview", "dialog-save"],
+    drafts: ["dialog"],
+  },
+  {
+    name: "dialog-ambiguous",
+    steps: draftDialog,
+    preview: true,
+    events: ["preview"],
+    drafts: [],
     outcome: missing,
   },
 ];
@@ -213,6 +233,7 @@ async function trial(directory, task, app) {
     events: task.events ?? [],
     reviews: task.reviews ?? task.events ?? [],
     outcome: task.outcome ?? complete,
+    ...(task.drafts && { drafts: task.drafts }),
   };
   if (task.learned) {
     actual.template = JSON.parse(
@@ -235,7 +256,7 @@ async function trial(directory, task, app) {
 }
 
 async function benchmark(create = fixture) {
-  const directory = mkdtempSync(join(tmpdir(), "opensky-desktop-"));
+  const directory = mkdtempSync(join(tmpdir(), "tb-desktop-"));
   const results = [];
   try {
     for (const task of cases)

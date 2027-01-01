@@ -36,6 +36,8 @@ const navigation = {
   "switch apps": ["primary+tab", "alt+tab"],
   "scroll to the top": ["primary+up", "ctrl+home"],
   "scroll to the bottom": ["primary+down", "ctrl+end"],
+  "scroll all the way up": ["primary+up", "ctrl+home"],
+  "scroll all the way down": ["primary+down", "ctrl+end"],
   "start of line": ["primary+left", "home"],
   "end of line": ["primary+right", "end"],
   "select to the start of the line": ["primary+shift+left", "shift+home"],

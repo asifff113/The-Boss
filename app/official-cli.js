@@ -1,7 +1,7 @@
 // Use an AI plan through the maker's own program, which the person installed and
-// signed in to. Opensky starts that program unchanged. It never reads, copies or
+// signed in to. TB starts that program unchanged. It never reads, copies or
 // asks for the sign-in. The program may only answer or propose steps, and
-// Opensky checks and runs those like any other model's.
+// TB checks and runs those like any other model's.
 const { randomUUID } = require("node:crypto");
 const { accessSync, constants, statSync } = require("node:fs");
 const { homedir } = require("node:os");
@@ -20,10 +20,9 @@ const signedOut = (service) =>
 const overLimit = (service) =>
   new Refused("{service} usage limit reached. Try again later.", { service });
 const usedTool = (service) =>
-  new Refused(
-    "{service} tried to use a tool of its own, so Opensky stopped it.",
-    { service },
-  );
+  new Refused("{service} tried to use a tool of its own, so TB stopped it.", {
+    service,
+  });
 const noAnswer = (service) =>
   new Refused("{service} stopped without an answer. Try again.", { service });
 const failed = (service) =>
@@ -33,7 +32,7 @@ const failed = (service) =>
 
 // Only whole paths. A relative entry in PATH could name a file in any folder.
 function find(name, folders, env = process.env) {
-  const file = windows ? name + ".exe" : name;
+  const file = windows && !name.includes(".") ? name + ".exe" : name;
   const search = (env.PATH ?? env.Path ?? "").split(delimiter);
   for (const folder of [...folders, ...search]) {
     if (!folder || !isAbsolute(folder)) continue;
@@ -52,7 +51,7 @@ const homeFolders = (...paths) => paths.map((path) => join(homedir(), path));
 // Pass on what a program needs to start and find its own sign-in. Everything
 // else stays here, above all keys, which would bill another account.
 const needed =
-  /^(?:PATH|PATHEXT|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|USER|USERNAME|USERDOMAIN|LOGNAME|SHELL|LANG|LC_\w+|TZ|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|CLAUDE_CONFIG_DIR)$/i;
+  /^(?:PATH|PATHEXT|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|USER|USERNAME|USERDOMAIN|LOGNAME|SHELL|LANG|LC_\w+|TZ|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|CLAUDE_CONFIG_DIR|PUKU_CONFIG_DIR)$/i;
 function environment(env = process.env) {
   return {
     ...Object.fromEntries(
@@ -89,7 +88,7 @@ function rules(messages, tool) {
   const system = messages.find(({ role }) => role === "system")?.content ?? "";
   return tool
     ? system +
-        "\n\nYou have no tools here. Where these rules mention calling desktop, return its steps instead. Opensky runs them and sends you the updated screen. When the request is finished, or to answer a question, return a reply and no steps. Never return both.\n\n" +
+        "\n\nYou have no tools here. Where these rules mention calling desktop, return its steps instead. TB runs them and sends you the updated screen. When the request is finished, or to answer a question, return a reply and no steps. Never return both.\n\n" +
         tool.description
     : system + "\n\nYou have no tools here. Answer in plain text.";
 }
@@ -123,6 +122,17 @@ function fromPlan(plan) {
   return answer(typeof reply === "string" ? reply : "");
 }
 
+// How long a check may be ahead of the request it's for, in milliseconds.
+const recent = 10000;
+function unlessAborted(work, signal) {
+  const stopped = Promise.withResolvers();
+  const abort = () => stopped.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  return Promise.race([work, stopped.promise]).finally(() =>
+    signal.removeEventListener("abort", abort),
+  );
+}
+
 class OfficialClient extends WhisperGateway {
   static endpoint = "official-cli:";
 
@@ -132,13 +142,51 @@ class OfficialClient extends WhisperGateway {
       url === OfficialClient.endpoint ? this.send(init) : fallback(url, init),
     );
   }
+  // Both the sign-in check and the program take a moment to start. Call this as
+  // soon as a request is likely. It sends nothing.
+  begin() {
+    if (this.closed) return;
+    this.standBy?.();
+    const now = performance.now();
+    if (this.checking && now - this.checking.at < recent) return;
+    this.stopping ??= new AbortController();
+    const done = this.check(this.stopping.signal);
+    const checking = { at: now, done };
+    this.checking = checking;
+    // Someone may sign in right after this. A failure counts only for a request
+    // that was already waiting for it.
+    done.catch(() => {
+      if (this.checking === checking) this.checking = null;
+    });
+  }
+  ask(...args) {
+    this.begin();
+    return super.ask(...args);
+  }
+  // Someone started to speak.
+  interrupt() {
+    super.interrupt();
+    this.begin();
+  }
+  async voiceReady() {
+    this.begin();
+    return super.voiceReady();
+  }
+  close() {
+    super.close();
+    this.stopping?.abort(Error("Cancelled"));
+  }
   async send({ body, signal }) {
     const { model, messages, tools } = JSON.parse(body);
     signal.throwIfAborted();
-    // The account can change between two requests. Look before the first
-    // picture of each one is sent.
-    if (messages.at(-1).role === "user" && !this.checked(messages))
-      await this.check(signal);
+    // The account can change between two requests. Wait for the check before the
+    // first picture of each one is sent. Each check counts for one request.
+    if (messages.at(-1).role === "user" && !this.checked(messages)) {
+      this.begin();
+      const { done } = this.checking;
+      this.checking = null;
+      await unlessAborted(done, signal);
+    }
     const message = await this.reply({
       model,
       messages,

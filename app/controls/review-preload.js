@@ -19,13 +19,14 @@ function frame(image, marker) {
   ring.hidden = false;
 }
 ipcRenderer.once("proposal", async (_, data) => {
-  document.documentElement.lang = data.locale;
   if (data.platform !== "darwin") document.documentElement.classList.add("win");
   for (const key of ["title", "details", "waiting", "how"])
     get(key).textContent = data[key] || "";
   get("details").hidden = !data.details;
   get("cancel").textContent = data.no;
   get("allow").textContent = data.yes;
+  get("again").textContent = data.again || "";
+  get("again").hidden = !data.again;
   get("stop").setAttribute("aria-label", data.stop);
   get("wave").hidden = !data.spoken;
   if (data.picture) {
@@ -38,7 +39,7 @@ ipcRenderer.once("proposal", async (_, data) => {
       if (data.marker) frame(image, data.marker);
       else image.className = "whole";
     } catch {
-      ipcRenderer.send("opensky:review", false);
+      ipcRenderer.send("tb:review", false);
       return;
     }
   }
@@ -47,20 +48,21 @@ ipcRenderer.once("proposal", async (_, data) => {
   const read = () => {
     if (text.scrollHeight - text.clientHeight - text.scrollTop > 2) return;
     text.onscroll = null;
-    get("allow").disabled = false;
+    get("allow").disabled = get("again").disabled = false;
     get("how").textContent = data.how || "";
-    ipcRenderer.send("opensky:read");
+    ipcRenderer.send("tb:read");
   };
   for (const [id, answer] of [
     ["allow", true],
     ["cancel", false],
     ["stop", "stop"],
+    ["again", "again"],
   ])
     get(id).onclick = (event) => {
-      if (event.isTrusted) ipcRenderer.send("opensky:review", answer);
+      if (event.isTrusted) ipcRenderer.send("tb:review", answer);
     };
   ipcRenderer.send(
-    "opensky:painted",
+    "tb:painted",
     Math.ceil(document.querySelector("main").getBoundingClientRect().height),
   );
   text.onscroll = read;

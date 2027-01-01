@@ -30,6 +30,7 @@ function setup({
   allow = true,
   press = () => true,
   matches = () => true,
+  at,
   reviewMode,
 } = {}) {
   const events = [];
@@ -46,6 +47,12 @@ function setup({
           events.push("matches");
           return matches(arg);
         },
+        ...(at && {
+          at: (arg) => {
+            events.push("at");
+            return at(arg);
+          },
+        }),
       },
       120,
     ),
@@ -179,7 +186,7 @@ test("exact local pointing rechecks identity and never presses a button", async 
 });
 test("pointing takes the same polite words as other built-in commands", async () => {
   for (const input of [
-    "Hey Opensky, point to the Search button",
+    "Hey TB, point to the Search button",
     "Can you point to the Search button?",
     "Please could you highlight the Search button",
     "Point to the Search button, please.",
@@ -203,34 +210,48 @@ test("pointing takes the same polite words as other built-in commands", async ()
     assert.deepEqual(events, []);
   }
 });
-test("Chinese pointing marks a unique button locally and checks its identity", async () => {
-  for (const [language, input, name, label] of [
-    ["auto", "指出静音按钮", "静音", "静音按钮"],
-    ["zh", "請指出靜音按鈕。", "靜音", "靜音按鈕"],
-    ["zh-Hans", "指出搜尋按鈕", "搜尋", "搜尋按鈕"],
-    ["zh-Hant", "请指出 Search 按钮！", "Search", "Search按钮"],
+test("a paste doesn't ask because Windows can't name the app for a moment", async () => {
+  const paste = { action: "press", text: "ctrl+v", effect: "none" };
+  for (const [id, after, asks] of [
+    ["chrome.exe", 2, false],
+    ["WindowsTerminal.exe", 2, true],
+    ["chrome.exe", Infinity, true],
+  ]) {
+    const { guard, events } = setup({ reviewMode: () => "matters" });
+    let looks = 0;
+    guard.front = () => (++looks > after ? { id, name: id } : null);
+    await guard.observe("before");
+    await guard.before(paste, noop).catch(() => {});
+    assert.equal(events.includes("ask"), asks, id + after);
+  }
+});
+test("pointing marks a unique button locally and checks its identity", async () => {
+  for (const [input, name] of [
+    ["Point to the Mute button", "Mute"],
+    ["Highlight the Search button, please.", "Search"],
   ]) {
     const { guard, events } = setup({
       snapshot: () => view({ ...button, name }),
     });
-    assert.equal(await guard.point(input, language), true);
+    assert.equal(await guard.point(input), true);
     assert.deepEqual(events, [
       "matches",
-      { action: "label", x: 500, y: 500, text: label },
+      { action: "label", x: 500, y: 500, text: name + " button" },
     ]);
   }
 });
-test("Chinese pointing leaves ambiguous, stale and compound requests alone", async () => {
-  const mute = { ...button, name: "静音" };
+
+test("pointing leaves ambiguous, stale and other requests alone", async () => {
+  const mute = { ...button, name: "Mute" };
   for (const args of [
     { snapshot: () => view(mute, { ...mute, id: "other" }) },
-    { snapshot: () => view(mute, { ...button, name: "静音按钮" }) },
+    { snapshot: () => view(mute, { ...button, name: "Mute button" }) },
     { snapshot: () => view({ ...mute, role: "link" }) },
-    { snapshot: () => view({ ...mute, name: "取消静音" }) },
+    { snapshot: () => view({ ...mute, name: "Unmute" }) },
     { snapshot: () => view(mute), matches: () => false },
   ]) {
     const { guard, events } = setup(args);
-    assert.equal(await guard.point("指出静音按钮"), false);
+    assert.equal(await guard.point("Point to the Mute button"), false);
     assert(events.every((event) => event === "matches"));
   }
   let reads = 0;
@@ -241,17 +262,15 @@ test("Chinese pointing leaves ambiguous, stale and compound requests alone", asy
     },
   });
   for (const input of [
-    "指出按钮",
-    "指出静音按钮，然后点击",
-    "指出静音按钮再指出取消按钮",
-    "指出靜音然後點擊退出按鈕",
-    "指出" + "名".repeat(95) + "按钮",
-    "点击静音按钮",
+    "Point to the Mute button, then click it",
+    "Point to " + "n".repeat(97),
+    "Click the Mute button",
+    "指出静音按钮",
   ])
     assert.equal(await guard.point(input), false);
-  assert.equal(await guard.point("指出静音按钮", "fr"), false);
   assert.equal(reads, 0);
 });
+
 test("centered navigation buttons require approval before native activation", async () => {
   const { guard, events } = setup({ screen: ["before", "after"] });
   await guard.observe("before");
@@ -482,7 +501,7 @@ test("reducing model prompts never waives sensitive workflow approvals", async (
 
 test("if an approved target changes, or a native press fails, never retry with the pointer", async () => {
   for (const options of [
-    // It stays changed, however often Opensky looks.
+    // It stays changed, however often TB looks.
     { screen: Array(9).fill("changed") },
     { press: () => false },
     {
@@ -520,7 +539,9 @@ test("a pointer-only button requires a fresh foreground match and unchanged pixe
     assert.equal(result.pressed, undefined);
     if (allowed) await guard.recheck(result, click);
     else await assert.rejects(guard.recheck(result, click), /changed/);
-    assert.deepEqual(events, ["ask", "press", "matches"]);
+    // After a no, it also asks whether only the ID is new. That sends nothing.
+    const again = same === true || same === "late" ? [] : ["matches"];
+    assert.deepEqual(events, ["ask", "press", "matches", ...again]);
   }
 });
 
@@ -591,7 +612,7 @@ test("a button check that the helper was too slow for leaves it to the picture",
     [null, "private-window", false],
     [false, "private-window", false],
     [
-      // An app that doesn't answer until Opensky gives up.
+      // An app that doesn't answer until TB gives up.
       ({ signal }) =>
         new Promise((done) => signal.addEventListener("abort", () => done())),
       "private-window",
@@ -784,6 +805,197 @@ test("a button that was pressed but didn't answer is judged by the screen", asyn
   const before = await desk.guard.before(click, noop);
   assert.equal(before.pressed, true);
   assert.deepEqual(desk.events, ["matches", "press"]);
+});
+test("a button that changed before the press lets the AI look again", async () => {
+  const desk = await painted({
+    press: () => "changed",
+    matches: ({ alike }) => !alike,
+  });
+  await assert.rejects(desk.guard.before(click, noop), (error) => {
+    assert.match(error.message, /target changed/);
+    assert.equal(error.redrawn.step, click);
+    return true;
+  });
+  // Never with a second click of its own.
+  assert.deepEqual(desk.events, ["matches", "press", "matches"]);
+});
+test("a click of the person or a slow helper lets the AI look again, never TB itself", async () => {
+  const link = () => view({ ...button, role: "link" });
+  const focus = { window: "private-window" };
+  const start = async (options) => {
+    const desk = await painted({ snapshot: link, ...options });
+    desk.guard.access.focus = async () => focus;
+    desk.guard.observation.focus = focus;
+    return desk;
+  };
+  // They clicked in the same window right before the pointer would have.
+  const clicked = await start();
+  const before = await clicked.guard.before(click, noop);
+  clicked.guard.clicks = () => 1;
+  const error = await clicked.guard.recheck(before, click).catch((e) => e);
+  assert.match(error.message, /target changed/);
+  assert.equal(error.redrawn.step, click);
+  assert.match(await clicked.guard.lookAgain(error), /was not sent/);
+  // The helper didn't answer in time.
+  let answer = true;
+  const slow = await start({ matches: () => answer });
+  const ready = await slow.guard.before(click, noop);
+  answer = "late";
+  const late = await slow.guard.recheck(ready, click).catch((e) => e);
+  assert.equal(late.redrawn.step, click);
+  // The app itself was about to press the button.
+  let sent = 0;
+  const native = await painted({
+    async press({ check }) {
+      native.guard.clicks = () => 1;
+      // The helper only reports that it failed.
+      if (await check().catch(() => true)) return null;
+      sent++;
+      return true;
+    },
+  });
+  await assert.rejects(native.guard.before(click, noop), (failed) => {
+    assert.equal(failed.redrawn?.step, click);
+    return /target changed/.test(failed.message);
+  });
+  assert.equal(sent, 0);
+});
+test("an entry that the app drew anew can be clicked if only its hidden ID is new", async () => {
+  // Some web apps rebuild their menus all the time. Looking again never helps.
+  const effectless = { ...click, effect: "none" };
+  const entry = (role, more) => () => view({ ...button, role, ...more });
+  const start = (options) =>
+    painted({
+      snapshot: entry("menuitem"),
+      matches: ({ alike }) => alike === true,
+      screen: ["before"],
+      ...options,
+    });
+  const go = async (desk, step = effectless) => {
+    const before = await desk.guard.before(step, noop);
+    await desk.guard.recheck(before, step);
+    return before;
+  };
+  assert.equal((await go(await start())).pressed, undefined);
+  // An app that rebuilds a button refuses the direct press. Nothing was pressed,
+  // so the pointer may click it once.
+  const press = () => "changed";
+  const pressed = await start({ snapshot: entry("button"), press });
+  const before = await go(pressed);
+  assert.equal(before.pressed, undefined);
+  assert.equal(pressed.events.filter((e) => e === "press").length, 1);
+  // Everything else about it still has to be the same, and so has its picture.
+  for (const options of [
+    { matches: () => false },
+    { matches: () => null },
+    { screen: ["before", "different", "different", "different"] },
+    // Whether it was switched can't be told without the ID.
+    { snapshot: entry("menuitem", { state: false }) },
+    { snapshot: entry("button"), press, matches: () => false },
+  ])
+    await assert.rejects(go(await start(options)), /target changed/);
+  // A workflow stands for that exact control.
+  const exact = await start({ allow: true });
+  const chosen = await exact.guard.before(effectless, noop, {
+    requireReview: true,
+  });
+  await assert.rejects(exact.guard.recheck(chosen, effectless), /changed/);
+  // If a mistake would cost something, the whole row has to look the same.
+  const rows = [];
+  for (const same of [true, false]) {
+    const desk = await start({ reviewMode: () => "never" });
+    desk.guard.patchMatches = (a, b, step, area) => {
+      if (area) rows.push(area);
+      return !area || same;
+    };
+    const costly = go(desk, { ...click, effect: "delete" });
+    if (same) await costly;
+    else await assert.rejects(costly, /target changed/);
+  }
+  assert(rows.every(({ x, w }) => x === 0 && w === 1000) && rows.length >= 2);
+});
+test("a menu over a list is clicked by what is really there", async () => {
+  // Windows still names the chat below the menu, and that can never match.
+  const step = { ...click, effect: "none" };
+  const chat = { ...button, id: "chat", role: "link", name: "An earlier chat" };
+  const entry = { ...button, id: "entry", role: "menuitem", name: "Log out" };
+  const there = (...controls) => view(...controls);
+  const start = (options) =>
+    painted({
+      snapshot: () => view(chat),
+      matches: ({ control }) => control.id === "entry",
+      at: () => there(entry),
+      screen: ["before"],
+      ...options,
+    });
+  const go = async (desk) => {
+    const before = await desk.guard.before(step, noop);
+    await desk.guard.recheck(before, step);
+    return before;
+  };
+  const asked = [];
+  const desk = await start({ at: (arg) => (asked.push(arg), there(entry)) });
+  const before = await go(desk);
+  assert.equal(before.target.control.id, "entry");
+  assert(!before.pressed);
+  // It asks about the point of the click, not the middle of the chat.
+  const { window, point } = asked[0];
+  assert.deepEqual([window, point], ["private-window", { x: 600, y: 400 }]);
+  // A menu that the app doesn't name goes by its picture.
+  assert.equal(
+    (await go(await start({ at: () => there() }))).target,
+    undefined,
+  );
+  // The same for a button below, whose direct press says that it isn't there.
+  const below = { ...chat, role: "button" };
+  const press = () => "changed";
+  const pressed = await go(await start({ snapshot: () => view(below), press }));
+  assert.equal(pressed.target.control.id, "entry");
+  for (const options of [
+    // Another window, an app that doesn't answer or a click beside it.
+    { at: () => null },
+    { at: () => there({ ...entry, x: 0, y: 0 }) },
+    // It no longer looks as it did for the AI.
+    { screen: ["before", "different", "different", "different"] },
+    { at: () => there({ ...entry, role: "checkbox", state: true }) },
+  ])
+    await assert.rejects(go(await start(options)), /target changed/);
+});
+test("an answer about one button never counts for another one on top", async () => {
+  const desk = await painted({
+    reviewMode: () => "all",
+    matches: () => false,
+    at: () => assert.fail("It must not look for another one"),
+    snapshot: () => view({ ...button, role: "link" }),
+    screen: ["before"],
+  });
+  const before = await desk.guard.before(click, noop);
+  assert(desk.events.includes("ask"));
+  await assert.rejects(desk.guard.recheck(before, click), /target changed/);
+  assert(!desk.events.includes("at"));
+});
+test("what lies on top is never clicked unasked if it could cost something", async () => {
+  const step = { ...click, effect: "none" };
+  const chat = { ...button, id: "chat", role: "link", name: "An earlier chat" };
+  const entry = { ...button, id: "entry", role: "menuitem", name: "Delete" };
+  const desk = await painted({
+    snapshot: () => view(chat),
+    matches: ({ control }) => control.id === "entry",
+    at: () => view(entry),
+    screen: ["before"],
+  });
+  const before = await desk.guard.before(step, noop);
+  assert(!desk.events.includes("ask"));
+  await assert.rejects(desk.guard.recheck(before, step), /target changed/);
+  // The AI looks again. The map still names the chat, but the question is right.
+  desk.guard.skipped = false;
+  let question;
+  desk.guard.approve = async (proposal) => ((question = proposal), "click");
+  await desk.guard.observe("before");
+  const next = await desk.guard.before(step, noop);
+  assert.equal(question.item.name, "Delete");
+  assert.equal(question.kind, "delete");
+  await desk.guard.recheck(next, step);
 });
 test("a repaint does not retry an uncertain activation", async () => {
   const desk = await painted({ press: () => null });

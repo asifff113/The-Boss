@@ -1,3 +1,4 @@
+const { startsRecording } = require("../recording");
 // Words for an approval. They come from what this computer can see: the action,
 // the control's own name, the app in front and the exact text. The AI's own
 // account of its plan never appears here.
@@ -57,7 +58,7 @@ const verbs = {
   right_click: "Right-click “{name}”?",
 };
 function question(
-  { step, item, kind, app, words = "", hand, browser },
+  { step, item, kind, app, words = "", hand, browser, again },
   tr,
   { voice = false, keys = "", platform = process.platform } = {},
 ) {
@@ -72,30 +73,21 @@ function question(
   let details = "";
   let no = "Cancel";
   const pressing = () =>
-    tr(
-      where
-        ? "Opensky will press {keys} in {app}."
-        : "Opensky will press {keys}.",
-      {
-        keys: keyNames(step.text, platform),
-        app: where,
-      },
-    );
+    tr(where ? "TB will press {keys} in {app}." : "TB will press {keys}.", {
+      keys: keyNames(step.text, platform),
+      app: where,
+    });
   const clicking = () =>
-    tr(
-      where
-        ? "Opensky will click “{name}” in {app}."
-        : "Opensky will click “{name}”.",
-      { name, app: where },
-    );
+    tr(where ? "TB will click “{name}” in {app}." : "TB will click “{name}”.", {
+      name,
+      app: where,
+    });
   // What the click, key or text does, in the plainest terms we have.
   const effect = () => {
     if (action === "type") return "“" + visible(step.text) + "”";
     if (action === "press") return pressing();
     if (name) return clicking();
-    return tr(
-      "Opensky can’t read what this button does. Check the picture first.",
-    );
+    return tr("TB can’t read what this button does. Check the picture first.");
   };
   if (browser && (action === "type" || action === "select")) {
     title =
@@ -116,14 +108,31 @@ function question(
     details =
       words && action !== "type" ? "“" + visible(words) + "”" : effect();
     if (words && action !== "type") details += "\n" + effect();
+    if (again)
+      details +=
+        "\n" +
+        tr(
+          "If you allow this task, TB can send more in this window until the task ends.",
+        );
     no = "Don’t send";
   } else if (kind === "run") {
     title = tr("Run this command?");
     details = action === "type" ? effect() : words ? visible(words) : effect();
+    if (again)
+      details +=
+        "\n" +
+        tr(
+          "If you allow this task, TB still asks before commands that look risky or that it can’t read.",
+        );
     no = "Don’t run";
   } else if (kind === "move") {
     title = tr("Move or rename this?");
     details = effect();
+  } else if (startsRecording(step)) {
+    title = tr("Start recording your screen?");
+    details = tr(
+      "The recorder that comes with Windows saves the video in Videos, Screen Recordings.",
+    );
   } else if (action === "record") {
     title = tr("Record your screen for {seconds} seconds?", {
       seconds: step.seconds,
@@ -162,11 +171,31 @@ function question(
   const spoken = voice && !hand;
   const how = hand
     ? keys
-      ? tr("Click Allow or press {keys}. Voice can’t approve this.", { keys })
+      ? tr(
+          again
+            ? "{keys} allows it once. Voice can’t approve this."
+            : "Click Allow or press {keys}. Voice can’t approve this.",
+          { keys },
+        )
       : tr("Click Allow to continue. Voice can’t approve this.")
     : spoken
       ? tr("Say “Allow” or “{no}”", { no })
-      : keys && tr("{keys} allows. Esc cancels.", { keys });
-  return { title, details, no, yes: tr("Allow"), how, spoken, click };
+      : keys &&
+        tr(
+          again
+            ? "{keys} allows it once. Esc cancels."
+            : "{keys} allows. Esc cancels.",
+          { keys },
+        );
+  return {
+    title,
+    details,
+    no,
+    yes: tr(again ? "Allow once" : "Allow"),
+    ...(again && { again: tr("Allow for this task") }),
+    how,
+    spoken,
+    click,
+  };
 }
 module.exports = { question, visible, keyNames };

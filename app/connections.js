@@ -1,5 +1,6 @@
 const { serviceName } = require("./ai");
 const { untrusted } = require("./certificates");
+const { withEfforts } = require("./providers");
 const { googleLocationError } = require("./trouble");
 const { wholeMessage } = require("./chat-stream");
 const {
@@ -21,6 +22,9 @@ const checks = {
   vercel: () => ["https://ai-gateway.vercel.sh/v1/credits"],
   deepseek: () => ["https://api.deepseek.com/models"],
 };
+// Anyone can read Puku's list of models. Counting the words of a request needs
+// the key, runs no model and carries nothing of the person's.
+const countWords = "https://api.sdk.puku.sh/v1/messages/count_tokens";
 checks.api = checks.openai;
 checks.google = checks.gemini;
 checks.routerlive = checks.openrouter;
@@ -72,17 +76,19 @@ async function googleRejection(body, signal) {
 async function checkKey(id, model, key, request = fetch) {
   const service = serviceName(id);
   const values = { service };
+  const counts = id === "pukukey";
   // TrustedRouter lists its models to anyone, so only a real request can tell.
-  const [url, header] = checks[id]?.(encodeURIComponent(model)) || [
-    "https://api.trustedrouter.com/v1/chat/completions",
-  ];
+  const [url, header] = checks[id]?.(encodeURIComponent(model)) ||
+    (counts && [countWords, "x-api-key"]) || [
+      "https://api.trustedrouter.com/v1/chat/completions",
+    ];
   const init = checks[id]
     ? {}
     : {
         method: "POST",
         body: JSON.stringify({
           model,
-          max_tokens: 1,
+          ...(!counts && { max_tokens: 1 }),
           messages: [{ role: "user", content: "Hi" }],
         }),
       };
@@ -109,6 +115,8 @@ async function checkKey(id, model, key, request = fetch) {
     status === 400 &&
     (await googleRejection(response.body, signal));
   response.body?.cancel().catch(() => {});
+  // Puku looks at the key first, so any other complaint comes after a good one.
+  if (counts && [400, 404, 405, 422].includes(status)) return;
   if (location) throw new Refused(location);
   if (status === 401 || status === 403 || (header && status === 400))
     throw new Refused(
@@ -237,9 +245,19 @@ function localServer(root) {
 // Find out what a server has and which models can see.
 // Azure lists its base models, not the names people gave their own copies, so
 // a typed name is tested by itself.
-async function inspectServer(address, key, request = fetch, name = "") {
+async function inspectServer(
+  address,
+  key,
+  request = fetch,
+  name = "",
+  listOnly = false,
+) {
   const root = normalizeBaseUrl(address);
   const { hostname } = new URL(root);
+  if (/(?:^|\.)puku\.sh$/.test(hostname))
+    throw new Refused(
+      "Puku isn’t added here. Go back, choose Use Puku for your plan, or Use an API key for a Puku key.",
+    );
   const open = root.startsWith("http:") && !isLoopback(hostname);
   if (name) {
     if (typeof name !== "string" || !modelId.test(name.trim()))
@@ -286,6 +304,8 @@ async function inspectServer(address, key, request = fetch, name = "") {
     .filter((id) => !deferred || id === id.trim())
     .filter((id) => !unlikely(id));
   const ids = [...new Set(listed)];
+  // Most servers say nothing about effort. Then there's nothing to choose.
+  const offers = (id) => withEfforts(list.data.find((m) => m?.id === id));
   if (!ids.length)
     throw new Refused(
       "This server didn’t list any models. Load one, or type its name.",
@@ -293,12 +313,14 @@ async function inspectServer(address, key, request = fetch, name = "") {
   ids.sort((a, b) => Number(likelySighted(b)) - Number(likelySighted(a)));
   // A completion can load gigabytes of weights and displace the running
   // model. Let people choose from the catalogue before asking for a picture.
-  if (deferred)
+  if (deferred || listOnly)
     return {
       root,
       open,
       deferred,
-      models: ids.slice(0, 200).map((id) => ({ id, sees: null })),
+      models: ids
+        .slice(0, 200)
+        .map((id) => ({ id, sees: null, ...offers(id) })),
     };
   // A hosted catalogue can have hundreds. Test a few and leave the rest open.
   const test = ids.slice(0, 4);
@@ -314,11 +336,12 @@ async function inspectServer(address, key, request = fetch, name = "") {
         return { sees: false };
       },
     );
-    models.push({ id, ...result });
+    models.push({ id, ...result, ...offers(id) });
   }
   // One model can need another plan. If all of them refuse, it's the key.
   if (refused.length === test.length) throw refused[0];
-  for (const id of ids.slice(4, 200)) models.push({ id, sees: null });
+  for (const id of ids.slice(4, 200))
+    models.push({ id, sees: null, ...offers(id) });
   models.sort(
     (a, b) =>
       Number(b.sees ?? 0.5) - Number(a.sees ?? 0.5) || a.id.localeCompare(b.id),

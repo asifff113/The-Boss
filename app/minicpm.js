@@ -103,6 +103,17 @@ class MiniCPM {
           this.emitted = false;
           return;
         }
+        const microphone = this.sentMicrophone;
+        if (
+          microphone &&
+          microphone === this.microphone &&
+          (microphone.id !== undefined || microphone.released)
+        ) {
+          this.microphone = null;
+          this.completedCapture = microphone.id;
+          this.parts = [];
+          this.audioComplete?.(microphone.id);
+        }
         this.emitted = event.type === "response.output.delta";
         this.response = event.response_id;
         this.caption = ((this.caption || "") + event.text).slice(-3000);
@@ -110,8 +121,19 @@ class MiniCPM {
       });
     });
   }
-  audio(bytes) {
-    if (!this.connected || bytes.byteLength !== 640) return;
+  audio(bytes, captureId) {
+    if (
+      !this.connected ||
+      bytes.byteLength !== 640 ||
+      (captureId !== undefined && captureId === this.completedCapture)
+    )
+      return;
+    if (!this.microphone || this.microphone.id !== captureId) {
+      this.microphone = { id: captureId };
+      this.parts = [];
+    }
+    const microphone = this.microphone;
+    if (microphone.released) return;
     this.parts.push(Buffer.from(bytes));
     if (this.parts.length !== 50) return;
     const samples = Buffer.concat(this.parts);
@@ -124,22 +146,52 @@ class MiniCPM {
       this.fail("MiniCPM is falling behind. Close other models and try again.");
       return;
     }
-    this.capturing = true;
-    this.send(samples)
+    this.capture(() => this.send(samples, microphone));
+  }
+  endMicrophone(id = this.microphone?.id) {
+    const microphone = this.microphone;
+    if (
+      !this.connected ||
+      !microphone ||
+      microphone.id !== id ||
+      microphone.released
+    )
+      return;
+    microphone.released = true;
+    // The server needs whole seconds; finish the last partial frame and give
+    // its detector at most one more second of synthetic silence.
+    const tail = this.parts.length && Buffer.concat(this.parts, this.rate * 2);
+    this.parts = [];
+    const pending = this.capturing;
+    this.capture(async () => {
+      await pending;
+      if (tail) await this.send(tail, microphone);
+      await this.send(Buffer.alloc(this.rate * 2), microphone);
+    });
+  }
+  capture(work) {
+    const pending = work()
       .catch((e) => this.fail(e.message))
       .finally(() => {
-        this.capturing = false;
+        if (this.capturing === pending) this.capturing = null;
       });
+    this.capturing = pending;
   }
-  async send(samples) {
+  async send(samples, microphone) {
+    if (!this.connected || this.microphone !== microphone) return;
     const frame = await this.frame(true);
-    if (!this.connected) return;
+    if (!this.connected || this.microphone !== microphone) return;
+    if (this.ws.bufferedAmount > 512 * 1024 || (this.missed || 0) >= 10)
+      throw Error(
+        "MiniCPM is falling behind. Close other models and try again.",
+      );
     if (!frame?.startsWith("data:image/jpeg;base64,"))
       throw Error("MiniCPM needs a screen image.");
     const audio = Buffer.allocUnsafe(this.rate * 4);
     for (let i = 0; i < this.rate; i++)
       audio.writeFloatLE(samples.readInt16LE(2 * i) / 32768, 4 * i);
     this.missed = (this.missed || 0) + 1;
+    this.sentMicrophone = microphone;
     this.ws.send(
       JSON.stringify({
         type: "input.append",
@@ -164,6 +216,7 @@ class MiniCPM {
     this.controller.abort();
     clearTimeout(this.timer);
     this.connected = false;
+    this.microphone = this.sentMicrophone = null;
     this.parts = [];
     this.ws?.close();
   }

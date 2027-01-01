@@ -333,10 +333,10 @@ h1 {
 /* Ways to connect an AI. The first fills the left side. */
 .ways {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   grid-template-columns: 1fr 1.6fr;
-  grid-template-rows: repeat(5, 1fr);
-  height: 322px;
+  grid-template-rows: repeat(6, 1fr);
+  height: 346px;
   left: 72px;
   position: absolute;
   right: 40px;
@@ -349,7 +349,7 @@ h1 {
   box-shadow: inset 0 0 0 1px var(--color-line);
   display: flex;
   gap: 14px;
-  padding: 6px 14px;
+  padding: 4px 14px;
   text-align: left;
   transition:
     box-shadow var(--motion-quick),
@@ -389,7 +389,7 @@ h1 {
     var(--color-indigo)
   );
   flex-direction: column;
-  grid-row: 1 / 6;
+  grid-row: 1 / 7;
   padding: 26px;
 }
 .way.big > svg {

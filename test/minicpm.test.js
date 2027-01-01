@@ -23,7 +23,7 @@ class Socket extends EventEmitter {
   }
 }
 
-async function connected() {
+async function connected(overrides = {}) {
   const done = [];
   const errors = [];
   const client = new MiniCPM(
@@ -33,6 +33,7 @@ async function connected() {
       frame: async () => "data:image/jpeg;base64,YWJj",
       done: (text) => done.push(text),
       error: (text) => errors.push(text),
+      ...overrides,
     },
     Socket,
     async () => liveHealth(),
@@ -107,4 +108,41 @@ test("MiniCPM preserves whitespace between caption deltas without repeating a pa
   });
 
   assert.deepEqual(done, ["Hello", "Hello world", "Hello world\nNext line"]);
+});
+
+test("MiniCPM sends one zero-padded tail and bounded silence on microphone release", async (t) => {
+  const complete = [];
+  const { client, ws, done, errors } = await connected({
+    audioComplete: (id) => complete.push(id),
+  });
+  t.after(() => client.close());
+  const sample = Buffer.alloc(640);
+  sample.writeInt16LE(16384);
+  client.audio(sample, 7);
+  client.endMicrophone();
+  client.endMicrophone();
+  await tick();
+  const frames = ws.sent.filter(({ type }) => type === "input.append");
+  assert.equal(frames.length, 2);
+  const expected = Buffer.alloc(64000);
+  expected.writeFloatLE(0.5);
+  assert.deepEqual(Buffer.from(frames[0].input.audio, "base64"), expected);
+  assert.deepEqual(
+    Buffer.from(frames[1].input.audio, "base64"),
+    Buffer.alloc(64000),
+  );
+  ws.receive({
+    type: "response.output.delta",
+    response_id: "reply",
+    text: "Visible.",
+  });
+  ws.receive({ type: "response.done", response_id: "reply", text: "Visible." });
+  assert.deepEqual(complete, [7]);
+  assert.deepEqual(done, ["Visible."]);
+  assert.deepEqual(errors, []);
+  const sent = ws.sent.length;
+  client.audio(sample, 7);
+  client.endMicrophone();
+  await tick();
+  assert.equal(ws.sent.length, sent);
 });

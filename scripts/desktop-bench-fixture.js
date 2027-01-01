@@ -5,11 +5,17 @@ module.exports = function fixture(scenario, doc) {
   let page = scenario === "rerun" ? 2 : 1;
   let preview = false;
   const events = [];
+  const drafts = [];
+  const dialog = ["dialog-ready", "dialog-ambiguous"].includes(scenario);
+  let dialogScans = 0;
+  let dialogOpen = false;
   const controls = [
     { id: "next", name: "Next", role: "button" },
     { id: "preview", name: "Preview", role: "checkbox" },
     ...[1, 2, 3].map((n) => ({ id: "p" + n, name: "Page " + n, role: "tab" })),
   ];
+  const save = { id: "main-save", name: "Save", role: "button" };
+  if (dialog) controls.push(save);
   if (scenario === "learn-moved") controls.reverse();
   if (["late", "duplicate", "partial"].includes(scenario)) {
     for (let n = 0; n < 128; n++)
@@ -25,6 +31,10 @@ module.exports = function fixture(scenario, doc) {
     events.push(id);
     if (id === "next") page++;
     if (id === "preview" && scenario !== "ignored") preview = !preview;
+    if (id === "preview" && dialog && !dialogOpen && !dialogScans)
+      dialogScans = 4;
+    if (id === "dialog-save") drafts.push("dialog");
+    if (id === "main-save") drafts.push("main");
     if (id === "preview" && scenario === "learn-ambiguous")
       controls.push({ id: "other", name: "Next", role: "button" });
     render();
@@ -41,8 +51,7 @@ module.exports = function fixture(scenario, doc) {
       });
       const { id, role, name, x, y, width, height } = control;
       if (role === "tab") control.state = id === "p" + page;
-      if (role === "checkbox" && scenario !== "unknown")
-        control.state = preview;
+      if (id === "preview" && scenario !== "unknown") control.state = preview;
       if (!doc) continue;
       const button = doc.createElement("button");
       button.id = id;
@@ -69,6 +78,20 @@ module.exports = function fixture(scenario, doc) {
   }
 
   function snapshot() {
+    if (dialogScans > 0 && --dialogScans === 0) {
+      const primary = { ...save, id: "dialog-save" };
+      if (scenario === "dialog-ready")
+        controls.splice(controls.indexOf(save), 1, primary);
+      else controls.push(primary);
+      controls.push({
+        id: "ready",
+        name: "Draft ready",
+        role: "checkbox",
+        state: true,
+      });
+      dialogOpen = true;
+      render();
+    }
     if (!doc) return controls.map((control) => ({ ...control }));
     return Array.from(doc.querySelectorAll("button"), (button) => {
       const { x, y, width, height } = button.getBoundingClientRect();
@@ -93,8 +116,13 @@ module.exports = function fixture(scenario, doc) {
   return {
     snapshot,
     // Simulate a focus ring even for a click that the app ignored.
-    frame: () => "frame " + events.length,
-    result: () => ({ page, preview, events: [...events] }),
+    frame: () => "frame " + events.length + (dialogOpen ? " dialog" : ""),
+    result: () => ({
+      page,
+      preview,
+      events: [...events],
+      ...(dialog && { drafts: [...drafts] }),
+    }),
     duringApproval() {
       if (scenario === "changed") page = 2;
       if (scenario === "added")

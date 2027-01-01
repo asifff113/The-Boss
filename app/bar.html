@@ -6,7 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'"
     />
-    <title>Opensky</title>
+    <title>TB</title>
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="bar.css" />
@@ -14,21 +14,24 @@
   <body>
     <main id="bar" class="surface">
       <form id="command">
-        <img src="../assets/icon.svg" alt="" title="Drag to move Opensky" />
+        <img src="../assets/icon.svg" alt="" title="Drag to move TB" />
         <canvas id="wave" hidden></canvas>
         <i id="rec" hidden></i>
         <input
           id="prompt"
           dir="auto"
-          placeholder="Ask Opensky…"
+          placeholder="Ask TB…"
           autocomplete="off"
           spellcheck="false"
-          aria-label="Ask Opensky"
+          aria-label="Ask TB"
         />
         <span id="words" dir="auto" hidden></span>
         <i id="mark" class="st" hidden></i>
         <button id="carry" type="button" class="btn pri sm" hidden>
           Carry on
+        </button>
+        <button id="clear" type="button" class="btn pri sm" hidden>
+          Clear
         </button>
         <button
           id="gear"
@@ -60,6 +63,7 @@
           hidden
         ></button>
       </form>
+      <p id="spoken" dir="auto" hidden></p>
       <section id="sheet" hidden></section>
       <section id="settings" hidden></section>
     </main>

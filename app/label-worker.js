@@ -40,6 +40,30 @@ function mask({ data, width: w, height: h }) {
   }
 }
 
+// Ordinary text, dark on light or light on dark. Make it dark on light and use
+// the whole range between the two.
+function plain({ data, width, height }) {
+  const count = new Uint32Array(256);
+  const size = width * height;
+  const gray = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    const k = i * 4;
+    count[(gray[i] = (data[k] + data[k + 1] * 6 + data[k + 2] * 3) / 10)]++;
+  }
+  let ground = 0;
+  for (let i = 1; i < 256; i++) if (count[i] > count[ground]) ground = i;
+  const dark = ground < 128;
+  const reach = Math.max(60, (dark ? 255 - ground : ground) * 0.75);
+  for (let i = 0; i < size; i++) {
+    const ink = dark ? gray[i] - ground : ground - gray[i];
+    data.fill(
+      255 - Math.max(0, Math.min(255, (ink * 255) / reach)),
+      i * 4,
+      i * 4 + 3,
+    );
+  }
+}
+
 let engine;
 let loading;
 
@@ -107,7 +131,8 @@ async function run(job, get = getEngine) {
   }
   let words = [];
   try {
-    mask(job);
+    if (job.plain) plain(job);
+    else mask(job);
     instance.loadImage({
       data: job.data,
       width: job.width,

@@ -1,4 +1,4 @@
-// The private model that runs on this computer. Opensky brings the program,
+// The private model that runs on this computer. TB brings the program,
 // and downloads the model once, when someone chooses it.
 const fs = require("node:fs");
 const os = require("node:os");
@@ -12,6 +12,7 @@ const source =
   "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503/";
 const model = {
   id: "qwen3-vl-2b",
+  source,
   files: [
     {
       name: "Qwen3VL-2B-Instruct-Q4_K_M.gguf",
@@ -28,7 +29,7 @@ const model = {
   ],
 };
 const total = model.files.reduce((sum, file) => sum + file.size, 0);
-const needs = { memory: 8, storage: 3 };
+model.needs = { memory: 8, storage: 3 };
 
 class ModelServer extends PackagedServer {
   constructor(dir, models, options = {}) {
@@ -67,9 +68,12 @@ class OnDevice {
     memory = os.totalmem(),
     translated,
     server,
+    set = model,
   }) {
     Object.assign(this, { folder, changed, request, delay, memory });
     this.server = server || new ModelServer(programs, folder, { translated });
+    this.set = set;
+    this.total = set.files.reduce((sum, file) => sum + file.size, 0);
     this.phase = "idle";
   }
   file(name) {
@@ -86,7 +90,7 @@ class OnDevice {
   saved() {
     let finished = 0,
       partial = 0;
-    for (const { name, size } of model.files) {
+    for (const { name, size } of this.set.files) {
       if (this.size(name) === size) finished += size;
       else {
         const bytes = this.size(name + ".part");
@@ -96,7 +100,7 @@ class OnDevice {
     return { finished, done: finished + partial };
   }
   complete() {
-    return this.saved().finished === total;
+    return this.saved().finished === this.total;
   }
   free() {
     let dir = this.folder;
@@ -110,6 +114,8 @@ class OnDevice {
     }
   }
   state() {
+    const { total } = this;
+    const { needs } = this.set;
     const { finished, done } = this.saved();
     const ready = finished === total;
     // Retain the original installation headroom. A partial file may still
@@ -134,16 +140,16 @@ class OnDevice {
   download() {
     if (this.job) return;
     const { finished, done } = this.saved();
-    if (finished === total) return;
+    if (finished === this.total) return;
     this.done = done;
     const controller = (this.controller = new AbortController());
     this.phase = "getting";
     let last = 0;
     this.job = (async () => {
       let before = 0;
-      for (const item of model.files) {
+      for (const item of this.set.files) {
         await download(
-          { ...item, url: source + item.name },
+          { ...item, url: this.set.source + item.name },
           this.file(item.name),
           {
             signal: controller.signal,
@@ -176,9 +182,36 @@ class OnDevice {
     this.controller?.abort();
     return this.job;
   }
+  // Frees the space. It only ever touches the files of this download.
+  async remove() {
+    await this.cancel();
+    const { child } = this.server;
+    this.server.stop();
+    // Windows keeps a file that a program still has open.
+    if (child && child.exitCode == null && child.signalCode == null)
+      await Promise.race([
+        new Promise((resolve) => child.once("exit", resolve)),
+        new Promise((resolve) => setTimeout(resolve, 5000).unref()),
+      ]);
+    try {
+      for (const { name } of this.set.files)
+        for (const file of [name, name + ".part"])
+          await fs.promises.rm(this.file(file), {
+            force: true,
+            maxRetries: 5,
+            retryDelay: 200,
+          });
+    } catch {
+      throw Error(
+        "The model is still in use. Close TB, open it and try again.",
+      );
+    } finally {
+      this.report("idle");
+    }
+  }
   async start() {
     if (!this.server.available())
-      throw Error("The local model isn’t part of this version of Opensky.");
+      throw Error("The local model isn’t part of this version of TB.");
     if (this.job)
       throw Error("The local model is still downloading. Try again soon.");
     if (!this.complete())

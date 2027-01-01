@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Opensky design prototype</title>
+    <title>TB design prototype</title>
     <style>
       /* tokens:start */
       /* Generated from design/tokens.json by `npm run design`. Do not edit. */
@@ -711,7 +711,10 @@
         display: grid;
       }
       #tray svg {
-        width: 17px;
+        width: 19px;
+        height: 19px;
+        border-radius: 5px;
+        display: block;
       }
       #tray.open,
       #tray:hover {
@@ -2799,6 +2802,49 @@
         background: var(--color-accent);
         box-shadow: 0 0 0 2px #ffffffd9;
       }
+      /* drawn by hand, stroke by stroke, and kept until someone clears it */
+      .mk.dr {
+        inset: 0;
+        animation: none;
+        pointer-events: none;
+      }
+      .mk.dr svg {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        filter: drop-shadow(0 3px 5px #02103040);
+      }
+      .mk.dr path {
+        fill: none;
+        stroke: var(--color-accent);
+        stroke-width: 5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-dasharray: 1;
+        animation: ink var(--motion-arrive) var(--ease-out) backwards;
+      }
+      .mk.dr .edge {
+        stroke: var(--color-primary);
+        stroke-width: 9;
+      }
+      .mk.dr .thin {
+        stroke-width: 3;
+      }
+      .mk.dr .edge.thin {
+        stroke-width: 6;
+      }
+      @keyframes ink {
+        from {
+          stroke-dashoffset: 1;
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .mk.dr path {
+          animation: none;
+        }
+      }
       .mk.nu {
         min-width: 27px;
         height: 27px;
@@ -2929,7 +2975,7 @@
     <div id="fit">
       <div id="stage">
         <div id="menubar">
-          <b class="m">Opensky</b><span class="m">File</span
+          <b class="m">TB</b><span class="m">File</span
           ><span class="m">Edit</span><span class="m">View</span
           ><span class="w" style="--c: #58b6ff"></span
           ><span class="w" style="--c: #e9eef6"></span
@@ -2939,12 +2985,28 @@
             class="w"
             id="tb"
             data-a="openbar"
-            aria-label="Opensky in the taskbar"
+            aria-label="TB in the taskbar"
           ></button
-          ><button id="tray" data-a="tray" aria-label="Opensky menu">
-            <svg viewBox="14 22 98 78">
-              <path fill="#fff" d="M18 87 65 29q4-5 7 1l37 57-38-24z" />
-              <path fill="#ffffffa6" d="m38 95 33-24 23 17-24-6z" />
+          ><button id="tray" data-a="tray" aria-label="TB menu">
+            <svg viewBox="0 0 128 128">
+              <defs>
+                <linearGradient id="tbg" x1="0" y1="0" x2="1" y2="1">
+                  <stop stop-color="#4a5cf0" />
+                  <stop offset="1" stop-color="#1a1f5c" />
+                </linearGradient>
+              </defs>
+              <rect width="128" height="128" rx="30" fill="url(#tbg)" />
+              <path fill="#fff" d="M10 30H58V46H43V98H27V46H10Z" />
+              <path
+                fill="#fff"
+                fill-rule="evenodd"
+                d="M66 30H93A19 19 0 0 1 112 49A19 19 0 0 1 93 68H66ZM80 42H92A7 7 0 0 1 99 49A7 7 0 0 1 92 56H80Z"
+              />
+              <path
+                fill="#fff"
+                fill-rule="evenodd"
+                d="M66 60H99A19 19 0 0 1 118 79A19 19 0 0 1 99 98H66ZM80 72H98A7 7 0 0 1 105 79A7 7 0 0 1 98 86H80Z"
+              />
             </svg></button
           ><i>9:41</i>
         </div>
@@ -2989,7 +3051,7 @@
       const ICON =
         "data:image/svg+xml," +
         encodeURIComponent(
-          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="s" x2=".8" y2="1"><stop stop-color="#66d7ff"/><stop offset=".55" stop-color="#268bff"/><stop offset="1" stop-color="#3844df"/></linearGradient></defs><rect width="128" height="128" rx="32" fill="url(#s)"/><path fill="#fff" d="M18 87 65 29q4-5 7 1l37 57-38-24z"/><path fill="#b8ebff" d="m38 95 33-24 23 17-24-6z"/></svg>',
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4a5cf0"/><stop offset="1" stop-color="#1a1f5c"/></linearGradient></defs><rect width="128" height="128" rx="30" fill="url(#s)"/><path fill="#fff" d="M10 30H58V46H43V98H27V46H10Z"/><path fill="#fff" fill-rule="evenodd" d="M66 30H93A19 19 0 0 1 112 49A19 19 0 0 1 93 68H66ZM80 42H92A7 7 0 0 1 99 49A7 7 0 0 1 92 56H80Z"/><path fill="#fff" fill-rule="evenodd" d="M66 60H99A19 19 0 0 1 118 79A19 19 0 0 1 99 98H66ZM80 72H98A7 7 0 0 1 105 79A7 7 0 0 1 98 86H80Z"/></svg>',
         );
       const img = `<img src="${ICON}" alt="">`;
       // Plans that work through the maker's own program.
@@ -3318,7 +3380,7 @@
 
       /* ---------- pieces ---------- */
       const bar = (st, txt = "", o = {}) =>
-        `<div class="bar glass ${st}" style="--w:${o.w || (st === "listen" ? 264 : 300)}">${img}${st === "listen" ? `<canvas class="rw"></canvas><span class="t"></span><button class="rnd stop" data-a="stop" aria-label="Stop">${I.stop}</button>` : st === "talk" ? `<span class="t caret">${txt}</span><canvas class="rw" style="width:76px"></canvas>` : st === "work" ? `<span class="t">${txt}</span><span class="st go"></span><button class="rnd stop" data-a="stop" aria-label="Stop">${I.stop}</button>` : st === "rec" ? `<span class="rdot"></span><span class="t">${txt}</span><button class="rnd stop" data-a="stop" aria-label="Stop recording">${I.stop}</button>` : st === "hold" ? `<span class="t">${txt}</span><button class="btn pri" data-m="${o.m || "work"}">${o.b || "Carry on"}</button>` : st === "miss" ? `<span class="t">${txt}</span><button class="rnd mic" data-a="mic" aria-label="Start listening">${I.mic}</button>` : st === "wait" ? `<span class="t">${txt}</span>${S.voice ? '<canvas class="rw" style="width:76px"></canvas>' : ""}<button class="rnd stop" data-a="stop" aria-label="Stop">${I.stop}</button>` : st === "ok" ? `<span class="t">${txt}</span><span class="st ok" style="margin-right:8px"></span>` : `<input class="t ask1" aria-label="Ask Opensky" placeholder="${txt || "Ask Opensky…"}" autocomplete="off" spellcheck="false">${o.close ? `<button class="rnd" data-m="${o.close}" aria-label="Close">${I.close}</button>` : ""}${o.gear ? `<button class="rnd gearb" data-a="settings" aria-label="Settings">${I.gear}</button>` : ""}<button class="rnd mic" data-a="mic" aria-label="Start listening">${I.mic}</button>`}</div>`;
+        `<div class="bar glass ${st}" style="--w:${o.w || (st === "listen" ? 264 : 300)}">${img}${st === "listen" ? `<canvas class="rw"></canvas><span class="t"></span><button class="rnd stop" data-a="stop" aria-label="Stop">${I.stop}</button>` : st === "talk" ? `<span class="t caret">${txt}</span><canvas class="rw" style="width:76px"></canvas>` : st === "work" ? `<span class="t">${txt}</span><span class="st go"></span><button class="rnd mic" data-a="mic" aria-label="Start listening">${I.mic}</button><button class="rnd stop" data-a="stop" aria-label="Stop">${I.stop}</button>` : st === "rec" ? `<span class="rdot"></span><span class="t">${txt}</span><button class="rnd stop" data-a="stop" aria-label="Stop recording">${I.stop}</button>` : st === "hold" ? `<span class="t">${txt}</span><button class="btn pri" data-m="${o.m || "work"}">${o.b || "Carry on"}</button>` : st === "miss" ? `<span class="t">${txt}</span><button class="rnd mic" data-a="mic" aria-label="Start listening">${I.mic}</button>` : st === "wait" ? `<span class="t">${txt}</span>${S.voice ? '<canvas class="rw" style="width:76px"></canvas>' : ""}<button class="rnd stop" data-a="stop" aria-label="Stop">${I.stop}</button>` : st === "ok" ? `<span class="t">${txt}</span><span class="st ok" style="margin-right:8px"></span>` : `<input class="t ask1" aria-label="Ask TB" placeholder="${txt || "Ask TB…"}" autocomplete="off" spellcheck="false">${o.close ? `<button class="rnd" data-m="${o.close}" aria-label="Close">${I.close}</button>` : ""}${o.gear ? `<button class="rnd gearb" data-a="settings" aria-label="Settings">${I.gear}</button>` : ""}<button class="rnd mic" data-a="mic" aria-label="Start listening">${I.mic}</button>`}</div>`;
       const dock = (h) => {
         const d = $("#dock");
         if (h == null) return d.classList.add("up");
@@ -3366,7 +3428,7 @@
       const V = {
         welcome() {
           view(
-            `<div class="demo in" style="display:grid;place-items:center"><div id="wb">${bar("talk", "Put my screenshots in a folder", { w: 420 })}</div></div>${copy("Your computer,<br>by voice", "Say what you want, or type it. Opensky sees your screen and does the clicking.")}${foot('<button class="btn pri" data-a="next">Set up Opensky</button>', false)}`,
+            `<div class="demo in" style="display:grid;place-items:center"><div id="wb">${bar("talk", "Put my screenshots in a folder", { w: 420 })}</div></div>${copy("Your computer,<br>by voice", "Say what you want, or type it. TB sees your screen and does the clicking.")}${foot('<button class="btn pri" data-a="next">Set up TB</button>', false)}`,
           );
           go(async () => {
             for (;;)
@@ -3404,7 +3466,7 @@
             );
           const no = off("mic") && mac();
           view(
-            `<div class="demo in" style="display:grid;place-items:center"><button class="micbig ${no ? "no" : ""}" data-a="${no ? "micset" : "askmic"}" aria-label="Turn on microphone">${I.mic}</button></div>${no ? copy("The microphone is off", "Wrong button? Easy to fix. macOS only asks once, so the switch is now in System Settings. Opensky will take you straight to it.") : copy("Let Opensky hear you", mac() ? "Press the button, then choose Allow when your Mac asks. Your speech turns into text right on this Mac." : "Press the button and start talking. Your speech turns into text right on this PC.")}${foot(`<button class="link" data-a="novoice" style="margin-right:10px">${no ? "Type instead" : "Continue without voice"}</button><button class="btn pri" data-a="${no ? "micset" : "askmic"}">${no ? "Open Microphone Settings" : "Turn on microphone"}</button>`)}`,
+            `<div class="demo in" style="display:grid;place-items:center"><button class="micbig ${no ? "no" : ""}" data-a="${no ? "micset" : "askmic"}" aria-label="Turn on microphone">${I.mic}</button></div>${no ? copy("The microphone is off", "Wrong button? Easy to fix. macOS only asks once, so the switch is now in System Settings. TB will take you straight to it.") : copy("Let TB hear you", mac() ? "Press the button, then choose Allow when your Mac asks. Your speech turns into text right on this Mac." : "Press the button and start talking. Your speech turns into text right on this PC.")}${foot(`<button class="link" data-a="novoice" style="margin-right:10px">${no ? "Type instead" : "Continue without voice"}</button><button class="btn pri" data-a="${no ? "micset" : "askmic"}">${no ? "Open Microphone Settings" : "Turn on microphone"}</button>`)}`,
           );
         },
         listen() {
@@ -3423,7 +3485,7 @@
           const row = (id, n, s) =>
             `<div class="ln"><span class="st" id="${id}"></span><div>${n}<small>${s}</small></div><span class="r" id="${id}r"></span></div>`;
           view(
-            `${copy("Connecting ChatGPT", "Opensky handles each of these for you.", "top")}<div class="card glass in d2">${row("a", "Add the ChatGPT connector", "A small helper from OpenAI")}${row("b", "Sign in", "Opens in your browser")}${row("c", "Pick the best model on your plan", "Needs to see the screen and answer quickly")}</div>${foot('<button class="btn pri" id="nx" data-a="useChatGPT" disabled>Use ChatGPT</button>')}`,
+            `${copy("Connecting ChatGPT", "TB handles each of these for you.", "top")}<div class="card glass in d2">${row("a", "Add the ChatGPT connector", "A small helper from OpenAI")}${row("b", "Sign in", "Opens in your browser")}${row("c", "Pick the best model on your plan", "Needs to see the screen and answer quickly")}</div>${foot('<button class="btn pri" id="nx" data-a="useChatGPT" disabled>Use ChatGPT</button>')}`,
           );
           go(async () => {
             await sleep(500);
@@ -3468,7 +3530,7 @@
           $("#cr").textContent = "GPT-6.1 Terra";
           $("#view h1").textContent = "ChatGPT is ready";
           $("#view .sub").textContent =
-            "Opensky picked Terra. If a better fit appears on your plan, you’ll get a suggestion.";
+            "TB picked Terra. If a better fit appears on your plan, you’ll get a suggestion.";
           $("#nx").disabled = false;
         },
         local() {
@@ -3507,7 +3569,7 @@
         },
         key() {
           view(
-            `${copy("Paste your API key", "Opensky works out who it’s from and suggests a model. You’ll find more in Settings.", "top")}<div class="card glass in d2"><div class="keyw"><input class="key" id="k" aria-label="API key" placeholder="Paste a key" autocomplete="off" spellcheck="false"><span class="tag" id="tag"></span></div><div class="safe" id="safe"></div><div id="kb"></div></div><div class="foot in d3"><button class="back" data-a="back" aria-label="Back">${I.back}</button>${[
+            `${copy("Paste your API key", "TB works out who it’s from and suggests a model. You’ll find more in Settings.", "top")}<div class="card glass in d2"><div class="keyw"><input class="key" id="k" aria-label="API key" placeholder="Paste a key" autocomplete="off" spellcheck="false"><span class="tag" id="tag"></span></div><div class="safe" id="safe"></div><div id="kb"></div></div><div class="foot in d3"><button class="back" data-a="back" aria-label="Back">${I.back}</button>${[
               ["Google", "AIza-sample-key"],
               ["OpenAI", "sk-proj-sample-key"],
               ["OpenRouter", "sk-or-sample-key"],
@@ -3611,7 +3673,7 @@
             return `<${tag} class="ln" ${on ? "" : `data-p="${k}"`} style="padding:20px 0"><span class="st ${on ? "ok" : P[k] === false ? "no" : ""}" style="width:30px;height:30px"></span><div style="font-size:var(--size-heading);font-weight:600">${t}<small style="font-weight:450">${P[k] === false ? x : d}</small></div><span class="r">${on ? "On" : '<span class="btn sec sm">Turn on</span>'}</span></${tag}>`;
           };
           view(
-            `${copy(all ? "You’re in control" : some ? "Some access is still off" : "Let Opensky help on screen", all ? "Say or press Stop at any time to end what Opensky is doing." : some ? "You can turn it on now, or carry on and do it later." : mac() ? "macOS asks you to allow two things. Drag Opensky into each list and you’re done." : "Your desktop asks once. Pick a screen, turn on remote interaction, then press Share.", "top")}<div class="card glass in d2">${r("ctl", "Click and type", "Only when you ask for something", "Off. Opensky can explain and point, but can’t click.")}${r("scr", "See your screen", "To find the right button, and to check its work", "Off. Opensky can’t find things on your screen.")}</div>${foot(all ? next : some ? '<button class="btn sec" data-a="next">Continue for now</button>' : '<button class="link" data-a="noaccess" style="margin-right:10px">Not now</button><button class="btn pri" data-a="sys">' + (mac() ? "Open System Settings" : "Choose a screen") + "</button>")}`,
+            `${copy(all ? "You’re in control" : some ? "Some access is still off" : "Let TB help on screen", all ? "Say or press Stop at any time to end what TB is doing." : some ? "You can turn it on now, or carry on and do it later." : mac() ? "macOS asks you to allow two things. Drag TB into each list and you’re done." : "Your desktop asks once. Pick a screen, turn on remote interaction, then press Share.", "top")}<div class="card glass in d2">${r("ctl", "Click and type", "Only when you ask for something", "Off. TB can explain and point, but can’t click.")}${r("scr", "See your screen", "To find the right button, and to check its work", "Off. TB can’t find things on your screen.")}</div>${foot(all ? next : some ? '<button class="btn sec" data-a="next">Continue for now</button>' : '<button class="link" data-a="noaccess" style="margin-right:10px">Not now</button><button class="btn pri" data-a="sys">' + (mac() ? "Open System Settings" : "Choose a screen") + "</button>")}`,
           );
         },
         shortcut() {
@@ -3669,7 +3731,7 @@
             dock(
               sheet(
                 bar("idle"),
-                `<b style="font-size:var(--size-heading)">${see ? "Opensky can’t see your screen" : "Opensky isn’t allowed to click"}</b><p style="color:var(--color-text-2);margin:4px 0 16px">Turn on “${see ? "See your screen" : "Click and type"}” and it will finish this for you.</p><div style="display:flex;gap:9px"><button class="btn sec" style="flex:1" data-a="later">Not now</button><button class="btn pri" style="flex:1" data-p="${miss}">Turn on</button></div>`,
+                `<b style="font-size:var(--size-heading)">${see ? "TB can’t see your screen" : "TB isn’t allowed to click"}</b><p style="color:var(--color-text-2);margin:4px 0 16px">Turn on “${see ? "See your screen" : "Click and type"}” and it will finish this for you.</p><div style="display:flex;gap:9px"><button class="btn sec" style="flex:1" data-a="later">Not now</button><button class="btn pri" style="flex:1" data-p="${miss}">Turn on</button></div>`,
               ),
             );
             return;
@@ -3705,7 +3767,7 @@
               '<span class="ring"><b>Click this one</b></span>',
             );
             dock(bar("ok", "It’s on the left", { w: 270 }));
-            c = ["There it is", "Click it yourself, or ask Opensky to do it."];
+            c = ["There it is", "Click it yourself, or ask TB to do it."];
           }
           if (p === 2) {
             dock(bar("work", "Finding your screenshots", { w: 380 }));
@@ -3759,7 +3821,7 @@
         ready() {
           dock();
           view(`<img class="logo" src="${ICON}" alt="">
-  <div class="sum in d3">${S.voice ? `<span><i class="st ok"></i>Voice ${S.live ? "through " + S.ai : "on " + here()}</span>` : '<button data-a="fixvoice"><i class="st no"></i>Voice is off. <u>Turn on</u></button>'}<span><i class="st ok"></i>${S.ai || "ChatGPT"}</span>${S.os === "win" ? "" : off("ctl") || off("scr") ? `<button data-p="${off("ctl") ? "ctl" : "scr"}"><i class="st no"></i>Screen access is off. <u>Turn on</u></button>` : '<span><i class="st ok"></i>Screen access</span>'}<span><i class="st ok"></i>${keyName()}</span></div>${copy("Opensky is ready", `Press ${mac() ? "Control" : "Ctrl"} + Space whenever you need it. It’s also in your ${mac() ? "menu bar and Dock" : "tray and taskbar"}.`)}${foot(`<button class="tog" data-a="login" role="switch" aria-checked="${S.login}"><span class="sw ${S.login ? "on" : ""}"></span>Open at login</button><button class="btn pri" data-a="next" style="margin-left:10px">Start using Opensky</button>`)}`);
+  <div class="sum in d3">${S.voice ? `<span><i class="st ok"></i>Voice ${S.live ? "through " + S.ai : "on " + here()}</span>` : '<button data-a="fixvoice"><i class="st no"></i>Voice is off. <u>Turn on</u></button>'}<span><i class="st ok"></i>${S.ai || "ChatGPT"}</span>${S.os === "win" ? "" : off("ctl") || off("scr") ? `<button data-p="${off("ctl") ? "ctl" : "scr"}"><i class="st no"></i>Screen access is off. <u>Turn on</u></button>` : '<span><i class="st ok"></i>Screen access</span>'}<span><i class="st ok"></i>${keyName()}</span></div>${copy("TB is ready", `Press ${mac() ? "Control" : "Ctrl"} + Space whenever you need it. It’s also in your ${mac() ? "menu bar and Dock" : "tray and taskbar"}.`)}${foot(`<button class="tog" data-a="login" role="switch" aria-checked="${S.login}"><span class="sw ${S.login ? "on" : ""}"></span>Open at login</button><button class="btn pri" data-a="next" style="margin-left:10px">Start using TB</button>`)}`);
         },
         daily(m = "idle") {
           const k = { traymenu: "tray", dockmenu: "dock" }[m];
@@ -3794,7 +3856,7 @@
               dock(bar("listen"));
               talk = true;
             },
-            work: () => dock(bar("work", "Reading your budget", { w: 340 })),
+            work: () => dock(bar("work", "Reading your budget", { w: 380 })),
             reply: () => {
               $("#over1").insertAdjacentHTML(
                 "beforeend",
@@ -3831,7 +3893,7 @@
               dock(
                 sheet(
                   bar("idle"),
-                  `<b style="font-size:var(--size-heading)">Opensky can’t hear you</b><p style="color:var(--color-text-2);margin:4px 0 16px">The microphone was turned off in ${mac() ? "System Settings" : "Windows Settings"}. You can still type.</p><div style="display:flex;gap:9px"><button class="btn sec" style="flex:1" data-m="idle">Type instead</button><button class="btn pri" style="flex:1" data-a="micset">Turn on</button></div>`,
+                  `<b style="font-size:var(--size-heading)">TB can’t hear you</b><p style="color:var(--color-text-2);margin:4px 0 16px">The microphone was turned off in ${mac() ? "System Settings" : "Windows Settings"}. You can still type.</p><div style="display:flex;gap:9px"><button class="btn sec" style="flex:1" data-m="idle">Type instead</button><button class="btn pri" style="flex:1" data-a="micset">Turn on</button></div>`,
                 ),
               ),
             settings: () => dock(PAGES[S.page || "main"]()),
@@ -3851,7 +3913,7 @@
             getting: () =>
               dock(
                 note(
-                  "Getting Opensky 0.10",
+                  "Getting TB 0.10",
                   "You can keep working.",
                   "",
                   '<div class="up1"><i style="width:42%"></i></div>',
@@ -3860,7 +3922,7 @@
             asksless: () =>
               dock(
                 note(
-                  "Opensky asks less now",
+                  "TB asks less now",
                   "It checks with you only when it matters, like before paying or deleting. You can go back to approving every step.",
                   b1("Change", 'data-go="settings:ask"') +
                     b2("OK", 'data-m="idle"'),
@@ -3869,7 +3931,7 @@
             checks: () =>
               dock(
                 note(
-                  "Opensky keeps itself up to date",
+                  "TB keeps itself up to date",
                   "Once a day, it gets new versions from GitHub and installs them when you quit. GitHub sees your internet address, but nothing you say or do.",
                   b1("Turn off", 'data-checks="off"') +
                     b2("Keep on", 'data-checks="on"'),
@@ -3878,7 +3940,7 @@
             update: () =>
               dock(
                 note(
-                  "Opensky 0.10 is ready",
+                  "TB 0.10 is ready",
                   "It restarts in a few seconds and keeps your settings.",
                   b1("Later", 'data-m="idle"') + b2("Restart", 'data-m="idle"'),
                 ),
@@ -3886,7 +3948,7 @@
             elsewhere: () =>
               dock(
                 note(
-                  "Opensky 0.10 is available",
+                  "TB 0.10 is available",
                   "This copy can’t update itself. Download the new one.",
                   b1("Later", 'data-m="idle"') +
                     b2("View release", 'data-m="idle"'),
@@ -3931,7 +3993,7 @@
               dock(
                 note(
                   "ChatGPT needs a newer connector",
-                  `The one on ${here()} is too old for this model. Opensky adds its own and leaves yours as it is.`,
+                  `The one on ${here()} is too old for this model. TB adds its own and leaves yours as it is.`,
                   b1("Not now", 'data-m="idle"') +
                     b2("Add it", 'data-go="chatgpt"'),
                 ),
@@ -3951,7 +4013,7 @@
               dock(
                 note(
                   "That didn’t work",
-                  "The AI sent something Opensky can’t use. Try again, or use another AI.",
+                  "The AI sent something TB can’t use. Try again, or use another AI.",
                   b1("Use another AI", 'data-pg="switch"') +
                     b2("Try again", 'data-m="work"'),
                 ),
@@ -3960,7 +4022,7 @@
               dock(
                 note(
                   "Did that work?",
-                  "Opensky couldn’t confirm the result. It stopped to avoid a second click.",
+                  "TB couldn’t confirm the result. It stopped to avoid a second click.",
                   b1("Stop", 'data-m="idle"') +
                     b2("Look again", 'data-m="work"'),
                 ),
@@ -3977,7 +4039,7 @@
               dock(
                 note(
                   "No answer, so nothing was sent",
-                  "Opensky waits 24 seconds, then cancels to be safe.",
+                  "TB waits 24 seconds, then cancels to be safe.",
                   b1("Discard", 'data-m="idle"') +
                     b2("Ask me again", 'data-m="approve"'),
                 ),
@@ -3986,7 +4048,7 @@
               go(() =>
                 yesno(
                   "Share this sheet with Sam?",
-                  "Opensky will click “Send” in Google Sheets. Sam will be able to edit.",
+                  "TB will click “Send” in Google Sheets. Sam will be able to edit.",
                   "Cancel",
                   '<div class="pic"><u>Send<span class="ring"></span></u></div>',
                   "Shared with Sam",
@@ -4050,6 +4112,94 @@
               marks([["li", ".tot .over", 0, 1, ""]]);
               dock(bar("ok", "Underlined the total", { w: 300 }));
             },
+            circle: () =>
+              circled([".tot .over"], "Over by this much", "the total"),
+            circle1: () => circled(["#over1 .over"], "", "Groceries"),
+            circle2: () => circled(["#over2 .over"], "", "Eating out"),
+            circles: () =>
+              circled(["#over1 .over", "#over2 .over"], "", "both rows"),
+            arrow: () => {
+              const ends = () => [words(".tot .over"), words("#over1 .over")];
+              sketched(
+                () => {
+                  const [a, b] = ends();
+                  return arrow(
+                    [a.x + a.w + 10, a.y + a.h / 2],
+                    [b.x + b.w + 12, b.y + b.h / 2],
+                    30,
+                  ).map((d) => [d]);
+                },
+                () => {
+                  const [a, b] = ends();
+                  return [[a.x + a.w + 82, (a.y + b.y) / 2 - 8, "Mostly this"]];
+                },
+              );
+              dock(
+                bar("hold", "Drew an arrow", { w: 290, b: "Clear", m: "idle" }),
+              );
+            },
+            sketch: () => {
+              // Groceries, $600 planned and $742 spent, to the same scale.
+              const place = () => {
+                const { x, w } = words("#over1 .over"),
+                  { y, h } = words(".tot .over");
+                return { x: x + w + 20, y: y + h - 4 };
+              };
+              sketched(
+                () => {
+                  const { x, y } = place(),
+                    top = (n) => y - n * 0.24;
+                  return [
+                    [
+                      `M${x - 6} ${y + 1}Q${x + 55} ${y - 2} ${x + 114} ${y + 1}`,
+                    ],
+                    [
+                      `M${x + 8} ${y - 2}L${x + 9} ${top(600)}L${x + 43} ${top(600) - 2}L${x + 44} ${y - 2}`,
+                    ],
+                    [
+                      `M${x + 66} ${y - 2}L${x + 65} ${top(742)}L${x + 101} ${top(742) + 2}L${x + 100} ${y - 2}`,
+                    ],
+                    ...[0, 1, 2].map((i) => [
+                      `M${x + 73} ${top(612) - i * 10}L${x + 93} ${top(612) - 7 - i * 10}`,
+                      "thin",
+                    ]),
+                  ];
+                },
+                () => {
+                  const { x, y } = place();
+                  return [
+                    [x + 22, y + 12, "Plan"],
+                    [x + 86, y + 12, "Spent"],
+                  ];
+                },
+              );
+              dock(
+                bar("hold", "Sketched groceries", {
+                  w: 320,
+                  b: "Clear",
+                  m: "idle",
+                }),
+              );
+            },
+            whichdraw: () =>
+              dock(
+                note(
+                  "Which one do you mean?",
+                  "Two rows went over budget. Pick one, or say its name.",
+                  b1("Groceries", 'data-m="circle1"') +
+                    b1("Eating out", 'data-m="circle2"') +
+                    b2("Both", 'data-m="circles"'),
+                ),
+              ),
+            drawgone: () =>
+              dock(
+                note(
+                  "The page moved",
+                  "TB cleared the drawing, because it no longer pointed at the right place.",
+                  b1("Not now", 'data-m="idle"') +
+                    b2("Draw it again", 'data-m="circle"'),
+                ),
+              ),
             numbers: () => {
               marks(
                 [...Array(6)]
@@ -4143,7 +4293,7 @@
             .map((c) => `<span style="--c:${c}"></span>`)
             .join("") +
           (inDock()
-            ? `<button id="dk1" data-a="openbar" aria-label="Opensky in the Dock">${img}</button>`
+            ? `<button id="dk1" data-a="openbar" aria-label="TB in the Dock">${img}</button>`
             : "") +
           '<span style="--c:linear-gradient(#c8d2e0,#8593a8)"></span>';
         for (const e of [$("#tray"), $("#tb"), $("#dk1")])
@@ -4163,10 +4313,10 @@
             `<button data-a="${a}">${l}${x ? `<span>${x}</span>` : ""}</button>`;
         m.innerHTML =
           (k === "tray"
-            ? `<div class="top">${img}<div><b>Opensky</b><small style="--f:${f}">${t}</small></div></div>${off("mic") ? '<button class="fix" data-a="micset">Turn on microphone</button>' : ""}`
+            ? `<div class="top">${img}<div><b>TB</b><small style="--f:${f}">${t}</small></div></div>${off("mic") ? '<button class="fix" data-a="micset">Turn on microphone</button>' : ""}`
             : "") +
           (busy ? it("stop", "Stop") : "") +
-          it("openbar", "Ask Opensky", keyName()) +
+          it("openbar", "Ask TB", keyName()) +
           (S.mode === "listen"
             ? it("stop", "Stop listening")
             : busy || off("mic")
@@ -4176,7 +4326,7 @@
           it("settings", "Settings…", mac() ? "⌘ ," : "") +
           (k === "tray" ? it("upd", "Check for updates") : "") +
           "<hr>" +
-          it("quit", "Quit Opensky", mac() && k === "tray" ? "⌘ Q" : "");
+          it("quit", "Quit TB", mac() && k === "tray" ? "⌘ Q" : "");
         m.hidden = false;
         const b = $(
             k === "tray" ? "#tray" : mac() ? "#dk1" : "#tb",
@@ -4203,7 +4353,7 @@
       }
       function gnome() {
         $("#over").innerHTML =
-          `<div class="sheetbg"><div class="gno"><b>Share your screen</b><p>Opensky wants to see and control your screen.</p><div class="sc1"><button aria-pressed="true"><i></i>Built-in display</button><button aria-pressed="false" disabled style="opacity:.5"><i style="opacity:.4"></i>No second display</button></div><label>Allow Remote Interaction<button class="sw on" id="ri" aria-label="Allow Remote Interaction"></button></label><div class="two">${b1("Cancel", 'data-a="gno"')}${b2("Share", 'data-a="gyes"')}</div></div></div>`;
+          `<div class="sheetbg"><div class="gno"><b>Share your screen</b><p>TB wants to see and control your screen.</p><div class="sc1"><button aria-pressed="true"><i></i>Built-in display</button><button aria-pressed="false" disabled style="opacity:.5"><i style="opacity:.4"></i>No second display</button></div><label>Allow Remote Interaction<button class="sw on" id="ri" aria-label="Allow Remote Interaction"></button></label><div class="two">${b1("Cancel", 'data-a="gno"')}${b2("Share", 'data-a="gyes"')}</div></div></div>`;
         $("#ri").onclick = (e) => {
           e.stopPropagation();
           e.currentTarget.classList.toggle("on");
@@ -4250,6 +4400,80 @@
           $("#desk").append(e);
         }
       }
+      // Where the words of an element are, in the stage's own pixels.
+      function words(q) {
+        const range = document.createRange(),
+          z = $("#stage").getBoundingClientRect();
+        range.selectNodeContents($(q));
+        const b = range.getBoundingClientRect();
+        return {
+          x: (b.left - z.left) / scale,
+          y: (b.top - z.top) / scale,
+          w: b.width / scale,
+          h: b.height / scale,
+        };
+      }
+      // A loop that doesn't quite close where it began, like one by hand.
+      function loop({ x, y, w, h }) {
+        const rx = w * 0.65 + 13,
+          ry = h / 2 + 7,
+          at = [...Array(41)].map((_, i) => {
+            const turn = ((-115 + i * 9.6) * Math.PI) / 180,
+              grow = 0.92 + i * 0.004;
+            return [
+              x + w / 2 + Math.cos(turn) * rx * grow,
+              y + h / 2 + Math.sin(turn) * ry * grow,
+            ].map((n) => n.toFixed(1));
+          });
+        return "M" + at.join("L");
+      }
+      // From one place to another, bent by so many pixels, with an open head.
+      function arrow([x1, y1], [x2, y2], bend) {
+        const cx = Math.max(x1, x2) + bend,
+          cy = (y1 + y2) / 2,
+          a = Math.atan2(y2 - cy, x2 - cx),
+          side = (n) =>
+            `${x2 - 17 * Math.cos(a + n)} ${y2 - 17 * Math.sin(a + n)}`;
+        return [
+          `M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}`,
+          `M${side(0.55)}L${x2} ${y2}L${side(-0.55)}`,
+        ];
+      }
+      function circled(all, label, name) {
+        sketched(
+          () => all.map((q) => [loop(words(q))]),
+          () => {
+            const { x, y, w, h } = words(all[0]);
+            return label ? [[x + w / 2, y + h + 20, label]] : [];
+          },
+        );
+        dock(bar("hold", "Circled " + name, { w: 310, b: "Clear", m: "idle" }));
+      }
+      // Strokes come one after another. The white edges lie below all of them.
+      function sketched(strokes, notes) {
+        $$("#desk .dw").forEach((e) =>
+          e.getAnimations().forEach((a) => a.finish()),
+        );
+        const lines = strokes(),
+          paths = (kind) =>
+            lines
+              .map(
+                ([d, thin], i) =>
+                  `<path class="${kind} ${thin || ""}" pathLength="1" d="${d}" style="animation-delay:${i * 160}ms"/>`,
+              )
+              .join(""),
+          e = document.createElement("div");
+        e.className = "mk dr";
+        e.innerHTML =
+          `<svg>${paths("edge")}${paths("")}</svg>` +
+          notes()
+            .map(
+              ([x, y, t]) =>
+                `<span style="left:${x}px;top:${y}px;transform:translateX(-50%)">${t}</span>`,
+            )
+            .join("");
+        $("#desk").append(e);
+      }
       /* ---------- settings ---------- */
       const sw = (on, k, l) =>
         `<button class="sw ${on ? "on" : ""}" data-flip="${k}" role="switch" aria-checked="${!!on}" aria-label="${l}"></button>`;
@@ -4272,9 +4496,9 @@
         main() {
           const bad = off("mic") || off("ctl") || off("scr");
           return `<div class="glass sheet">${bar("idle", "", { close: "idle" })}<div class="set in">${link("Your AI", S.ai + ", " + plain(S.model), "", 'data-pg="ai"')}${link("Voice", !S.voice ? "Off" : S.live || (S.ai === "ChatGPT" && S.set.away) ? "Heard by " + S.ai : "Turned into text on " + here(), "", 'data-pg="voice"')}${link("Ask before", ["Moving, sending, buying, deleting", "Every click and keystroke", "Never asks"][S.set.ask || 0], "", 'data-pg="ask"')}${link("Access", bad ? '<span style="color:var(--color-warn)">Something is off</span>' : "Everything is on", "", 'data-pg="access"')}${link("Shortcut", S.set.keys || keyName(), "", 'data-pg="keys"')}${line(
-            "Show Opensky in",
+            "Show TB in",
             "",
-            `<span class="where" role="group" aria-label="Show Opensky in">${[
+            `<span class="where" role="group" aria-label="Show TB in">${[
               ["bar", mac() ? "Menu bar" : "Tray"],
               ["dock", mac() ? "Dock" : "Taskbar"],
               ["both", "Both"],
@@ -4332,14 +4556,14 @@
         switch() {
           return page(
             "Switch AI",
-            `${link("ChatGPT", "Uses the plan you already have", "", 'data-go="chatgpt"')}${link("Claude", "Uses your plan through Claude Code", "", 'data-go="claude"')}${link("Gemini", "Uses your plan through Antigravity", "", 'data-go="antigravity"')}${link("On " + here(), "Private and free. One 1.9 GB download.", "", 'data-go="local"')}${S.ai !== "OpenRouter" ? link("OpenRouter", "Key from OPENROUTER_API_KEY", "", 'data-a="useRouter"') : ""}${link("API key", "OpenAI, Google, OpenRouter, Vercel and more", "", 'data-go="key"')}${link("Your own server", "On your network or online", "", 'data-go="server"')}<p class="tip">Your current AI stays connected until the new one works.</p>`,
+            `${S.ai !== "OpenRouter" ? link("OpenRouter", `GPT-6.1 Terra. Key saved on ${here()}`, "", 'data-a="useRouter"') : ""}${link("ChatGPT", "Uses the plan you already have", "", 'data-go="chatgpt"')}${link("Claude", "Uses your plan through Claude Code", "", 'data-go="claude"')}${link("Gemini", "Uses your plan through Antigravity", "", 'data-go="antigravity"')}${link("On " + here(), "Private and free. One 1.9 GB download.", "", 'data-go="local"')}${link("API key", "OpenAI, Google, OpenRouter, Vercel and more", "", 'data-go="key"')}${link("Your own server", "On your network or online", "", 'data-go="server"')}<p class="tip">Your current AI stays connected until the new one works.</p>${S.ai !== "OpenRouter" ? '<div class="links"><button class="link">Remove OpenRouter key</button></div>' : ""}`,
             "ai",
           );
         },
         voice() {
           return page(
             "Voice",
-            `${line("Voice", S.voice ? "Say it instead of typing" : "You can still type", sw(S.voice, "voice", "Voice"))}${link("Language", ["Automatic", "English", "日本語", "Español", "العربية"][S.set.lang || 0], "", 'data-pg="lang"')}${line("Start listening when Opensky opens", "", sw(S.set.auto !== false, "auto", "Start listening when Opensky opens"))}${
+            `${line("Voice", S.voice ? "Say it instead of typing" : "You can still type", sw(S.voice, "voice", "Voice"))}${!S.set.wakeVoice ? line("Start listening when TB opens", "", sw(S.set.auto !== false, "auto", "Start listening when TB opens")) : ""}${S.voice ? line("Listen for “Hey TB”", "Checks for the phrase on this computer while the bar is open or working.", sw(!!S.set.wakeVoice, "wakeVoice", "Listen for “Hey TB”")) : ""}${
               S.ai === "ChatGPT"
                 ? line(
                     `Turn speech into text on ${here()}`,
@@ -4356,22 +4580,6 @@
             }`,
           );
         },
-        lang() {
-          return page(
-            "Language",
-            `<input class="find" placeholder="Search 74 languages" aria-label="Search languages"><div style="height:6px"></div>${pick(
-              "lang",
-              [
-                ["Automatic", "Switches as you do", "Suggested"],
-                ["English", ""],
-                ["日本語", "Japanese"],
-                ["Español", "Spanish"],
-                ["العربية", "Arabic"],
-              ],
-            )}`,
-            "voice",
-          );
-        },
         ask() {
           const a = S.set.ask || 0;
           return page(
@@ -4383,7 +4591,7 @@
                 "Suggested",
               ],
               ["Every click and keystroke", "Slower. You approve each step."],
-              ["Never", "Opensky acts without checking with you."],
+              ["Never", "TB acts without checking with you."],
             ])}<p class="tip ${a === 2 ? "w" : ""}">${a === 2 ? "A wrong click could send, buy or delete something. Stop still works at any time." : "You can always say or press Stop."}</p>`,
           );
         },
@@ -4396,7 +4604,7 @@
             check(
               "Screen capture",
               off
-                ? "Turn on screen access and reopen Opensky."
+                ? "Turn on screen access and reopen TB."
                 : "The test picture was discarded.",
               !off,
             ) +
@@ -4431,7 +4639,7 @@
               .map((x) => `<b>${x}</b>`)
               .join(
                 "",
-              )}</div><p class="tip" style="text-align:center">Opens and hides Opensky from any app.</p><div class="two" style="padding:6px 0 8px">${b1("Change", 'data-pg="keysrec"')}</div>`,
+              )}</div><p class="tip" style="text-align:center">Opens and hides TB from any app.</p><div class="two" style="padding:6px 0 8px">${b1("Change", 'data-pg="keysrec"')}</div>`,
           );
         },
         keysrec() {
@@ -4451,7 +4659,7 @@
         more() {
           return page(
             "More",
-            `${link("What you can say", "Quick commands that skip your AI", "", 'data-pg="cmds"')}${link("Instructions", "How Opensky should work with you", "", 'data-pg="inst"')}${line("One window only", S.set.one ? "Focus the window, open the bar with your shortcut and type “use this window”." : "Keep other windows out of view.", sw(S.set.one, "one", "One window only"))}${line("Slower mouse", "So you can follow along", sw(S.set.slow, "slow", "Slower mouse"))}${line("Share button names", "Helps your AI find things. Names can include private text.", sw(S.set.names, "names", "Share button names"))}${link("Updates", "Up to date", "", 'data-pg="upd"')}${link("Set up again", "", "", 'data-go="welcome"')}`,
+            `${link("What you can say", "Quick commands that skip your AI", "", 'data-pg="cmds"')}${link("Instructions", "How TB should work with you", "", 'data-pg="inst"')}${line("One window only", S.set.one ? "Focus the window, open the bar with your shortcut and type “use this window”." : "Keep other windows out of view.", sw(S.set.one, "one", "One window only"))}${line("Slower mouse", "So you can follow along", sw(S.set.slow, "slow", "Slower mouse"))}${line("Share button names", "Helps your AI find things. Names can include private text.", sw(S.set.names, "names", "Share button names"))}${link("Updates", "Up to date", "", 'data-pg="upd"')}${link("Set up again", "", "", 'data-go="welcome"')}`,
           );
         },
         cmds() {
@@ -4484,14 +4692,14 @@
         upd() {
           return page(
             "Updates",
-            `${line("Opensky 0.9", "Checked today", '<span style="color:var(--color-ok)">Up to date</span>')}${line("Update automatically", "", sw(S.set.daily !== false, "daily", "Update automatically"))}<div class="two" style="padding:10px 0 8px">${b1("Check now", 'data-a="upd"')}</div>`,
+            `${line("TB 0.9", "Checked today", '<span style="color:var(--color-ok)">Up to date</span>')}${line("Update automatically", "", sw(S.set.daily !== false, "daily", "Update automatically"))}<div class="two" style="padding:10px 0 8px">${b1("Check now", 'data-a="upd"')}</div>`,
             "more",
           );
         },
       };
       function browser() {
         $("#over").innerHTML =
-          `<div class="sheetbg"><div class="browser"><div class="tb"><i></i><i></i><i></i><span>Your browser</span></div><div class="pg"><h2>Connect Opensky to ChatGPT?</h2><p>Sign-in happens on OpenAI’s own page.<br>Opensky never sees your password.</p><button data-a="signed">Approve</button><button data-a="nosign" style="background:none;color:#56637a;margin-top:6px">Cancel</button></div></div></div>`;
+          `<div class="sheetbg"><div class="browser"><div class="tb"><i></i><i></i><i></i><span>Your browser</span></div><div class="pg"><h2>Connect TB to ChatGPT?</h2><p>Sign-in happens on OpenAI’s own page.<br>TB never sees your password.</p><button data-a="signed">Approve</button><button data-a="nosign" style="background:none;color:#56637a;margin-top:6px">Cancel</button></div></div></div>`;
       }
       function coach(h, p, b, done) {
         const c = $("#coach");
@@ -4681,7 +4889,7 @@
         $("#kb").innerHTML =
           v.startsWith("sk-") && v.length > 8
             ? `<div class="from">A few services use keys like this. Which one is yours from?<div class="chips">${["OpenAI", "DeepSeek"].map((n) => `<button data-from="${n}">${n}</button>`).join("")}</div></div>`
-            : `<div class="from">${v.length > 8 ? "Opensky doesn’t recognize this key. It works with keys from" : "Works with keys from"}<div class="chips">${["OpenAI", "Google", "OpenRouter", "Vercel", "DeepSeek", "TrustedRouter"].map((n) => `<span>${n}</span>`).join("")}</div></div>`;
+            : `<div class="from">${v.length > 8 ? "TB doesn’t recognize this key. It works with keys from" : "Works with keys from"}<div class="chips">${["OpenAI", "Google", "OpenRouter", "Vercel", "DeepSeek", "TrustedRouter"].map((n) => `<span>${n}</span>`).join("")}</div></div>`;
       }
       function addr() {
         const u = $("#u").value.trim(),
@@ -4822,7 +5030,7 @@
             )
             .join(
               "",
-            )}${mic ? `<button class="app ask2" data-a="micon">${img}Opensky<span class="sw" id="nsw"></span></button>` : ""}</div></div></div><div class="helper glass">${mic ? `<div class="tile" style="cursor:default">${img}</div>` : `<button class="tile" id="tile" aria-label="Add Opensky to the list">${img}<span class="gh">${img}</span></button>`}<div><b id="ht">${mic ? "Turn on Opensky in the list" : "Drag Opensky into the list"}</b><p id="hp">${mic ? "Opensky will notice and carry on." : `This turns on “${T[2]}”. Your Mac may ask for Touch ID.`}</p></div><button class="link" data-a="nosys">Not now</button>${mic ? "" : `<span class="pips"><i class="${S.perm.ctl ? "on" : ""}"></i><i class="${S.perm.scr ? "on" : ""}"></i></span>`}</div></div>`;
+            )}${mic ? `<button class="app ask2" data-a="micon">${img}TB<span class="sw" id="nsw"></span></button>` : ""}</div></div></div><div class="helper glass">${mic ? `<div class="tile" style="cursor:default">${img}</div>` : `<button class="tile" id="tile" aria-label="Add TB to the list">${img}<span class="gh">${img}</span></button>`}<div><b id="ht">${mic ? "Turn on TB in the list" : "Drag TB into the list"}</b><p id="hp">${mic ? "TB will notice and carry on." : `This turns on “${T[2]}”. Your Mac may ask for Touch ID.`}</p></div><button class="link" data-a="nosys">Not now</button>${mic ? "" : `<span class="pips"><i class="${S.perm.ctl ? "on" : ""}"></i><i class="${S.perm.scr ? "on" : ""}"></i></span>`}</div></div>`;
         if (mic) return;
         const t = $("#tile");
         let s = null;
@@ -4882,7 +5090,7 @@
         $(".helper .link").style.visibility = "hidden";
         $("#ls").insertAdjacentHTML(
           "beforeend",
-          `<div class="app new">${img}Opensky<span class="sw" id="nsw"></span></div>`,
+          `<div class="app new">${img}TB<span class="sw" id="nsw"></span></div>`,
         );
         await sleep(420);
         $("#nsw").classList.add("on");
@@ -4892,7 +5100,7 @@
         $("#ht").textContent = all ? "All set" : "That’s on";
         $("#hp").textContent =
           k === "scr"
-            ? "Opensky reopens itself and picks up where you were."
+            ? "TB reopens itself and picks up where you were."
             : S.step === "access" && !all
               ? "Opening the second list."
               : "Taking you back.";
@@ -5022,7 +5230,7 @@
             return V.listen();
           }
           $("#over").innerHTML =
-            `<div class="sheetbg"><div class="alert" role="dialog">${img}<b>“Opensky” would like to access the microphone.</b><p>Opensky listens while voice control is active.</p><div><button data-a="nomic">Don’t Allow</button><button class="y" data-a="mic1">Allow</button></div></div></div>`;
+            `<div class="sheetbg"><div class="alert" role="dialog">${img}<b>“TB” would like to access the microphone.</b><p>TB listens while voice control is active.</p><div><button data-a="nomic">Don’t Allow</button><button class="y" data-a="mic1">Allow</button></div></div></div>`;
         },
         nomic() {
           S.perm.mic = false;
@@ -5136,7 +5344,7 @@
             $("#nsw").classList.add("on");
             S.perm.mic = true;
             S.voice = true;
-            $("#ht").textContent = "Opensky can hear you";
+            $("#ht").textContent = "TB can hear you";
             $("#hp").textContent = "Taking you back.";
             await sleep(1200);
             closeSys();
@@ -5380,7 +5588,7 @@
       $("#jump").innerHTML = STEPS.map(
         (s) => `<button data-s="${s[0]}">${s[1]}</button>`,
       ).join("");
-      /* Every screen in Opensky. DESIGN.md, the pictures and the tests are built from this list. */
+      /* Every screen in TB. DESIGN.md, the pictures and the tests are built from this list. */
       const press = (q) => {
         const e = $(q);
         if (!e) throw Error("No " + q);
@@ -5419,7 +5627,7 @@
             [
               "welcome",
               "Welcome",
-              "Shows what Opensky does before asking for anything.",
+              "Shows what TB does before asking for anything.",
               () => at("welcome"),
             ],
             [
@@ -5494,7 +5702,7 @@
             [
               "chatgpt",
               "ChatGPT: sign in",
-              "Opensky installs the connector, then opens the browser.",
+              "TB installs the connector, then opens the browser.",
               async () => {
                 at("ai");
                 A.chatgpt();
@@ -5526,7 +5734,7 @@
             [
               "antigravity-missing",
               "Gemini: not signed in",
-              "Opensky says what to do and never asks for the sign-in.",
+              "TB says what to do and never asks for the sign-in.",
               () => {
                 at("ai");
                 A.antigravity();
@@ -5563,7 +5771,7 @@
                 A.local();
                 $("#view h1").textContent = "The download stopped";
                 $("#view .sub").textContent =
-                  "The connection dropped. Opensky kept the first 1.1 GB and can carry on from there.";
+                  "The connection dropped. TB kept the first 1.1 GB and can carry on from there.";
                 $("#d").className = "st no";
                 $("#p").style.width = "58%";
                 $("#dr").textContent = "1.1 of 1.9 GB";
@@ -5698,7 +5906,7 @@
             ],
             [
               "access-drag",
-              "Drag Opensky into the list",
+              "Drag TB into the list",
               "A helper floats under System Settings.",
               () => {
                 at("access");
@@ -5825,7 +6033,7 @@
             [
               "bar-pointer",
               "Its own pointer",
-              "Opensky shows where it acts. Your mouse stays yours.",
+              "TB shows where it acts. Your mouse stays yours.",
               async () => {
                 mode("work");
                 await cur($("#over1"), 0.5, 0.5);
@@ -5852,7 +6060,7 @@
             [
               "bar-recording",
               "Recording",
-              "The only red in Opensky.",
+              "The only red in TB.",
               () => mode("rec"),
             ],
             [
@@ -5928,7 +6136,7 @@
             [
               "mark-label",
               "Pointer",
-              "Opensky’s own arrow. Never covers the target.",
+              "TB’s own arrow. Never covers the target.",
               () => mode("label"),
             ],
             ["mark-box", "Box", "For an area.", () => mode("box")],
@@ -5943,6 +6151,36 @@
               "Numbers",
               "Say the number to click it.",
               () => mode("numbers"),
+            ],
+            [
+              "draw-circle",
+              "Circle",
+              "For one thing. Stays until you clear it.",
+              () => mode("circle"),
+            ],
+            [
+              "draw-arrow",
+              "Arrow",
+              "Shows how two things belong together.",
+              () => mode("arrow"),
+            ],
+            [
+              "draw-sketch",
+              "Sketch",
+              "Explains with a few lines, in an empty place.",
+              () => mode("sketch"),
+            ],
+            [
+              "draw-which",
+              "More than one match",
+              "Asks before it draws in the wrong place.",
+              () => mode("whichdraw"),
+            ],
+            [
+              "draw-moved",
+              "The page moved",
+              "A drawing never points at the wrong thing.",
+              () => mode("drawgone"),
             ],
           ],
         ],
@@ -5973,13 +6211,13 @@
             [
               "settings-switch",
               "Switch AI",
-              "The same six ways as setup.",
+              "What you used before, then the same six ways as setup.",
               () => sett("switch"),
             ],
             [
               "settings-voice",
               "Voice",
-              "On or off, the language, and where the sound goes.",
+              "On or off, and where the sound goes.",
               () => sett("voice"),
             ],
             [
@@ -5999,12 +6237,6 @@
                 google();
                 sett("voice");
               },
-            ],
-            [
-              "settings-language",
-              "Language",
-              "Each language in its own script. Search for the rest.",
-              () => sett("lang"),
             ],
             [
               "settings-ask",
@@ -6147,7 +6379,7 @@
             [
               "menu-taskbar",
               "Windows taskbar menu",
-              "For people who keep Opensky on the taskbar.",
+              "For people who keep TB on the taskbar.",
               () => mode("dockmenu"),
               "win",
             ],
@@ -6159,7 +6391,7 @@
             [
               "off-mic",
               "Pressed Don’t Allow",
-              "The Mac won’t ask again, so Opensky opens the switch.",
+              "The Mac won’t ask again, so TB opens the switch.",
               () => {
                 at("voice");
                 press("[data-a=askmic]");
@@ -6170,7 +6402,7 @@
             [
               "off-mic-settings",
               "Microphone switch",
-              "Opensky notices and carries on.",
+              "TB notices and carries on.",
               () => {
                 at("voice");
                 S.perm.mic = false;
@@ -6310,7 +6542,7 @@
             [
               "update-daily",
               "Automatic updates",
-              "Names GitHub before Opensky contacts it for the first time.",
+              "Names GitHub before TB contacts it for the first time.",
               () => mode("checks"),
             ],
             [

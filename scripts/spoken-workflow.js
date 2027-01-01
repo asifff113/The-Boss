@@ -1,4 +1,4 @@
-// Replay "Run workflow daily report." through Opensky's local voice path.
+// Replay "Run workflow daily report." through TB's local voice path.
 // The fixture is synthetic speech from eSpeak NG 1.52.0, voice en, 165 words
 // per minute. Resampled the mono PCM16 output with Python's audioop.ratecv
 // (2 bytes, 1 channel, 22050 to 16000 Hz). No microphone or speech engine
@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { usePackagedWhisper } = require("../app/local-services");
+const { CommandMic } = require("../app/command-mic");
 const LocalVision = require("../app/local-vision");
 const { isWorkflow } = require("../app/workflows");
 
@@ -15,13 +16,21 @@ module.exports = async function spokenWorkflow(server, run, request = fetch) {
   const pcm = readFileSync(
     join(__dirname, "../test/fixtures/daily-report.pcm"),
   );
+  const microphone = new CommandMic();
+  const block = 640; // 20 ms of PCM16 at 16 kHz
+  const audio = Buffer.concat([pcm, Buffer.alloc(61 * block)]);
+  let capture;
+  const speak = () => {
+    for (let i = 0; i + block <= audio.length; i += block)
+      microphone.audio(capture, audio.subarray(i, i + block));
+  };
   const completed = Promise.withResolvers();
   let calls = 0;
+  let clips = 0;
   const client = new LocalVision(
     null,
     {
       provider: "ollama",
-      language: "en",
       arm() {},
       cancel() {},
       status() {},
@@ -29,7 +38,14 @@ module.exports = async function spokenWorkflow(server, run, request = fetch) {
         assert(isWorkflow(text));
         assert.match(text, /^run workflow daily report$/i);
         assert.equal(++calls, 1);
-        return run(text);
+        assert.equal(microphone.id, undefined);
+        const working = run(text);
+        const heard = clips;
+        // Simulate another full sentence reaching the old renderer callback.
+        speak();
+        const result = await working;
+        assert.equal(clips, heard, "Speech during work must be ignored");
+        return result;
       },
       act: () => assert.fail("Unexpected direct action"),
       frame: () => assert.fail("Unexpected screen capture"),
@@ -39,6 +55,7 @@ module.exports = async function spokenWorkflow(server, run, request = fetch) {
     async (url, options) => {
       if (url !== server.url + "/inference")
         throw Error("Expected packaged Whisper only");
+      clips++;
       return request(url, options);
     },
   );
@@ -52,10 +69,8 @@ module.exports = async function spokenWorkflow(server, run, request = fetch) {
     );
     // The renderer sends 20 ms blocks. Allow the full pause after the command.
     assert.equal(client.rate, 16000);
-    const block = (client.rate / 50) * 2; // 16-bit mono
-    const audio = Buffer.concat([pcm, Buffer.alloc(61 * block)]);
-    for (let i = 0; i + block <= audio.length; i += block)
-      client.audio(audio.subarray(i, i + block));
+    capture = microphone.arm(client, client.rate);
+    speak();
     const result = await completed.promise;
     assert.equal(calls, 1);
     return result;

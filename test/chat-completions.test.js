@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { CustomGateway } = require("../app/vercel");
 const { translate } = require("../app/i18n");
 const { longPause } = require("../app/commands");
+const { marked } = require("./fixtures/marked");
 
 function makeClient(request, errors) {
   return new CustomGateway(
@@ -68,6 +69,47 @@ test("a correction arrives with the request it interrupts", async () => {
   assert.equal(client.history.length, length);
   assert.deepEqual(answers, ["It’s green now."]);
   assert.deepEqual(errors, []);
+});
+
+test("an AI that hands the work back is told once to do it itself", async () => {
+  const run = async (...replies) => {
+    const errors = [],
+      answers = [],
+      sent = [];
+    const client = makeClient(async (_, { body }) => {
+      sent.push(JSON.parse(body).messages);
+      return Response.json({
+        choices: [{ message: { content: replies[sent.length - 1] } }],
+      });
+    }, errors);
+    client.done = (text) => answers.push(text);
+    await client.ask("Download the other file");
+    assert.deepEqual(errors, []);
+    return { answers, sent };
+  };
+  const gaveUp =
+    "I couldn’t navigate to the other Markdown file. Please scroll to it or point it out, and I can download it.";
+  const again = await run(gaveUp, "Downloaded.");
+  assert.deepEqual(again.answers, ["Downloaded."]);
+  assert.match(
+    again.sent[1].at(-1).content.at(-1).text,
+    /You can scroll, press keys, open tabs, paste and click yourself/,
+  );
+  // Only once. Then the person gets the answer.
+  const twice = await run(gaveUp, gaveUp);
+  assert.deepEqual(twice.answers, [gaveUp]);
+  assert.equal(
+    (await run("I can't open it. Please press Ctrl+T.", "Ok")).sent.length,
+    2,
+  );
+  for (const answer of [
+    // An explanation, an ordinary answer, and what only the person can do.
+    "Press Ctrl+T to open a new tab.",
+    "The file isn’t there any more.",
+    "I can’t go on. Please sign in, then open the page again.",
+    "I couldn’t open it. Please enter your password and press Enter.",
+  ])
+    assert.equal((await run(answer)).sent.length, 1, answer);
 });
 
 test("a correction of an interrupted request can still act on the screen", async () => {
@@ -235,7 +277,7 @@ test("only a standalone desktop plan on a tool-enabled turn gets the hint", asyn
     errors,
   );
   client.done = (answer) => answers.push(answer);
-  client.tr = (text) => translate("zh-Hans", text);
+  client.tr = marked;
   for (content of [
     "For example, " + steps,
     "```json\n" + steps + "\n```",
@@ -250,7 +292,7 @@ test("only a standalone desktop plan on a tool-enabled turn gets the hint", asyn
   await client.ask("What did I just ask?");
   assert.equal(answers.at(-1), content);
   await client.ask("Click the sample button");
-  assert.match(answers.at(-1), /工具调用/);
+  assert.match(answers.at(-1), /«These steps came back as text and didn’t run/);
   assert.deepEqual(errors, []);
 });
 
@@ -316,16 +358,14 @@ test("request failures use fixed messages without the key or upstream text", asy
         "{provider} timed out. Try again.",
       ],
     ]) {
-      for (const locale of ["en", "ko", "zh-Hans"]) {
-        const tr = (text, values) => translate(locale, text, values);
+      for (const tr of [translate, marked]) {
         const errors = [];
         await new Client("sample", options(errors, tr), async () =>
           Promise.reject(error),
         ).ask("What is on screen?");
-        const expected = translate(locale, message, { provider: label });
+        const expected = tr(message, { provider: label });
         assert.deepEqual(errors, [expected]);
         assert.ok(expected.includes(label));
-        if (locale !== "en") assert.notEqual(expected, message);
       }
     }
   }
@@ -336,7 +376,7 @@ test("an interrupted gateway stream reports an incomplete reply and discards the
     "The response from {provider} ended early. Check your connection.";
   const values = { provider: "Custom gateway" };
   for (const abrupt of [true, false]) {
-    for (const locale of ["en", "ko", "zh-Hans", "zh-Hant"]) {
+    for (const tr of [translate, marked]) {
       const errors = [];
       let stream, preview;
       const body = new ReadableStream({
@@ -348,7 +388,7 @@ test("an interrupted gateway stream reports an incomplete reply and discards the
         headers: { "content-type": "text/event-stream" },
       });
       const client = makeClient(async () => response, errors);
-      client.tr = (text, data) => translate(locale, text, data);
+      client.tr = tr;
       client.status = (text) => (preview = text);
       const turn = client.ask("Describe this page");
       stream.enqueue(
@@ -360,11 +400,9 @@ test("an interrupted gateway stream reports an incomplete reply and discards the
       else stream.close();
       await turn;
 
-      const expected = translate(locale, message, values);
+      const expected = tr(message, values);
       assert.deepEqual(errors, [expected]);
       assert.ok(expected.includes(values.provider));
-      if (locale !== "en")
-        assert.notEqual(expected, translate("en", message, values));
       assert.equal(response.body.locked, false);
       assert.deepEqual(client.history, []);
     }
@@ -392,9 +430,11 @@ test("a stream that outlasts the request deadline reports a timeout", async () =
       headers: { "content-type": "text/event-stream" },
     });
   }, errors);
-  client.tr = (text, values) => translate("zh-Hans", text, values);
+  client.tr = marked;
   await client.ask("What is on screen?");
-  assert.deepEqual(errors, ["Custom gateway 响应超时。请重试。"]);
+  assert.deepEqual(errors, [
+    marked("{provider} timed out. Try again.", { provider: "Custom gateway" }),
+  ]);
 });
 
 test("a server's own error never blames the model", async () => {
@@ -511,8 +551,8 @@ test("an AI that does the same thing over and over is stopped", async () => {
     // Enter can send it, so that isn't the next cell.
     [loop([[type, press("enter")]]), 5],
     // Reading a long page is no loop, and neither is a list of different things.
-    [loop([[down]]), 20],
-    [(round) => [click(40 * round)], 20],
+    [loop([[down]]), 60],
+    [(round) => [click(16 * round)], 60],
   ]) {
     const errors = [],
       acted = [],
@@ -528,7 +568,7 @@ test("an AI that does the same thing over and over is stopped", async () => {
     client.done = (text) => done.push(text);
     await client.ask("Add milk and bananas to my cart");
     assert.equal(acted.length, runs);
-    if (runs === 20) assert.deepEqual(errors, [longPause]);
+    if (runs === 60) assert.deepEqual(errors, [longPause]);
     else {
       assert.deepEqual(errors, []);
       assert.match(done[0], unsure);
@@ -751,11 +791,11 @@ for (const streamed of [false, true]) {
   });
 }
 
-test("corrections count toward the 20 rounds, however many there are", async () => {
-  const replies = Array.from({ length: 21 }, (_, i) =>
-    planned("call-" + i, clickAt(i % 2 ? i * 40 : 1920)),
+test("corrections count toward the 60 rounds, however many there are", async () => {
+  const replies = Array.from({ length: 61 }, (_, i) =>
+    planned("call-" + i, clickAt(i % 2 ? i * 15 : 1920)),
   );
   const log = await answered(replies, { text: "Play the game" });
-  assert.deepEqual([log.sent.length, log.acts.length], [20, 10]);
+  assert.deepEqual([log.sent.length, log.acts.length], [60, 30]);
   assert.deepEqual(log.errors, [longPause]);
 });

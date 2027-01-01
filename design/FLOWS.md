@@ -1,6 +1,6 @@
 # Every step
 
-What people do, what Opensky does and what happens when it goes wrong. Names like `mic` match the pictures in [SCREENS.md](SCREENS.md), and open directly in the prototype: `prototype.html#mic`.
+What people do, what TB does and what happens when it goes wrong. Names like `mic` match the pictures in [SCREENS.md](SCREENS.md), and open directly in the prototype: `prototype.html#mic`.
 
 Every screen must appear here. `npm run check` looks for it.
 
@@ -16,20 +16,20 @@ flowchart LR
   ready -. "something off" .-> off-ready
 ```
 
-Windows has no `access` step. Linux has one system dialog there. Each step can be revisited with the back button, and closing the window keeps what’s done. Opening Opensky again returns to the same step.
+Windows has no `access` step. Linux has one system dialog there. Each step can be revisited with the back button, and closing the window keeps what’s done. Opening TB again returns to the same step.
 
 ### 1. Welcome
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
-| Opens Opensky for the first time | Plays three requests in the bar, so the idea lands without reading | `welcome`, `win-welcome` |
-| Presses **Set up Opensky** | Goes to the microphone | |
+| Opens TB for the first time | Plays three requests in the bar, so the idea lands without reading | `welcome`, `win-welcome` |
+| Presses **Set up TB** | Goes to the microphone | |
 
 Nothing is asked for, installed or sent on this screen.
 
 ### 2. Voice
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
 | Sees the microphone | The large microphone and the main button do the same thing | `mic`, `win-mic` |
 | Presses it | macOS asks. Windows doesn’t, so listening starts at once | `mic-prompt` |
@@ -38,40 +38,40 @@ Nothing is asked for, installed or sent on this screen.
 
 | If | Then | Screen |
 | --- | --- | --- |
-| They press **Don’t Allow** | macOS won’t ask twice. Opensky says so and opens the exact page | `off-mic`, `off-mic-settings` |
-| They turn it on there | Opensky notices within a second and continues by itself | `voice-try` |
+| They press **Don’t Allow** | macOS won’t ask twice. TB says so and opens the exact page | `off-mic`, `off-mic-settings` |
+| They turn it on there | TB notices within a second and continues by itself | `voice-try` |
 | They choose **Continue without voice** or **Type instead** | Setup carries on, and every later step says “type” instead of “say” | `ai` |
-| They’re on Linux | Opensky checks for local Whisper. When it’s ready, they can turn on the microphone. Otherwise they can open the guide or type. Coming back from the guide checks again | `linux-voice`, `mic` |
+| They’re on Linux | TB checks for local Whisper. When it’s ready, they can turn on the microphone. Otherwise they can open the guide or type. Coming back from the guide checks again | `linux-voice`, `mic` |
 | Nothing is heard for 8 seconds | The sentence under the heading suggests checking the right microphone is selected. **Skip** stays | `voice-try` |
 
 ### 3. Choose your AI
 
-Six ways in. All of them end with a model already chosen. People can press back and pick another at any time without losing the first one. That includes a way in opened from **Switch AI** in Settings, where back shows all of them, and back again returns to Settings.
+Seven ways in. All of them end with a model already chosen. People can press back and pick another at any time without losing the first one. That includes a way in opened from **Switch AI** in Settings, where back shows all of them, and back again returns to Settings.
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
 | Arrives | One large choice and five smaller ones | `ai`, `win-ai` |
 
 **ChatGPT**
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
 | Chooses it | Installs OpenAI’s connector, then opens the browser | `chatgpt` |
 | Approves in the browser | Comes back to the front, picks the best model on their plan and waits | `chatgpt-done` |
 | Presses **Use ChatGPT** | Connects the chosen model and continues setup or returns to Settings | `chatgpt-done` |
 | Closes the browser tab or presses Cancel | Says nothing changed. **Try again** or **Choose another way** | `off-signin` |
 
-**Claude or Gemini**
+**Claude, Gemini or Puku**
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
-| Chooses it | Names who gets the pictures, then asks Claude Code or Antigravity whether it’s signed in and which models the plan has | `claude` |
-| Presses **Use Claude Code** or **Use Antigravity** | Checks the sign-in once more, connects and continues setup or returns to Settings | `claude` |
+| Chooses it | Names who gets the pictures, then asks Claude Code, Antigravity or the Puku CLI whether it’s signed in and which models the plan has | `claude` |
+| Presses **Use Claude Code**, **Use Antigravity** or **Use Puku CLI** | Checks the sign-in once more, connects and continues setup or returns to Settings | `claude` |
 | Doesn’t have the program, or isn’t signed in | Says which, names the command and links to the guide. **Try again** | `antigravity-missing` |
 
 **On this computer**
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
 | Chooses it | Checks memory and storage before offering anything | `local` |
 | Presses **Download** | Shows real progress, **Cancel** and **Continue while it downloads**. Cancel also works during verification | `local-getting` |
@@ -81,7 +81,7 @@ Six ways in. All of them end with a model already chosen. People can press back 
 
 **API key**
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
 | Chooses it | Names the services it works with, and says where the key is kept | `key` |
 | Pastes a Google key | Recognizes it, selects Gemini 4 Live and says the voice goes to Google | `key-google` |
@@ -90,11 +90,11 @@ Six ways in. All of them end with a model already chosen. People can press back 
 | Pastes something else | Lists the services again | `key-unknown` |
 | Presses **Continue** | Encrypts the key, makes one small request to prove it works, then continues | `access` |
 
-If the computer can’t encrypt, Opensky doesn’t save the key. It says it will ask again next time.
+If the computer can’t encrypt, TB doesn’t save the key. It says it will ask again next time.
 
 **Your own server**
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
 | Chooses it | Asks for an address, and a key if there is one | `server` |
 | Presses **Connect** | Lists the models. For a server on this computer or the local network, waits for **Continue** to test just the chosen model. For a public server, checks up to four likely models. Grays out models that can’t see the test picture. | `server-done` |
@@ -109,7 +109,7 @@ If the computer can’t encrypt, Opensky doesn’t save the key. It says it will
 
 macOS and Linux only.
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
 | Arrives | Two rows. The whole row opens the right page | `access` |
 | Presses either row or the main button | Opens System Settings with a tile floating below it | `access-drag` |
@@ -117,11 +117,11 @@ macOS and Linux only.
 | Is on Linux | One “Share your screen” dialog covers both | `linux-share` |
 | Presses **Not now** | Says what won’t work. **Continue for now** | `off-access` |
 
-macOS may need Opensky to restart after seeing the screen is allowed. Opensky restarts itself and comes back to this step.
+macOS may need TB to restart after seeing the screen is allowed. TB restarts itself and comes back to this step.
 
 ### 5. Shortcut
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
 | Presses both keys | The keys move, and the bar drops in where it will always be | `shortcut`, `shortcut-done`, `win-shortcut` |
 | Can’t, because another app has them | Offers another shortcut, already checked to be free | `settings-shortcut-taken` |
@@ -142,7 +142,7 @@ If there are no screenshots on the desktop, task 3 makes a folder called “Prac
 
 ### 7. Ready
 
-| Person | Opensky | Screen |
+| Person | TB | Screen |
 | --- | --- | --- |
 | Arrives | Daylight. Lists what’s on, and offers to open at login | `ready` |
 | Skipped something | Shows it in amber with **Turn on**. The main button still works | `off-ready` |
@@ -155,12 +155,13 @@ stateDiagram-v2
   [*] --> Listening: opened with the shortcut, tray or Dock
   Idle --> Listening: microphone
   Idle --> Working: type and press Return
-  Listening --> Working: you stop talking
+  Listening --> Working: you stop talking or release the held microphone button
   Listening --> Idle: nothing heard
   Working --> Asking: the next action could cost something
   Asking --> Working: Allow
   Asking --> Idle: no, or 24 seconds
   Working --> Paused: open the bar or use an input the task needs
+  Working --> Listening: press the microphone for another request
   Paused --> Working: Carry on
   Working --> Reply
   Working --> Done
@@ -176,7 +177,7 @@ Stop works from every state and goes straight to Idle.
 | --- | --- | --- | --- |
 | Idle | It opens and listening is off, or Stop was pressed. Pointing at it reveals Settings without moving the microphone | The shortcut or Escape hides it | `bar` |
 | Typing | Someone types | They press Return or Escape | `bar-typing` |
-| Listening | The bar opens, or the microphone is pressed. Never in the tray or at login | They stop talking for a moment, or start typing | `bar-listening` |
+| Listening | The bar opens, or the microphone is pressed. Never in the tray or at login | One spoken command ends, they release the held microphone button, or they start typing | `bar-listening` |
 | Didn’t catch that | Nothing useful was heard | They press the microphone or type | `bar-missed` |
 | Working | There’s something to do. The bar steps aside for the picture and brings Stop back during longer waits | It finishes, asks or is stopped | `bar-working`, `bar-pointer` |
 | Paused | The person opens the bar or uses an input the task needs. On Mac and Windows a voice request can keep reading, pointing or pressing a verified button while they type elsewhere | **Carry on** or Stop, or they type or open the bar again | `bar-paused` |
@@ -216,8 +217,20 @@ Stop works from every state and goes straight to Idle.
 | Box | An area, several rows | `mark-box` |
 | Underline | A word or number | `mark-line` |
 | Numbers | Choosing by voice: “Click 7” | `mark-numbers` |
+| Circle | One thing on the screen, drawn by hand | `draw-circle` |
+| Arrow | From one thing to another | `draw-arrow` |
+| Sketch | An idea, in an empty part of the screen | `draw-sketch` |
 
 Marks disappear when the window under them moves, when the next request starts or on Stop. They never take clicks.
+
+Circles, arrows and sketches are different: they stay. The bar shows **Clear** beside what TB did.
+
+| When | Then | Screen |
+| --- | --- | --- |
+| Several things fit the request | TB asks before it draws. Two or three short answers, or say the name | `draw-which` |
+| **Clear**, “clear the drawing”, Stop or closing the bar | The drawing goes | |
+| The page scrolls, or its window moves or closes | The drawing goes, and TB offers to draw it again | `draw-moved` |
+| A new request that draws | The new drawing replaces it. “Also circle…” adds to it | |
 
 ### Menus
 
@@ -228,14 +241,14 @@ Marks disappear when the window under them moves, when the next request starts o
 | Windows tray | Right-click. A click opens the bar | `menu-tray` |
 | Windows taskbar | Right-click | `menu-taskbar` |
 
-The menu shows only what works now. While Opensky is busy, **Stop** is first: `menu-working`. If something is off, the fix is first: `menu-mic-off`.
+The menu shows only what works now. While TB is busy, **Stop** is first: `menu-working`. If something is off, the fix is first: `menu-mic-off`.
 
 ## Settings
 
 ```mermaid
 flowchart LR
   settings --> settings-ai --> settings-switch
-  settings --> settings-voice --> settings-language
+  settings --> settings-voice
   settings --> settings-ask
   settings --> settings-access --> settings-checks
   settings-checks --> settings-checks-off
@@ -251,10 +264,9 @@ Settings opens inside the bar, one page at a time. The × on every page closes i
 | Page | Contains | Screen |
 | --- | --- | --- |
 | Settings | Eight rows, each with its current value | `settings`, `win-settings` |
-| Your AI | The account, the model, speed on ChatGPT plans, live conversation where it exists. On a local server, **More models** lists and searches without loading any model. Switching checks only the new choice and keeps the previous model on failure | `settings-ai`, `settings-ai-google` |
-| Switch AI | Offers the four setup options. If an OpenRouter environment key is available, choosing its row checks the key before switching. The old AI stays connected until the new one works | `settings-switch` |
-| Voice | On or off, language, listen when opened. With ChatGPT, whether speech becomes text on this computer. With any other AI, one line says who hears you | `settings-voice`, `settings-voice-chatgpt`, `settings-voice-google` |
-| Language | Automatic, recent ones, search | `settings-language` |
+| Your AI | The account, the model, speed on ChatGPT plans, live conversation where it exists. On a local server, **More models** lists and searches without loading any model. Every AI shows its models first and the **Effort** below, also if the service lists a model once for each effort. Switching checks only the new choice and keeps the previous model on failure | `settings-ai`, `settings-ai-google` |
+| Switch AI | First come the services whose key is saved and the server used before. Choosing one checks it and switches, with nothing to paste. Then the setup options. A link below removes a saved key, after a second press. The old AI stays connected until the new one works | `settings-switch` |
+| Voice | On or off, listen when opened, or opt in to “Hey TB.” The wake phrase is checked on this computer. With ChatGPT, choose where ordinary speech becomes text. With any other AI, one line says who hears you | `settings-voice`, `settings-voice-chatgpt`, `settings-voice-google` |
 | Ask before | Only when it matters, every click and keystroke, never | `settings-ask`, `settings-ask-never` |
 | Access | Check my computer runs local checks without sending input. Back returns to permissions. Closing before the test starts skips it. A failed check has help and Check again | `settings-access`, `settings-checks`, `settings-checks-off` |
 | One window only | In More, turn on the restriction. Focus the window, open the bar with the shortcut and type “use this window”. A missing or changed window blocks sharing and input. Turn off the switch to return to screen sharing | `settings-window` |
@@ -275,22 +287,22 @@ Each of these says what happened, what still works and the next step. None of th
 | The service refused the key | **Paste a new key** | `off-key` |
 | The plan’s limit was reached | **Use another AI** | `off-limit` |
 | ChatGPT signed them out | **Sign in** | `off-signed-out` |
-| Their own Codex is too old for ChatGPT’s models | **Add it** gets Opensky’s own copy and keeps theirs | `off-old-connector` |
+| Their own Codex is too old for ChatGPT’s models | **Add it** gets TB’s own copy and keeps theirs | `off-old-connector` |
 | Their server stopped answering | **Try again** or **Use another AI** | `off-server` |
-| The AI sent something Opensky can’t use | **Try again** or **Use another AI** | `off-answer` |
-| Opensky couldn’t confirm an action | Gives help for the last step. **Look again** checks a model result without sending input. Local commands only offer dismissal | `off-unsure` |
+| The AI sent something TB can’t use | **Try again** or **Use another AI** | `off-answer` |
+| TB couldn’t confirm an action | Gives help for the last step. **Look again** checks a model result without sending input. Local commands only offer dismissal | `off-unsure` |
 | Windows protects the window | They do one step, then **Carry on** | `off-protected` |
 
 After any of these, the original request is kept, so nobody has to say it again.
 
 ## Updates
 
-| Step | Opensky | Screen |
+| Step | TB | Screen |
 | --- | --- | --- |
 | They open the bar after updating, and the earlier version had saved **Every click and keystroke** | Says once that it now asks only when it matters. **Change** opens Ask before | `update-asks-less` |
 | They open the bar after setup, or after updating from an earlier version | Says that it gets new versions from GitHub once a day, before the first check. **Keep on** or **Turn off**. Not answered: it stays on | `update-daily` |
 | There’s a new version | Downloads it quietly. Shown only if they asked to check | `update-getting` |
 | It’s ready | Says so the next time the bar has nothing else to show. **Restart** or **Later**. Never restarts by itself | `update-ready` |
-| They choose Later, or say nothing | Installs it when Opensky quits. The menu says **Restart to update** | |
+| They choose Later, or say nothing | Installs it when TB quits. The menu says **Restart to update** | |
 | This copy can’t replace itself | Says there’s a new version. **View release** or **Later** | `update-manual` |
-| The daily check or download fails | Says nothing and tries again the next day, or the next time Opensky starts | |
+| The daily check or download fails | Says nothing and tries again the next day, or the next time TB starts | |

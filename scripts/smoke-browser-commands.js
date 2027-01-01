@@ -83,7 +83,7 @@ module.exports = async function checkBrowserCommands({
     // as in smoke-controls, without creating real keyboard or mouse events.
     const answer = (source, value) =>
       ipcMain.emit(
-        "opensky:review",
+        "tb:review",
         {
           sender: source.webContents,
           senderFrame: source.webContents.mainFrame,

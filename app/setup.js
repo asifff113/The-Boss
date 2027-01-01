@@ -35,6 +35,7 @@ const heights = {
   chatgpt: 0.24,
   claude: 0.24,
   antigravity: 0.24,
+  puku: 0.24,
   local: 0.24,
   key: 0.24,
   server: 0.24,
@@ -57,6 +58,7 @@ const place = {
   chatgpt: "ai",
   claude: "ai",
   antigravity: "ai",
+  puku: "ai",
   local: "ai",
   key: "ai",
   server: "ai",
@@ -164,21 +166,61 @@ const spelled = (keys) =>
     .map((key) => (signs[key] || key).replace(/^./, (c) => c.toUpperCase()))
     .join(" + ");
 const say = (text) => "“" + text + "”";
-const spokenLanguage = () => {
-  const wanted = prefs.language === "auto" ? prefs.locale : prefs.language;
-  const base = (id) => id.split("-")[0];
-  return (
-    prefs.languages.find((l) => l.id === wanted) ||
-    prefs.languages.find((l) => base(l.id) === base(wanted))
-  );
-};
-const scrollPhrase = () =>
-  spokenLanguage()?.id === "en"
-    ? "Scroll down"
-    : spokenLanguage()?.examples?.[0] || "Scroll down";
+const scrollPhrase = "Scroll down";
 const spoken = () => prefs.voice;
 
-// A plan that works through the maker's own program. Opensky doesn't sign
+// On Windows, one button opens a terminal where the person installs the program,
+// or signs in to it. This page looks again until that's done.
+async function offerTerminal(id, service) {
+  const mine = token;
+  const look = () => sky.invoke("planState", id).catch(() => null);
+  let state = await look();
+  if (mine !== token || !state?.helps || state.signedIn) return;
+  const button = $("next");
+  const label = () => {
+    button.textContent = state.installed
+      ? tr("Sign in to {service}", { service })
+      : tr("Install {service}", { service });
+  };
+  label();
+  let watching = false;
+  button.onclick = async () => {
+    if (button.disabled || mine !== token) return;
+    button.disabled = true;
+    try {
+      await sky.invoke("planTerminal", id);
+    } catch (error) {
+      if (mine === token) go(id, reason(error));
+      return;
+    }
+    if (mine !== token) return;
+    $("sub").textContent = tr(
+      "Finish in the window that opened. This page goes on by itself.",
+    );
+    // Someone can close that window, so they can open it again.
+    setTimeout(() => {
+      if (mine === token) button.disabled = false;
+    }, 5000);
+    if (watching) return;
+    watching = true;
+    while (mine === token) {
+      await pause(3000);
+      if (mine !== token) return;
+      const { installed } = state;
+      const now = await look();
+      if (mine !== token) return;
+      if (!now) continue;
+      state = now;
+      if (state.signedIn) return go(id);
+      if (state.installed !== installed) {
+        button.disabled = false;
+        label();
+      }
+    }
+  };
+}
+
+// A plan that works through the maker's own program. TB doesn't sign
 // anyone in here. It looks whether that's done and says how if it isn't.
 async function plan(id) {
   const { name: service, company, signIn, models } = plans[id];
@@ -206,6 +248,7 @@ async function plan(id) {
         primary(tr("Try again"), () => go(id)),
       ),
     );
+    offerTerminal(id, service);
     return;
   }
   const sign = line("go", tr("Sign in"), tr("Uses the one you have there"));
@@ -283,10 +326,10 @@ const screens = {
       copy(
         tr("Your computer, by voice"),
         tr(
-          "Say what you want, or type it. Opensky sees your screen and does the clicking.",
+          "Say what you want, or type it. TB sees your screen and does the clicking.",
         ),
       ),
-      foot(primary(tr("Set up Opensky"), after)),
+      foot(primary(tr("Set up TB"), after)),
     );
     demo(text, canvas, mark, stop);
   },
@@ -352,12 +395,12 @@ const screens = {
               tr("The microphone is off"),
               tr(
                 mac()
-                  ? "Wrong button? Easy to fix. macOS only asks once, so the switch is now in System Settings. Opensky takes you straight to it."
-                  : "Windows keeps the switch in Settings. Opensky takes you straight to it.",
+                  ? "Wrong button? Easy to fix. macOS only asks once, so the switch is now in System Settings. TB takes you straight to it."
+                  : "Windows keeps the switch in Settings. TB takes you straight to it.",
               ),
             )
           : copy(
-              tr("Let Opensky hear you"),
+              tr("Let TB hear you"),
               tr(
                 mac()
                   ? "Press the button, then choose Allow when your Mac asks. Your speech turns into text right on this Mac."
@@ -409,7 +452,7 @@ const screens = {
         h(".roll", null, roll),
       ),
       copy(
-        tr("Say {phrase}", { phrase: say(scrollPhrase()) }),
+        tr("Say {phrase}", { phrase: say(scrollPhrase) }),
         tr("Go ahead. It’s listening."),
       ),
       foot(link(tr("Skip"), after)),
@@ -529,7 +572,7 @@ const screens = {
     show(
       copy(
         tr("Connecting ChatGPT"),
-        tr("Opensky handles each of these for you."),
+        tr("TB handles each of these for you."),
         true,
       ),
       h(".card.in.d2", null, add, progress, sign, pick),
@@ -565,7 +608,7 @@ const screens = {
       pick.state("ok", modelName(best.id));
       view.querySelector("h1").textContent = tr("ChatGPT is ready");
       $("sub").textContent = tr(
-        "Opensky picked {model}. You can change it in Settings.",
+        "TB picked {model}. You can change it in Settings.",
         { model: modelName(best.id) },
       );
       next.onclick = async () => {
@@ -597,6 +640,7 @@ const screens = {
   },
   claude: () => plan("claude"),
   antigravity: () => plan("antigravity"),
+  puku: () => plan("puku"),
   async local() {
     const memory = line("", tr("Enough memory"), " ");
     const storage = line("", tr("Enough storage"), " ");
@@ -610,6 +654,15 @@ const screens = {
     );
     const bar = h("i");
     const next = primary(tr("Download"), null, { disabled: true });
+    // Deleting takes two presses, and the second one says how much it frees.
+    const remove = link(tr("Delete this model"), () => {
+      if (remove.sure) return change("remove");
+      remove.sure = true;
+      remove.textContent = tr("Delete it and free {size} GB?", {
+        size: gb(remove.size),
+      });
+    });
+    remove.hidden = true;
     const cancel = link(tr("Cancel"), () => change("cancel"));
     cancel.hidden = true;
     const description = tr(
@@ -622,12 +675,12 @@ const screens = {
         true,
       ),
       h(".card.in.d2", null, memory, storage, model, h(".prog", null, bar)),
-      foot(cancel, next),
+      foot(cancel, remove, next),
     );
     const mine = token;
     let busy = false;
     const working = (value) => {
-      busy = cancel.disabled = next.disabled = value;
+      busy = cancel.disabled = remove.disabled = next.disabled = value;
     };
     const change = async (action) => {
       if (busy || mine !== token) return;
@@ -667,6 +720,10 @@ const screens = {
       bar.style.width = (100 * state.done) / (state.total || 1) + "%";
       const active = state.state === "getting" || state.state === "checking";
       cancel.hidden = !active;
+      remove.hidden = active || !state.done;
+      remove.size = state.done;
+      remove.sure = false;
+      remove.textContent = tr("Delete this model");
       const amount = tr("{done} of {total} GB", {
         done: gb(state.done),
         total: gb(state.total),
@@ -692,7 +749,7 @@ const screens = {
         if (stopped)
           $("sub").textContent = tr(
             refused
-              ? "Opensky couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network."
+              ? "TB couldn’t verify the server’s certificate. Check this computer’s clock, or ask whoever runs your network."
               : "The download stopped. What’s here is kept. Check your internet connection, then carry on.",
           );
         next.textContent = tr(
@@ -700,7 +757,7 @@ const screens = {
         );
         if (!state.supported) {
           $("sub").textContent = tr(
-            "This needs the Opensky app for macOS or Windows. Connect Ollama or another server instead.",
+            "This needs the TB app for macOS or Windows. Connect Ollama or another server instead.",
           );
           next.textContent = tr("Choose another way");
           next.onclick = () => go("ai");
@@ -738,6 +795,8 @@ const screens = {
   key() {
     let service,
       choice,
+      // The service somebody chose below, before there is a key.
+      wanted,
       attempt = 0,
       mine = token;
     const field = h("input.field", {
@@ -779,11 +838,20 @@ const screens = {
       },
       { disabled: true },
     );
-    function pick(found) {
+    // It was pasted before, or it's set on this computer.
+    const kept = (s) =>
+      s.models.some(({ connection }) => {
+        const key = prefs.credentials?.[connection];
+        return key?.saved || key?.env;
+      });
+    function pick(found, saved = false) {
       service = found;
       tag.replaceChildren(h("i.st.ok"), service.name);
       privacy();
-      choice = service.models[0];
+      choice =
+        (saved &&
+          service.models.find((m) => prefs.models[m.connection] === m.id)) ||
+        service.models[0];
       below.replaceChildren(
         choices(
           tr("Model"),
@@ -800,6 +868,15 @@ const screens = {
             );
           },
         ),
+        ...(saved
+          ? [
+              link(tr("Use another service"), () => {
+                wanted = null;
+                read();
+                field.focus();
+              }),
+            ]
+          : []),
       );
       next.disabled = false;
     }
@@ -813,7 +890,7 @@ const screens = {
               )
             : service
               ? tr(
-                  "Encrypted on {computer}. Only ever sent to {service}, never to Opensky.",
+                  "Encrypted on {computer}. Only ever sent to {service}, never to TB.",
                   { computer: here(), service: service.name },
                 )
               : tr(
@@ -832,9 +909,20 @@ const screens = {
       next.disabled = true;
       next.textContent = tr("Continue");
       privacy();
+      const saved = !value && !!wanted && kept(wanted);
+      field.placeholder = saved
+        ? tr("Your key is saved. Paste another to replace it")
+        : tr("Paste a key");
+      if (saved) return pick(wanted, true);
       const known = recognize(value);
       if (known.service)
         return pick(services.find((s) => s.name === known.service));
+      // Not every service says what its keys look like. Then the choice counts.
+      if (
+        wanted &&
+        (known.ask?.includes(wanted.name) || (known.unknown && wanted.anyKey))
+      )
+        return pick(wanted);
       if (known.ask)
         return below.replaceChildren(
           h(
@@ -856,24 +944,63 @@ const screens = {
             ),
           ),
         );
+      const puku = services.find((s) => s.name === "Puku");
       below.replaceChildren(
+        // Puku doesn't say what its keys look like.
+        ...(known.unknown
+          ? [
+              h(
+                ".from",
+                null,
+                tr("Is it from Puku?"),
+                h(
+                  ".chips",
+                  null,
+                  h(
+                    "button",
+                    { onclick: () => pick(puku) },
+                    tr("Yes, use Puku"),
+                  ),
+                ),
+              ),
+            ]
+          : []),
         h(
           ".from",
           null,
           known.unknown
-            ? tr("Opensky doesn’t recognize this key. It works with keys from")
-            : tr("Works with keys from these. Choose one to get a key."),
+            ? tr("TB doesn’t recognize this key. It works with keys from")
+            : wanted
+              ? tr("Paste your {service} key above.", {
+                  service: wanted.name,
+                })
+              : tr("Works with keys from these. Who is yours from?"),
           h(
             ".chips",
             null,
             ...services.map((s) =>
               h(
                 "button",
-                { onclick: () => sky.invoke("getKey", s.keyPage) },
+                {
+                  "aria-pressed": String(s === wanted),
+                  onclick: () => {
+                    wanted = s;
+                    read();
+                    field.focus();
+                  },
+                },
                 s.name,
               ),
             ),
           ),
+          // Only this one leaves TB.
+          wanted &&
+            link(
+              tr("No key yet? Get one from {service}", {
+                service: wanted.name,
+              }),
+              () => sky.invoke("getKey", wanted.keyPage),
+            ),
         ),
       );
     }
@@ -885,7 +1012,7 @@ const screens = {
       copy(
         tr("Paste your API key"),
         tr(
-          "Opensky works out who it’s from and suggests a model. You’ll find more in Settings.",
+          "TB works out who it’s from and suggests a model. You’ll find more in Settings.",
         ),
         true,
       ),
@@ -1157,7 +1284,7 @@ const screens = {
     const heading = all
       ? [
           "You’re in control",
-          "Say or press Stop at any time to end what Opensky is doing.",
+          "Say or press Stop at any time to end what TB is doing.",
         ]
       : trouble === "later"
         ? [
@@ -1165,12 +1292,12 @@ const screens = {
             "You can turn it on now, or carry on and do it later.",
           ]
         : [
-            "Let Opensky help on screen",
+            "Let TB help on screen",
             mac()
-              ? "macOS asks you to allow two things. Drag Opensky into each list and you’re done."
+              ? "macOS asks you to allow two things. Drag TB into each list and you’re done."
               : prefs.gnome
                 ? "Your desktop asks once. Pick a screen, turn on remote interaction, then press Share."
-                : "Opensky checks one picture of your screen on this computer, then discards it.",
+                : "TB checks one picture of your screen on this computer, then discards it.",
           ];
     show(
       copy(tr(heading[0]), tr(heading[1]), true),
@@ -1182,14 +1309,14 @@ const screens = {
           tr("Click and type"),
           tr("Only when you ask for something"),
           input,
-          tr("Off. Opensky can explain and point, but can’t click."),
+          tr("Off. TB can explain and point, but can’t click."),
         ),
         row(
           "scr",
           tr("See your screen"),
           tr("To find the right button, and to check its work"),
           screen,
-          tr("Off. Opensky can’t find things on your screen."),
+          tr("Off. TB can’t find things on your screen."),
         ),
       ),
       all
@@ -1307,7 +1434,7 @@ const screens = {
         keys.length > 0 && on(keys.join(mac() ? " " : " + ")),
       ),
       copy(
-        tr("Opensky is ready"),
+        tr("TB is ready"),
         keys.length
           ? tr(
               mac()
@@ -1323,7 +1450,7 @@ const screens = {
       ),
       foot(
         prefs.startAtLoginAvailable && toggle,
-        primary(tr("Start using Opensky"), () => sky.invoke("setup", "finish")),
+        primary(tr("Start using TB"), () => sky.invoke("setup", "finish")),
       ),
     );
   },
@@ -1425,7 +1552,7 @@ function heard({ text, scroll, failed, reason }) {
     if (!$("next"))
       $("sub").textContent = tr("Heard {words}. Now try {phrase}.", {
         words: say(text),
-        phrase: say(scrollPhrase()),
+        phrase: say(scrollPhrase),
       });
     return;
   }
@@ -1499,15 +1626,12 @@ const tasks = [
   {
     ask: "How do I make text bigger?",
     text: "Ask how, and it shows you where to click.",
-    done: ["There it is", "Click it yourself, or ask Opensky to do it."],
+    done: ["There it is", "Click it yourself, or ask TB to do it."],
   },
   {
     ask: "Put my screenshots in a folder",
     text: "Before it moves, sends or buys anything, it checks with you.",
-    done: [
-      "That’s all it takes",
-      "Opensky always asks before a step like that.",
-    ],
+    done: ["That’s all it takes", "TB always asks before a step like that."],
   },
 ];
 function coach(done) {
@@ -1587,7 +1711,6 @@ Promise.all([sky.invoke("settings"), sky.invoke("setup", "begin")]).then(
   ([saved, wanted]) => {
     prefs = saved;
     setPlatform(prefs.platform);
-    setUiLanguage(prefs.locale);
     single =
       prefs.onboarded &&
       !!wanted.step &&

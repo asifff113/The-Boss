@@ -1,6 +1,6 @@
 const childProcess = require("node:child_process");
 const { randomBytes } = require("node:crypto");
-const { existsSync } = require("node:fs");
+const { existsSync, statSync } = require("node:fs");
 const { createServer } = require("node:net");
 const os = require("node:os");
 const { join } = require("node:path");
@@ -41,7 +41,7 @@ function freePort() {
   });
 }
 
-// Runs a packaged server for as long as Opensky is open. It starts on first
+// Runs a packaged server for as long as TB is open. It starts on first
 // use, and a later request restarts it if it has stopped.
 class PackagedServer {
   constructor(
@@ -72,7 +72,7 @@ class PackagedServer {
   started() {}
   // Resolves to the address of a server that has already proved it works.
   start() {
-    if (this.closed) return Promise.reject(Error("Opensky is closing."));
+    if (this.closed) return Promise.reject(Error("TB is closing."));
     if (this.url) return Promise.resolve(this.url);
     this.starting ??= this.launch().finally(() => (this.starting = null));
     return this.starting;
@@ -91,18 +91,18 @@ class PackagedServer {
           this.programs = this.programs.slice(1);
       }
     }
-    throw failure ?? Error("Opensky is closing.");
+    throw failure ?? Error("TB is closing.");
   }
   async open(program) {
     const port = await freePort();
-    if (this.closed) throw Error("Opensky is closing.");
+    if (this.closed) throw Error("TB is closing.");
     // Web pages can send requests to a local port, so the path is a secret.
     const path = "/" + randomBytes(16).toString("hex");
     const url = "http://127.0.0.1:" + port + path;
     const child = this.spawn(join(this.dir, program), this.args(port, path), {
       cwd: this.folder(),
       windowsHide: true,
-      // The server exits when this pipe closes, even if Opensky crashes.
+      // The server exits when this pipe closes, even if TB crashes.
       stdio: ["pipe", "ignore", "ignore"],
     });
     this.child = child;
@@ -162,6 +162,10 @@ class PackagedServer {
   }
   close() {
     this.closed = true;
+    this.stop();
+  }
+  // It starts again when somebody needs it.
+  stop() {
     this.url = null;
     this.child?.stdin?.end();
     this.child?.kill();
@@ -181,7 +185,7 @@ class WhisperServer extends PackagedServer {
     return [
       ["--host", "127.0.0.1", "--port", String(port)],
       ["--threads", String(threads())],
-      ["--request-path", path, "--model", model],
+      ["--request-path", path, "--model", this.model ?? model],
     ].flat();
   }
   // It only works while someone waits for their words. Windows would make it
@@ -216,7 +220,29 @@ class WhisperServer extends PackagedServer {
     this.inferenceMs = performance.now() - started;
   }
 }
+// The same program with a model that somebody downloaded. It runs in the folder
+// of that model, so the path to it stays relative.
+class DownloadedWhisper extends WhisperServer {
+  constructor(dir, { folder, file, ...options }) {
+    super(dir, options);
+    Object.assign(this, { models: folder, model: file.name, size: file.size });
+  }
+  folder() {
+    return this.models;
+  }
+  available() {
+    try {
+      return (
+        existsSync(join(this.dir, this.programs[0])) &&
+        statSync(join(this.models, this.model)).size === this.size
+      );
+    } catch {
+      return false;
+    }
+  }
+}
 module.exports = {
+  DownloadedWhisper,
   PackagedServer,
   WhisperServer,
   files,

@@ -1,6 +1,6 @@
-// Opensky shows its own pointer and leaves the person's mouse alone. macOS and
+// TB shows its own pointer and leaves the person's mouse alone. macOS and
 // Windows have one real pointer and send a click to whatever is under it. So
-// Opensky borrows it for a few hundredths of a second and puts it back where
+// TB borrows it for a few hundredths of a second and puts it back where
 // the hand would have left it.
 const { setTimeout: wait } = require("node:timers/promises");
 
@@ -31,7 +31,10 @@ class Pointer {
     // release here would keep the person's pointer pinned on Windows.
     const ready = async () => {
       await check();
-      if (this.driver.pressing?.()) throw Error("Paused · You took control");
+      if (this.driver.pressing?.())
+        throw Object.assign(Error("Paused · You took control"), {
+          touching: true,
+        });
     };
     await this.driver.move(place);
     try {
@@ -80,7 +83,7 @@ class Pointer {
 // measured.
 const pictureLag = 120;
 
-// Opensky checks that nothing changed at a target before it clicks, and its own
+// TB checks that nothing changed at a target before it clicks, and its own
 // pointer is right there. macOS and Windows 11 leave it out of pictures of the
 // screen. Windows 10 can't do that for a see-through window, so it fades there
 // until the picture is taken.

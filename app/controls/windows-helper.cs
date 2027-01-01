@@ -1,6 +1,7 @@
 // Reads the buttons of the window in front through Windows UI Automation.
 // It runs in its own process, because a single app that doesn't answer can block
-// it for good. Requests carry only a process ID, flags, a window token and a point.
+// it for good. Requests carry only a process ID, flags, a window token and a point,
+// or the app whose icon in the taskbar gets the keyboard.
 //
 // Releases contain it already built and signed, so nothing is compiled on
 // people's computers. Build it with "npm run windows-helper".
@@ -16,8 +17,8 @@ using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Automation;
 
-[assembly: AssemblyTitle("Opensky screen controls")]
-[assembly: AssemblyProduct("Opensky")]
+[assembly: AssemblyTitle("TB screen controls")]
+[assembly: AssemblyProduct("TB")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 public sealed class ControlInfo {
@@ -70,6 +71,8 @@ public sealed class ActiveWindow {
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, int flags);
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Pixel point);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern int GetClassName(IntPtr window, StringBuilder name, int length);
   struct Pixel { public int x, y; }
 
   public string window;
@@ -194,10 +197,43 @@ public sealed class ActiveWindow {
     return null;
   }
 
+  // Newer parts of Windows, such as the tabs, the buttons and the start page of
+  // File Explorer, are drawn in a window that only names itself at a point.
+  static bool Island(IntPtr hwnd) {
+    var name = new StringBuilder(64);
+    GetClassName(hwnd, name, name.Capacity);
+    return name.ToString() == "Microsoft.UI.Content.DesktopChildSiteBridge";
+  }
+
+  // Looks for what is there from that window down. What comes later is on top.
+  AutomationElement Inside(AutomationElement island, int x, int y, AutomationElement expected) {
+    if (island == null) return null;
+    if (expected != null) {
+      // The walk that found it came through this window, and its box has the point.
+      var parent = expected;
+      for (int depth = 0; depth < 32 && parent != null; depth++) {
+        if (Automation.Compare(parent, island)) return expected;
+        parent = walker.GetParent(parent);
+      }
+      return null;
+    }
+    AutomationElement found = null;
+    var node = island.GetUpdatedCache(cache);
+    for (int depth = 0; depth < 32 && node != null; depth++) {
+      AutomationElement next = null;
+      for (var child = walker.GetFirstChild(node, cache); child != null; child = walker.GetNextSibling(child, cache))
+        if (!child.Cached.IsOffscreen && child.Cached.BoundingRectangle.Contains(x, y)) next = child;
+      if (next != null && Role(next.Cached.ControlType) != null) found = next;
+      node = next;
+    }
+    return found;
+  }
+
   AutomationElement Hit(int x, int y, AutomationElement expected = null) {
     var hwnd = WindowFromPoint(new Pixel { x = x, y = y });
     if (hwnd == IntPtr.Zero || GetAncestor(hwnd, 2 /* GA_ROOT */) != handle) return null;
     var element = AutomationElement.FromPoint(new Point(x, y));
+    if (Island(hwnd)) return Inside(element, x, y, expected);
     // A button's caption or icon can be the deepest element at its center. In a
     // list it can be a group of them, or a detail such as the date of a file.
     for (int i = 0; i < 4 && element != null; i++) {
@@ -332,7 +368,129 @@ public sealed class ActiveWindow {
   }
 }
 
-// Reads one request per line from Opensky and answers on its own output. It has
+// The icons in the taskbar. One that has the keyboard shows small pictures of the
+// app's windows. Nothing is pressed, so none of them opens.
+public static class Taskbar {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string type, IntPtr title);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+
+  // "found", "closed" if the app has no window, or null if there's no such icon.
+  public static string Show(string id, string name) {
+    var bar = FindWindowExW(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", IntPtr.Zero);
+    // TB brings up the taskbar first. Never take the keyboard from another app.
+    if (bar == IntPtr.Zero || GetForegroundWindow() != bar) return null;
+    var inside = FindWindowExW(bar, IntPtr.Zero,
+      "Windows.UI.Composition.DesktopWindowContentBridge", IntPtr.Zero);
+    if (inside != IntPtr.Zero)
+      inside = FindWindowExW(inside, IntPtr.Zero, "Windows.UI.Input.InputSite.WindowClass", IntPtr.Zero);
+    if (inside == IntPtr.Zero) return null;
+    var icons = AutomationElement.FromHandle(inside).FindAll(TreeScope.Descendants,
+      new PropertyCondition(AutomationElement.ClassNameProperty, "Taskbar.TaskListButtonAutomationPeer"));
+    AutomationElement match = null;
+    string label = null;
+    foreach (AutomationElement icon in icons) {
+      string text = icon.Current.Name ?? "";
+      bool same = id.Length > 0 && icon.Current.AutomationId == "Appid: " + id;
+      // “ChatGPT - 2 running windows”. The app can use another ID when it runs.
+      if (!same && (match != null || !(text.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+          text.StartsWith(name + " - ", StringComparison.OrdinalIgnoreCase)))) continue;
+      match = icon;
+      label = text;
+      if (same) break;
+    }
+    if (match == null) return null;
+    if (!System.Text.RegularExpressions.Regex.IsMatch(label, @" - \d+ ")) return "closed";
+    match.SetFocus();
+    return match.Current.HasKeyboardFocus ? "found" : null;
+  }
+}
+
+// The screen recorder that comes with Windows. TB reads whether it's recording and
+// presses its own buttons, which works in any language. Nothing else is read.
+public static class Recorder {
+  static AutomationElement Find(string id) {
+    foreach (var process in System.Diagnostics.Process.GetProcessesByName("SnippingTool")) {
+      int pid;
+      using (process) pid = process.Id;
+      var windows = AutomationElement.RootElement.FindAll(TreeScope.Children,
+        new PropertyCondition(AutomationElement.ProcessIdProperty, pid));
+      foreach (AutomationElement window in windows) {
+        var found = window.FindFirst(TreeScope.Descendants,
+          new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+        if (found != null) return found;
+      }
+    }
+    return null;
+  }
+  static bool Press(string id) {
+    var button = Find(id);
+    object pattern;
+    if (button == null || !button.Current.IsEnabled ||
+        !button.TryGetCurrentPattern(InvokePattern.Pattern, out pattern)) return false;
+    ((InvokePattern)pattern).Invoke();
+    return true;
+  }
+  public static object Do(string what) {
+    var reply = new Dictionary<string, object>();
+    if (what == "look") {
+      reply["state"] = Find("StopButton") != null ? "recording" : Find("StartButton") != null ? "ready" :
+        Find("CaptureModeToggleSwitch") != null ? "choosing" : "none";
+      var microphone = Find("MicrophoneToggleButton");
+      reply["mic"] = microphone == null ? "" : microphone.Current.Name ?? "";
+      reply["open"] = microphone != null && microphone.Current.IsEnabled;
+    } else reply["pressed"] =
+      what == "start" ? Press("StartButton") :
+      what == "stop" ? Press("StopButton") :
+      what == "mic" ? Press("MicrophoneToggleButton") :
+      what == "cancel" && Find("StopButton") == null && (Press("CancelButton") || Press("CloseButton"));
+    return reply;
+  }
+}
+
+// The tabs of a browser window, in their order. Pages are never looked into.
+public static class Tabs {
+  static readonly TreeWalker walker = TreeWalker.ControlViewWalker;
+
+  static void Collect(AutomationElement parent, List<AutomationElement> found, int depth) {
+    if (depth > 24 || found.Count >= 500) return;
+    for (var child = walker.GetFirstChild(parent); child != null; child = walker.GetNextSibling(child)) {
+      var type = child.Current.ControlType;
+      if (type == ControlType.Document) continue;
+      object pattern;
+      if (type == ControlType.TabItem) {
+        if (child.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern)) found.Add(child);
+      } else Collect(child, found, depth + 1);
+    }
+  }
+  static bool Selected(AutomationElement tab) {
+    return ((SelectionItemPattern)tab.GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected;
+  }
+  // Lists them, or goes to the one at `index` if it still has that name.
+  public static object Do(IntPtr window, int index, string name) {
+    var tabs = new List<AutomationElement>();
+    Collect(AutomationElement.FromHandle(window), tabs, 0);
+    if (index >= 0) {
+      if (index >= tabs.Count || !(tabs[index].Current.Name ?? "").StartsWith(name, StringComparison.Ordinal))
+        return false;
+      ((SelectionItemPattern)tabs[index].GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+      for (int i = 0; i < 20; i++) {
+        if (Selected(tabs[index])) return true;
+        System.Threading.Thread.Sleep(25);
+      }
+      return false;
+    }
+    var list = new List<object>();
+    foreach (var tab in tabs) {
+      string text = tab.Current.Name ?? "";
+      list.Add(new Dictionary<string, object> {
+        { "name", text.Length > 300 ? text.Substring(0, 300) : text }, { "selected", Selected(tab) } });
+    }
+    return list;
+  }
+}
+
+// Reads one request per line from TB and answers on its own output. It has
 // no window, opens no files and no connections, and ends with its input.
 public static class Helper {
   static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 1 << 20 };
@@ -369,7 +527,8 @@ public static class Helper {
   }
 
   // Starting takes a moment, so this one stays and answers until its input
-  // closes. It only reads, and looks again every time.
+  // closes. It looks again every time, and changes nothing but which icon in the
+  // taskbar has the keyboard, the tab of a browser and the screen recorder of Windows.
   static int Follow(TextReader reader, string line) {
     for (; line != null; line = reader.ReadLine()) {
       var request = json.Deserialize<Dictionary<string, object>>(line);
@@ -377,7 +536,18 @@ public static class Helper {
       var window = Get(request, "window") as string;
       var reply = new Dictionary<string, object> { { "id", Get(request, "id") }, { "focus", null } };
       try {
-        if (Flag(request, "named") && self != 0) {
+        var icon = Get(request, "icon") as IDictionary<string, object>;
+        var recorder = Get(request, "recorder") as string;
+        var tabs = Get(request, "tabs") as string;
+        if (tabs != null) {
+          bool go = request.ContainsKey("index");
+          reply["tabs"] = Tabs.Do(new IntPtr(long.Parse(tabs)), go ? Number(request, "index") : -1,
+            Get(request, "name") as string ?? "");
+        } else if (recorder != null) {
+          reply["recorder"] = Recorder.Do(recorder);
+        } else if (icon != null) {
+          reply["icon"] = Taskbar.Show(Get(icon, "id") as string ?? "", Get(icon, "name") as string ?? "");
+        } else if (Flag(request, "named") && self != 0) {
           // Never cache a previous walk. Only the process is reused.
           var view = new ActiveWindow(self);
           view.Walk(true);

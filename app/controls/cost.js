@@ -1,3 +1,4 @@
+const { startsRecording } = require("../recording");
 // Decides whether a mistake would cost something. Local facts come first: the
 // control's own name, the app in front and the key. A model can say that a step
 // pays, sends or deletes, and that only ever adds a question. It can't remove one.
@@ -95,6 +96,12 @@ const latin = {
     "опубликовать",
     "wyślij",
   ],
+  // Only the whole name, because “Runs” and “Run time” do nothing.
+  run: [
+    "^(?:always )?run(?: (?:it|this|now|anyway|all|command|commands|code|script|file|task|cell|in terminal|without debugging))?(?: ?[\\p{P}\\p{S}].*| (?:ctrl|alt|enter|shift).*)?$",
+    "^execute(?: (?:command|code|script))?$",
+    "^accept (?:&|and) run$",
+  ],
   move: ["move", "rename", "new folder with selection", "replace"],
   agree: [
     "allow",
@@ -130,6 +137,9 @@ const harmless =
 // “Allow all cookies” gives a website nothing that another click can't take back.
 const cookies =
   /\ballow\b.*\bcookies\b|(?:允许|允許).*cookie|쿠키.*허용|(?:クッキー|cookie).*許可/i;
+// Logging out removes nothing, and logging in brings it back.
+const leaving =
+  /^(?:(?:log|sign) ?(?:out|off)|abmelden|ausloggen|cerrar sesión|se déconnecter|déconnexion|disconnetti|uitloggen|выйти|wyloguj)(?![\p{L}\p{N}])|^(?:退出登录|退出登錄|登出|ログアウト|サインアウト|로그아웃|تسجيل الخروج)/iu;
 function named(name) {
   if (!name || harmless.test(name)) return null;
   for (const [kind, pattern] of patterns)
@@ -144,12 +154,24 @@ const terminals =
 const messengers =
   /mobilesms|whatsapp|telegram|signal|slack|discord|teams|messenger|wechat|xinwechat|line\b|kakao|viber|skype|zoom|lark|feishu|dingtalk/i;
 const mail = /apple\.mail|outlook|thunderbird|spark|airmail|olk(?:\.exe)?$/i;
+const browsers =
+  /^(?:chrome|msedge|firefox|brave|opera|vivaldi|arc|zen|chromium|librewolf|waterfox)(?:\.exe)?$|google\.chrome|apple\.safari|mozilla\.firefox|microsoft\.edgemac|brave\.browser|company\.thebrowser|operasoftware|vivaldi\.vivaldi/i;
 const files = /apple\.finder|^explorer(?:\.exe)?$/i;
 
 const editing =
   /^(?:shift\+)?(?:tab|escape|left|right|up|down|home|end|pageup|pagedown|backspace|[a-z0-9,./=[\]-])$/i;
 const commands =
   /^(?:primary|ctrl|alt|shift)(?:\+(?:primary|ctrl|alt|shift))?\+(?:tab|left|right|up|down|home|end|pageup|pagedown|[a-z0-9,./=[\]-])$/i;
+
+// In a browser these only open or change tabs, find, copy or paste. Nothing on the
+// page can give them another meaning that costs something, so an AI that says so
+// is mistaken. Closing a tab isn't one of them.
+const browsing =
+  /^(?:(?:primary|ctrl)\+(?:shift\+)?(?:t|tab)|(?:primary|ctrl)\+(?:[acflnrv]|[0-9=-]|pageup|pagedown)|(?:primary|ctrl)\+shift\+v|alt\+(?:left|right)|(?:shift\+)?tab|escape|left|right|up|down|home|end|pageup|pagedown)$/i;
+const plainKey = (step, app) =>
+  step.action === "press" &&
+  browsers.test(app?.id ?? "") &&
+  browsing.test(step.text.trim());
 
 // Return and Space press whatever is focused, so they need to know where.
 function submits(step, app) {
@@ -205,11 +227,20 @@ const command = (item) => (item?.role === "listitem" ? null : item);
 
 // Returns why this step could cost something, or null if it couldn't.
 function cost(step, { item: target, app, platform = process.platform } = {}) {
+  if (plainKey(step, app)) return null;
   const found = [];
   const item = command(target);
   const { action } = step;
-  if (action === "record") found.push("record");
-  if (declared.includes(step.effect)) found.push(step.effect);
+  if (action === "record" || startsRecording(step)) found.push("record");
+  if (declared.includes(step.effect))
+    // The question stays, but it must not say that something gets deleted.
+    found.push(
+      ["delete", "agree"].includes(step.effect) &&
+        action === "click" &&
+        leaving.test(item?.name ?? "")
+        ? "unknown"
+        : step.effect,
+    );
   if (action === "click" || action === "double_click") {
     const kind = named(item?.name);
     if (kind) found.push(kind);
@@ -231,7 +262,8 @@ function cost(step, { item: target, app, platform = process.platform } = {}) {
 function needsHand(step, kind) {
   return (
     ["pay", "delete", "run"].includes(kind) ||
+    (kind === "unknown" && step.effect === "delete") ||
     (kind === "unknown" && !step.action.includes("click"))
   );
 }
-module.exports = { cost, effects, named, needsHand, terminals };
+module.exports = { browsers, cost, effects, named, needsHand, terminals };

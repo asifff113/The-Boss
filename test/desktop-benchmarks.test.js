@@ -5,7 +5,7 @@ const fixture = require("../scripts/desktop-bench-fixture");
 
 test("desktop tasks finish or stop for the right reason with exactly the expected input", async () => {
   const summary = await benchmark();
-  assert.equal(summary.total, 20);
+  assert.equal(summary.total, 22);
   assert.deepEqual(
     summary.results.filter((r) => !r.passed),
     [],
@@ -16,6 +16,26 @@ test("desktop tasks finish or stop for the right reason with exactly the expecte
   assert.ok(
     Number.isFinite(summary.p95Ms) && summary.p95Ms >= summary.medianMs,
   );
+});
+
+test("the benchmark checks which draft was saved after the dialog appears", async () => {
+  const summary = await benchmark((name) => {
+    const app = fixture(name);
+    if (name === "dialog-ready") {
+      const result = app.result;
+      // A faulty app saved the wrong draft when it received the right click.
+      app.result = () => ({ ...result(), drafts: ["main"] });
+    }
+    return app;
+  });
+  const failed = summary.results.filter(({ passed }) => !passed);
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0].name, "dialog-ready");
+  assert.equal(failed[0].actual.outcome, "Workflow complete");
+  assert.deepEqual(failed[0].actual.events, ["preview", "dialog-save"]);
+  assert.deepEqual(failed[0].actual.drafts, ["main"]);
+  assert.equal(summary.wrongActions, 0);
+  assert.equal(summary.falsePauses, 0);
 });
 
 test("the benchmark scores missing and extra clicks after a learned target moves", async () => {

@@ -93,7 +93,7 @@ function quartz() {
     pressing: () => [0, 1, 2].some((button) => held(1, button)),
     // How often a mouse button has gone down. Only the difference means something.
     clicks: () => [1, 3, 25].reduce((sum, type) => sum + counter(1, type), 0),
-    // The same for keys. What Opensky types isn't in here.
+    // The same for keys. What TB types isn't in here.
     strokes: () => counter(1, 10),
     move: (p) => emit(mouse(null, 5, p, 0)),
     click(p, button, count) {
@@ -139,6 +139,7 @@ function windows() {
   );
   const send = lib.func("uint32_t SendInput(uint32_t, const void *, int)");
   const active = lib.func("void *GetForegroundWindow()");
+  const copies = lib.func("uint32_t GetClipboardSequenceNumber()");
   const focus = lib.func("int SetForegroundWindow(void *)");
   const highest = lib.func("void *GetTopWindow(void *)");
   const below = lib.func("void *GetWindow(void *, uint32_t)");
@@ -289,6 +290,11 @@ function windows() {
       /^(?:Shell_(?:Secondary)?TrayWnd|NotifyIconOverflowWindow|TopLevelWindowForOverflowXamlIsland)$/.test(
         className(window),
       ),
+    // Task View, which shows all open windows at once.
+    overview: () =>
+      /^(?:XamlExplorerHostIslandWindow|MultitaskingViewFrame)$/.test(
+        className(active()),
+      ),
     standing,
     cloaked,
     // The app window people see on top, which is the one they used last. Null
@@ -342,6 +348,8 @@ function windows() {
     keyStuck: keyboard.stuck,
     pressing: () => [1, 2, 4].some((button) => held(button) < 0),
     clicks: () => held.clicks(),
+    // Goes up with everything that any app copies. It says nothing about what.
+    copies: () => copies(),
     strokes,
     enterHeld: () => held(13) < 0,
     heldKeys: () => [...windowsKeys(held)],
@@ -437,6 +445,25 @@ function windows() {
     unpin() {
       if (pinned) clip(null);
       pinned = false;
+    },
+    // Holds the button from one place to the other, as a hand would.
+    async drag(from, to, wait) {
+      const [down, up] = metric(23 /* SWAPBUTTON */) ? [8, 16] : [2, 4];
+      this.move(from);
+      await wait(60);
+      mouse(down, 0, 0, 0, 0);
+      try {
+        for (const part of [0.3, 0.7, 1]) {
+          await wait(40);
+          this.move({
+            x: Math.round(from.x + (to.x - from.x) * part),
+            y: Math.round(from.y + (to.y - from.y) * part),
+          });
+        }
+        await wait(60);
+      } finally {
+        mouse(up, 0, 0, 0, 0);
+      }
     },
     // The click also carries its own position.
     click(p, button, count) {

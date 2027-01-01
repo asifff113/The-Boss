@@ -4,6 +4,7 @@ const LocalVision = require("../app/local-vision");
 const { trouble } = require("../app/trouble");
 const { longPause } = require("../app/commands");
 const { translate } = require("../app/i18n");
+const { marked } = require("./fixtures/marked");
 
 const ok = (data) => ({ ok: true, json: async () => data });
 const studioInfo = () =>
@@ -71,12 +72,10 @@ test("the bar explains when Ollama answered but the model cannot see", async () 
   );
   await client.ask("Describe this window");
   assert.match(errors[0], /vision support/);
-  for (const locale of ["en", "ko", "zh-Hans", "zh-Hant"]) {
-    const tr = (text, values) => translate(locale, text, values);
+  for (const tr of [translate, marked]) {
     const options = { connection: "ollama", platform: "win32", tr };
     const page = trouble(errors[0], options);
     assert.equal(page.text, tr(errors[0]));
-    if (locale !== "en") assert.notEqual(page.text, errors[0]);
     assert.equal(page.right.act, "setup:ai");
     const other = trouble(errors[0] + " Extra details", options);
     assert.equal(other.id, "server");
@@ -130,7 +129,7 @@ for (const provider of ["ollama", "studio"]) {
       assert.equal(requestSignal.reason, deadline.signal.reason);
       assert.equal(errors.length, 1);
       assert.match(errors[0], /local model took more than 120 seconds/);
-      const tr = (text, values) => translate("en", text, values);
+      const tr = translate;
       const options = { connection: provider, platform: "win32", tr };
       const page = trouble(errors[0], options);
       assert.equal(page.text, errors[0]);
@@ -138,11 +137,11 @@ for (const provider of ["ollama", "studio"]) {
       assert.equal(page.right.act, "retry");
       // The main process remembers the untranslated template for localized errors.
       const original = errors[0].replace("120", "{seconds}");
-      const translated = translate("ko", original, { seconds: 120 });
+      const translated = marked(original, { seconds: 120 });
       const localized = trouble(translated, {
         ...options,
         original,
-        tr: (text, values) => translate("ko", text, values),
+        tr: marked,
       });
       assert.equal(localized.text, translated);
       assert.equal(trouble(errors[0] + " Extra details", options).id, "server");
@@ -301,7 +300,7 @@ test("closed LocalVision client ignores ask, audio, and repeated fail calls", as
   assert.deepEqual(errors, []);
 });
 
-test("LocalVision gives the model one retry when Opensky rejects its steps", async () => {
+test("LocalVision gives the model one retry when TB rejects its steps", async () => {
   const replies = [
     {
       answer: "",
@@ -395,13 +394,13 @@ test("LocalVision keeps a cancelled turn silent and translates timeouts", async 
     );
   };
   const { translate } = require("../app/i18n");
-  const zh = setup(
-    { tr: (text, values) => translate("zh-Hans", text, values) },
-    timedOut,
-  );
-  await zh.client.ask("describe");
-  assert.deepEqual(zh.errors, [
-    "本地模型超过 120 秒未回复。请换用更小的模型或缩短请求。",
+  const shown = setup({ tr: marked }, timedOut);
+  await shown.client.ask("describe");
+  assert.deepEqual(shown.errors, [
+    marked(
+      "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.",
+      { seconds: 120 },
+    ),
   ]);
 
   const { client, errors, done } = setup({}, async (url, options) => {

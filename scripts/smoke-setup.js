@@ -33,8 +33,8 @@ module.exports = async function checkSetup({
   );
   await title("Your computer, by voice");
   assert(await run("document.body.scrollWidth <= innerWidth"));
-  // Opening Opensky again leads back here, not to a bar that can't do much.
-  app.emit("second-instance", {}, ["opensky"], "", { waylandOnly: false });
+  // Opening TB again leads back here, not to a bar that can't do much.
+  app.emit("second-instance", {}, ["tb"], "", { waylandOnly: false });
   assert(win.isVisible() && !bar.isVisible());
 
   // Only setup's own page can move it, start listening or draw the guide.
@@ -75,7 +75,7 @@ module.exports = async function checkSetup({
     }
   } else {
     await next();
-    await title("Let Opensky hear you");
+    await title("Let TB hear you");
     if (mac) {
       access.refuse = true;
       await next();
@@ -253,8 +253,20 @@ module.exports = async function checkSetup({
       ),
     "the practice to notice a finished request",
   );
+  // The key from before is still there, so nobody has to paste it again.
+  await run('go("key")');
+  await run(
+    '[...view.querySelectorAll(".chips button")].find((b) => b.textContent === "OpenRouter").click()',
+  );
+  await sees(
+    '!$("next").disabled && view.querySelector(".field").placeholder.startsWith("Your key is saved")',
+  );
+  await run(
+    '[...view.querySelectorAll(".link")].find((b) => b.textContent === "Use another service").click()',
+  );
+  await sees('$("next").disabled && view.querySelector(".chips")');
   await run('go("ready")');
-  await title("Opensky is ready");
+  await title("TB is ready");
   await until(() => !find("coach"), "the practice panel to close");
   await until(
     () => ask('!input.hasAttribute("aria-description")'),

@@ -1,6 +1,6 @@
-const { languageCode } = require("./languages");
 const { localModel, studioId } = require("./local-services");
 const { normalizeBaseUrl } = require("./gateway-url");
+const { efforts, inOrder, isLive, services } = require("./ai");
 // “clicks” is from earlier versions. Settings no longer offers it.
 const reviewModes = ["matters", "all", "never"];
 // Earlier versions also had “clicks”, or saved no answer at all. Both ask only
@@ -27,8 +27,11 @@ const names = {
   custom: "OpenAI-compatible API",
   openrouter: "OpenRouter",
   trustedrouter: "TrustedRouter",
+  pukukey: "Puku",
   routerlive: "OpenRouter",
   gemini: "Google",
+  // Only turns speech into text.
+  groq: "Groq",
 };
 // Two ways to use one service share its key.
 const slots = {
@@ -40,8 +43,10 @@ const slots = {
   custom: "customSecret",
   openrouter: "routerSecret",
   trustedrouter: "trustedRouterSecret",
+  pukukey: "pukuSecret",
   routerlive: "routerSecret",
   gemini: "geminiSecret",
+  groq: "groqSecret",
 };
 const variables = {
   openai: "OPENAI_API_KEY",
@@ -49,18 +54,20 @@ const variables = {
   api: "OPENAI_API_KEY",
   vercel: "AI_GATEWAY_API_KEY",
   deepseek: "DEEPSEEK_API_KEY",
-  custom: "OPENSKY_CUSTOM_API_KEY",
+  custom: "TB_CUSTOM_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
   trustedrouter: "TRUSTEDROUTER_API_KEY",
+  pukukey: "PUKU_API_KEY",
   routerlive: "OPENROUTER_API_KEY",
   gemini: "GEMINI_API_KEY",
+  groq: "GROQ_API_KEY",
 };
 // Read only the provider settings we use. Keep credentials out of the
 // environment inherited by helpers, browsers and other apps we start.
 function takeProviderEnvironment(env) {
   const settings = Object.create(null);
   const names = new Set(Object.values(variables));
-  for (const name of [...names, "OPENSKY_CUSTOM_BASE_URL", "OPENSKY_MODEL"]) {
+  for (const name of [...names, "TB_CUSTOM_BASE_URL", "TB_MODEL"]) {
     if (env[name] !== undefined) settings[name] = env[name];
   }
   // Windows names are case-insensitive. A spread copy of process.env isn't.
@@ -86,6 +93,7 @@ const defaults = {
   custom: "",
   openrouter: "openai/gpt-6.1-terra",
   trustedrouter: "anthropic/claude-haiku-5.5",
+  pukukey: "puku-ai-2.8",
   gemini: liveModels.gemini[0],
   routerlive: liveModels.routerlive[0],
   here: "qwen3-vl-2b",
@@ -95,6 +103,7 @@ const defaults = {
   chatgpt: "",
   claude: "sonnet",
   antigravity: "gemini-4-neon-low",
+  puku: "puku-ai-2.8",
 };
 
 // Keep existing fallback priority so adding another key does not reroute requests.
@@ -106,21 +115,29 @@ function availableKey(config, env = process.env) {
     "vercel",
     "deepseek",
     "trustedrouter",
+    "pukukey",
   ].find((id) => env[variables[id]] || config[slots[id]]);
+}
+// The effort somebody chose for the current model of this connection, if any.
+function chosenEffort(config, id) {
+  const effort = config.efforts?.[id];
+  return typeof effort === "string" && Object.hasOwn(efforts, effort)
+    ? effort
+    : "";
 }
 function modelSettings(config, env = process.env) {
   return {
     ...defaults,
     ollama: config.model || defaults.ollama,
-    api: env.OPENSKY_MODEL || defaults.api,
+    api: env.TB_MODEL || defaults.api,
     ...config.models,
   };
 }
 // A custom key only applies to its configured root, including any tenant path.
 function customEnvRoot(env) {
-  if (!env.OPENSKY_CUSTOM_API_KEY || !env.OPENSKY_CUSTOM_BASE_URL) return "";
+  if (!env.TB_CUSTOM_API_KEY || !env.TB_CUSTOM_BASE_URL) return "";
   try {
-    return normalizeBaseUrl(env.OPENSKY_CUSTOM_BASE_URL);
+    return normalizeBaseUrl(env.TB_CUSTOM_BASE_URL);
   } catch {
     return "";
   }
@@ -156,6 +173,40 @@ function credentials(config, env = process.env) {
   result.custom.envBaseUrl = customEnvRoot(env);
   return result;
 }
+// The AIs somebody can go back to without entering anything again, apart from
+// the one in use. It names keys and never reads them.
+function earlier(config, env, current) {
+  const models = modelSettings(config, env);
+  const found = [];
+  for (const { models: offered } of services) {
+    const ways = [...new Set(offered.map((m) => m.connection))];
+    const variable = activeVariable(ways[0], config, env);
+    if (ways.includes(current) || !(variable || config[slots[ways[0]]]))
+      continue;
+    // A live conversation sends the voice away, so it only comes back if
+    // that's the only way this key was used.
+    const used = ways.filter((id) => config.models?.[id]);
+    const connection =
+      used.length === 1 ? used[0] : (ways.find((id) => !isLive(id)) ?? ways[0]);
+    const known = liveModels[connection];
+    found.push({
+      connection,
+      model:
+        known && !known.includes(models[connection])
+          ? defaults[connection]
+          : models[connection],
+      variable,
+    });
+  }
+  if (current !== "custom" && config.customBaseUrl && config.models?.custom)
+    found.push({
+      connection: "custom",
+      model: config.models.custom,
+      variable: activeVariable("custom", config, env),
+      address: config.customBaseUrl,
+    });
+  return found;
+}
 function readKey(id, config, storage, env = process.env) {
   if (!Object.hasOwn(slots, id)) return null;
   const variable = activeVariable(id, config, env);
@@ -169,6 +220,30 @@ function readKey(id, config, storage, env = process.env) {
   return secret.startsWith(prefix) ? secret.slice(prefix.length) : "";
 }
 
+// Saves a key that somebody entered, encrypted by the system.
+function keepKey(config, id, key, storage, env = process.env) {
+  if (
+    !storage.isEncryptionAvailable() ||
+    (typeof storage.getSelectedStorageBackend === "function" &&
+      storage.getSelectedStorageBackend() === "basic_text")
+  )
+    throw Error(
+      id === "custom"
+        ? "Unlock the system key store or set both TB_CUSTOM_BASE_URL and TB_CUSTOM_API_KEY."
+        : "Unlock the system key store or set " + variables[id] + ".",
+    );
+  const slot = slots[id];
+  const secret = id === "custom" ? config.customBaseUrl + "\n" + key : key;
+  const next = {
+    ...config,
+    [slot]: storage.encryptString(secret).toString("base64"),
+  };
+  // Someone who enters a key wants that one, whatever is set already.
+  if (activeVariable(id, config, env))
+    next.enteredKeys = [...(next.enteredKeys ?? []), slot];
+  return next;
+}
+
 function validModel(id, model) {
   if (typeof model !== "string") return false;
   if (id === "studio") return studioId(model);
@@ -179,7 +254,9 @@ function validModel(id, model) {
   return /^[~a-zA-Z0-9._:/-]{1,160}$/.test(model);
 }
 function saveConfig(config, prefs, storage, env = process.env) {
-  const { provider: id, model, key, remove } = prefs;
+  const { provider: id, model, key, remove, effort } = prefs;
+  if (effort && !Object.hasOwn(efforts, effort))
+    throw Error("Choose an effort from the list.");
   if (!Object.hasOwn(defaults, id)) throw Error("Unknown connection.");
   if (!validModel(id, model)) throw Error("Choose a model first.");
   if (id === "ollama" && !localModel(model))
@@ -212,7 +289,6 @@ function saveConfig(config, prefs, storage, env = process.env) {
           ? prefs.speed
           : ""
         : config.speed,
-    language: languageCode(prefs.language ?? config.language),
     preferences: prefs.preferences.slice(0, 3000),
     onboarded: true,
     autoListen:
@@ -220,6 +296,12 @@ function saveConfig(config, prefs, storage, env = process.env) {
         ? prefs.autoListen
         : config.autoListen,
   };
+  // An effort belongs to the model it was chosen for.
+  if (effort || model !== config.models?.[id]) {
+    const { [id]: _, ...others } = config.efforts ?? {};
+    next.efforts = effort ? { ...others, [id]: effort } : others;
+    if (!Object.keys(next.efforts).length) delete next.efforts;
+  }
   if (connectionChanged && next.reviewMode === "never")
     next.reviewMode = "matters";
   if (id === "custom") {
@@ -234,8 +316,6 @@ function saveConfig(config, prefs, storage, env = process.env) {
     const slot = slots[id];
     if (remove) next = forgetKey(next, slot);
     if (key) {
-      // Someone who enters a key wants that one, whatever is set already.
-      const replaces = activeVariable(id, next, env);
       if (
         id !== "trustedrouter" &&
         id !== "custom" &&
@@ -265,19 +345,7 @@ function saveConfig(config, prefs, storage, env = process.env) {
         /^(AIza|AQ\.)/.test(key)
       )
         throw Error("Choose Google for this key.");
-      if (
-        !storage.isEncryptionAvailable() ||
-        (typeof storage.getSelectedStorageBackend === "function" &&
-          storage.getSelectedStorageBackend() === "basic_text")
-      )
-        throw Error(
-          id === "custom"
-            ? "Unlock the system key store or set both OPENSKY_CUSTOM_BASE_URL and OPENSKY_CUSTOM_API_KEY."
-            : "Unlock the system key store or set " + variables[id] + ".",
-        );
-      const secret = id === "custom" ? next.customBaseUrl + "\n" + key : key;
-      next[slot] = storage.encryptString(secret).toString("base64");
-      if (replaces) next.enteredKeys = [...(next.enteredKeys ?? []), slot];
+      next = keepKey(next, id, key, storage, env);
     }
     if (id !== "custom" && !env[variables[id]] && !next[slot] && !remove)
       throw Error("Enter your " + names[id] + " API key.");
@@ -285,6 +353,42 @@ function saveConfig(config, prefs, storage, env = process.env) {
   }
   return next;
 }
+// The efforts that a service's own list gives a model. Services write this in
+// three ways. An empty answer means that there's nothing to choose.
+function listedEfforts(m) {
+  const { reasoning } = m;
+  if (Array.isArray(m.supportedReasoningEfforts))
+    return inOrder(
+      m.supportedReasoningEfforts.map((e) => e?.reasoningEffort ?? e),
+    );
+  if (Array.isArray(reasoning?.supported_efforts))
+    return inOrder(reasoning.supported_efforts);
+  // Null says that every effort works.
+  if (reasoning?.supported_efforts === null)
+    return ["low", "medium", "high", "xhigh", "max"];
+  const option =
+    Array.isArray(m.reasoning_options) &&
+    m.reasoning_options.find(
+      (o) => o?.type === "effort" && Array.isArray(o.values),
+    );
+  return option ? inOrder(option.values) : [];
+}
+// What the service does if TB doesn't ask for an effort.
+function listedDefault({ reasoning: r }) {
+  if (!r) return null;
+  if (r.mandatory !== true && r.default_enabled !== true)
+    return hasCapability(r.supported_efforts, "none") ? "none" : null;
+  return Object.hasOwn(efforts, r.default_effort ?? "")
+    ? r.default_effort
+    : null;
+}
+const withEfforts = (m) => {
+  const list = listedEfforts(m);
+  const usual = listedDefault(m);
+  return list.length > 1
+    ? { efforts: list, ...(usual && { effort: usual }) }
+    : {};
+};
 function codexModels(data) {
   if (!Array.isArray(data)) return [];
   return data
@@ -296,6 +400,8 @@ function codexModels(data) {
     )
     .map((m) => ({
       id: m.model,
+      ...(typeof m.displayName === "string" && { name: m.displayName }),
+      ...withEfforts(m),
       audio: m.inputModalities.includes("audio"),
       preferred: m.isDefault === true,
       tiers: (Array.isArray(m.serviceTiers) ? m.serviceTiers : [])
@@ -328,6 +434,7 @@ function routerModels(data) {
     .map((m) => ({
       id: m.id,
       audio: m.architecture.input_modalities.includes("audio"),
+      ...withEfforts(m),
     }))
     .sort(
       (a, b) => Number(b.audio) - Number(a.audio) || a.id.localeCompare(b.id),
@@ -338,12 +445,16 @@ module.exports = {
   availableKey,
   modelSettings,
   credentials,
+  earlier,
   readKey,
   saveConfig,
   forgetKey,
+  keepKey,
   validModel,
   hasCapability,
   codexModels,
+  chosenEffort,
+  withEfforts,
   routerModels,
   liveModels,
   sharesNames,

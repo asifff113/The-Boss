@@ -21,14 +21,19 @@ async function trustedRouterModels(request = fetch) {
       model.architecture.output_modalities.includes("text") &&
       Array.isArray(model.supported_parameters),
   );
-  const ids = new Set(routerModels(eligible).map(({ id }) => id));
-  return [...ids].sort((a, b) => a.localeCompare(b)).map((id) => ({ id }));
+  const models = new Map(
+    routerModels(eligible).map(({ audio, ...m }) => [m.id, m]),
+  );
+  return [...models.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 class TrustedRouter extends WhisperGateway {
   static stream = true;
   static label = "TrustedRouter";
   static endpoint = base + "/chat/completions";
+  options() {
+    return this.effort ? { reasoning: { effort: this.effort } } : {};
+  }
 }
 
 module.exports = { TrustedRouter, trustedRouterModels };

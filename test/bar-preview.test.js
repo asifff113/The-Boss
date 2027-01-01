@@ -29,7 +29,7 @@ function loadBar(options = {}) {
       offsetHeight: 42,
       offsetWidth: 80,
       scrollTop: 0,
-      hidden: ["sheet", "settings"].includes(id),
+      hidden: ["sheet", "settings", "clear"].includes(id),
       classList: {
         toggle: (name, on) => classes[on ? "add" : "delete"](name),
         contains: (name) => classes.has(name),
@@ -134,7 +134,7 @@ function loadBar(options = {}) {
         if (name === "ui") emit = fn;
       },
     },
-    tr: (text, values) => translate("en", text, values),
+    tr: translate,
     closeSettings() {},
     openSettings() {
       sandbox.closeSheet();
@@ -461,6 +461,24 @@ test("spoken words show in the bar and never land in the typed draft", async () 
   assert.equal(get("prompt").hidden, false);
 });
 
+test("what TB heard stays in view while it works on it", async (t) => {
+  const { get, ui, submit } = loadBar();
+  t.after(() => ui("reset"));
+  await submit();
+  await ui("partial", "go to the");
+  assert.equal(get("spoken").hidden, true);
+  await ui("partial", "go to the Claude app");
+  await ui("status", "Looking…");
+  assert.equal(get("words").textContent, "Looking…");
+  assert.equal(get("spoken").hidden, false);
+  assert.equal(get("spoken").textContent, "“go to the Claude app”");
+  // The next request starts without the old words.
+  await ui("listening");
+  assert.equal(get("spoken").hidden, true);
+  await ui("status", "Looking…");
+  assert.equal(get("spoken").hidden, true);
+});
+
 test("a typed draft survives a voice session and submits as typed", async () => {
   const { get, sent, ui, submit } = loadBar();
   await submit();
@@ -510,6 +528,70 @@ test("a message names its way out and the bar only reports which button it was",
   buttons()[1].onclick();
   assert.equal(get("sheet").hidden, true);
   assert.deepEqual(sent, [["next", "carry"]]);
+});
+
+test("Clear stays in the bar for as long as a drawing is up", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { get, ui, sent } = loadBar();
+  assert.equal(get("clear").hidden, true);
+  await ui("drawing", true);
+  await ui("busy", true);
+  await ui("status", "Drawing");
+  assert.equal(get("clear").hidden, true, "Stop has that place");
+  await ui("busy", false);
+  await ui("end", { kind: "done", text: "Circled the total" });
+  assert.equal(get("words").textContent, "Circled the total");
+  assert.equal(get("clear").hidden, false);
+  t.mock.timers.tick(4900);
+  assert.equal(get("words").textContent, "Circled the total");
+  t.mock.timers.tick(200);
+  // Back to the field, with Clear beside it.
+  assert.equal(get("prompt").hidden, false);
+  assert.equal(get("clear").hidden, false);
+  get("clear").onclick();
+  assert.deepEqual(sent, [["next", "clear"]]);
+  await ui("drawing", false);
+  assert.equal(get("clear").hidden, true);
+});
+
+test("the bar says that a page moved, but never over something else", async () => {
+  const moved = {
+    title: "The page moved",
+    text: "TB cleared the drawing.",
+    left: { label: "Not now", act: "dismiss" },
+    right: { label: "Draw it again", act: "redraw" },
+  };
+  const { ui, buttons, sent, text } = loadBar();
+  await ui("gone", moved);
+  assert.match(text("sheet"), /The page moved.*Not nowDraw it again/);
+  buttons()[1].onclick();
+  assert.deepEqual(sent, [["next", "redraw"]]);
+  // Someone is typing, or TB is at work.
+  const typing = loadBar();
+  typing.get("prompt").value = "Hel";
+  await typing.ui("gone", moved);
+  assert.equal(typing.get("sheet").hidden, true);
+  const working = loadBar();
+  await working.ui("busy", true);
+  await working.ui("gone", moved);
+  assert.equal(working.get("sheet").hidden, true);
+});
+
+test("a question can have three answers, and only their number goes back", async () => {
+  const { ui, buttons, sent } = loadBar();
+  await ui("end", {
+    kind: "notice",
+    notice: {
+      title: "Which one do you mean?",
+      text: "Pick one, or say its name.",
+      left: { label: "Groceries", act: "pick:0" },
+      middle: { label: "Eating out", act: "pick:1" },
+      right: { label: "Both", act: "pick:2" },
+    },
+  });
+  assert.equal(buttons().length, 3);
+  buttons()[1].onclick();
+  assert.deepEqual(sent, [["next", "pick:1"]]);
 });
 
 test("a reply is shown as text, with only bold, lists and web addresses formatted", async () => {
@@ -568,7 +650,7 @@ test("a screen reader hears a reply without its marks, and its name", async () =
 test("download progress doesn't cover a reply or come back after it is closed", async () => {
   const { get, ui, text } = loadBar();
   const update = (percent) =>
-    ui("update", { title: "Getting Opensky 0.10", text: "", percent });
+    ui("update", { title: "Getting TB 0.10", text: "", percent });
   await update(0);
   await update(40);
   assert.equal(get("sheet").querySelector(".prog i").style.width, "40%");
@@ -694,6 +776,77 @@ test("only the current voice startup error reaches the bar after reset", async (
     assert.equal(get("sheet").dataset.kind === "notice", shown, next);
     await ui("reset");
   }
+});
+
+test("finishing voice input releases its mic but leaves the running task", async () => {
+  let releases = 0;
+  const track = { stop: () => releases++ };
+  const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
+  const { get, processors, sent, submit, ui } = loadBar({
+    getUserMedia: async () => stream,
+    invoke: async (name) => (name === "voice" ? { id: 5, rate: 24000 } : {}),
+  });
+  await submit();
+  const audio = processors[0].port.onmessage;
+  const block = new ArrayBuffer(960);
+  audio({ data: block });
+  await ui("status", "Working");
+  await ui("microphone-off", 5);
+  audio({ data: block });
+  assert.equal(releases, 1);
+  assert.deepEqual(sent, [["audio", block, 5]]);
+  assert.equal(get("stop").hidden, false);
+  assert.equal(get("go").hidden, false);
+});
+
+test("wake listening is opt-in and uses its own local audio channel", async () => {
+  const calls = [];
+  const { ui, read, sent, processors, get } = loadBar({
+    invoke: async (name) => {
+      calls.push(name);
+      return { id: 9, rate: 16000, wake: true };
+    },
+  });
+  read(`settled = true; prefs = { voice: true, onboarded: true, configured: true,
+    permissions: { mic: "ready" } };`);
+  await ui("opened");
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, []);
+  read("prefs.wakeVoice = true");
+  await ui("opened");
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, ["wakeVoice"]);
+  const block = new ArrayBuffer(640);
+  const audio = processors[0].port.onmessage;
+  audio({ data: block });
+  assert.deepEqual(sent, [["wakeAudio", block, 9]]);
+  assert.equal(get("go").title, "Listening for “Hey TB”");
+  await ui("wake-off", 9);
+  audio({ data: block });
+  assert.equal(sent.length, 1);
+  assert.equal(get("go").title, "Start listening");
+});
+
+test("holding the microphone keeps its button available and submits once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { get, processors, sent } = loadBar({
+    invoke: async (name) => (name === "voice" ? { id: 5, rate: 24000 } : {}),
+  });
+  const mic = get("go");
+  mic.setPointerCapture = () => {};
+  let click;
+  mic.addEventListener = (_, handler) => (click = handler);
+  mic.removeEventListener = () => {};
+  mic.onpointerdown({ pointerId: 1, button: 0 });
+  t.mock.timers.tick(300);
+  await new Promise(setImmediate);
+  assert.equal(processors.length, 1);
+  assert.equal(mic.hidden, false);
+  mic.onpointerup({ type: "pointerup", pointerId: 1 });
+  let suppressed = false;
+  click({ preventDefault: () => (suppressed = true) });
+  assert(suppressed);
+  assert.deepEqual(sent, [["voiceRelease", 5, false]]);
 });
 
 test("the bar keeps setup's trial number with the microphone request", async () => {
@@ -1030,8 +1183,8 @@ test("late playback cannot use or close a replacement screen", async () => {
 
 test("a Windows capture failure suggests a setting without retrying or showing driver details", async () => {
   const guidance =
-    "Opensky couldn’t see the screen. Check screen capture in Windows Settings.";
-  const generic = "Opensky couldn’t see the screen.";
+    "TB couldn’t see the screen. Check screen capture in Windows Settings.";
+  const generic = "TB couldn’t see the screen.";
   for (const [platform, name, message] of [
     ["win32", "NotReadableError", guidance],
     ["win32", "NotAllowedError", generic],
@@ -1050,8 +1203,6 @@ test("a Windows capture failure suggests a setting without retrying or showing d
     assert.equal(opens, 1);
     assert.deepEqual(sent, [["result", 1, null, message]]);
   }
-  for (const locale of ["ko", "zh-Hans", "zh-Hant"])
-    assert.notEqual(translate(locale, guidance), guidance);
 });
 
 test("failed opens and playback release their own tracks before a retry", async () => {
@@ -1072,7 +1223,7 @@ test("failed opens and playback release their own tracks before a retry", async 
   assert.equal(failed.track.stops, 1);
   await ui("media", { id: 3, kind: "frame" });
   assert.deepEqual(sent, [
-    ["result", 1, null, "Opensky couldn’t see the screen."],
+    ["result", 1, null, "TB couldn’t see the screen."],
     ["result", 2, null, "Playback failed"],
     ["result", 3, "next"],
   ]);
@@ -1277,7 +1428,7 @@ test("the bar takes a new request after someone took over", async () => {
   assert.equal(typed.get("prompt").value, "h");
   assert.deepEqual(typed.sent, []);
   // With the microphone still on, typing turns it off, as it does while
-  // Opensky listens.
+  // TB listens.
   const heard = loadBar();
   await heard.submit();
   await heard.ui("end", { kind: "paused", text: "Paused. You took over." });

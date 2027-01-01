@@ -42,6 +42,33 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Every word stays in view while somebody speaks, on as many lines as it takes. */
+.heard #command {
+  height: auto;
+  min-height: var(--command-height);
+}
+.heard #words {
+  line-height: 1.35;
+  max-height: 14.4em;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 6px 0;
+  text-overflow: clip;
+  white-space: normal;
+}
+#spoken {
+  -webkit-box-orient: vertical;
+  color: var(--color-text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  line-height: 1.35;
+  margin: 0 16px 10px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#spoken[hidden] {
+  display: none;
+}
 #wave {
   flex: none;
   height: 26px;
@@ -79,7 +106,8 @@
   opacity: 1;
   width: 30px;
 }
-#carry {
+#carry,
+#clear {
   white-space: nowrap;
 }
 

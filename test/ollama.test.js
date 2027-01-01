@@ -163,9 +163,9 @@ test("a local voice point can finish before screen capture or model use", async 
   assert.deepEqual([calls, events], [[], ["Marked"]]);
 });
 
-test("Chinese pointing stays label-only on local vision fallback", async () => {
+test("pointing stays label-only on local vision fallback", async () => {
   for (const provider of ["ollama", "studio"]) {
-    const options = { provider, language: "zh-Hant" };
+    const options = { provider };
     const click = setup(
       [
         {
@@ -175,13 +175,13 @@ test("Chinese pointing stays label-only on local vision fallback", async () => {
       ],
       options,
     );
-    await click.client.ask("指出静音按钮");
+    await click.client.ask("Point to the Mute button");
     assert.deepEqual(click.events, ["I couldn’t locate that control."]);
     const { client, events } = setup([[502, 193]], options);
-    await client.ask("指出靜音按鈕。");
+    await client.ask("Point to the Mute button.");
     assert.deepEqual(events, [
-      [{ action: "label", text: "靜音按鈕", x: 502, y: 193 }],
-      "Marked · 靜音按鈕",
+      [{ action: "label", text: "Mute button", x: 502, y: 193 }],
+      "Marked · Mute button",
     ]);
   }
 });

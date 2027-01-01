@@ -6,12 +6,12 @@ const os = require("node:os");
 const path = require("node:path");
 const { PassThrough } = require("node:stream");
 const { setTimeout: wait } = require("node:timers/promises");
-const { ClaudeCode, check, flags, reply } = require("../app/claude");
+const { ClaudeCode, Run, check, flags, reply } = require("../app/claude");
 const cli = require("../app/official-cli");
 const { desktopTool } = require("../app/zoom");
 
 // The program has to exist somewhere, but it is never started here.
-const folder = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-test-"));
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tb-test-"));
 const name = process.platform === "win32" ? "claude.exe" : "claude";
 fs.writeFileSync(path.join(folder, name), "", { mode: 0o755 });
 process.env.PATH = folder + path.delimiter + process.env.PATH;
@@ -36,11 +36,24 @@ const signedIn = {
   authMethod: "claude.ai",
   apiProvider: "firstParty",
 };
-// Each run takes the next script: what it prints, and how it ends.
+// Each reply takes the next script: what it prints, and how it ends. So does each
+// check of the sign-in, from its own list if there is one.
 function programs(...scripts) {
   const runs = [];
+  const { checks } = scripts[0] ?? {};
+  if (checks) scripts.shift();
+  const next = { check: 0, reply: 0 };
   const start = (file, args, options) => {
-    const { lines = [], code = 0, hang } = scripts[runs.length] ?? {};
+    const checking = args[0] === "auth";
+    const {
+      lines = [],
+      code = 0,
+      hang,
+    } = (checks
+      ? checking
+        ? checks[next.check++]
+        : scripts[next.reply++]
+      : scripts[runs.length]) ?? {};
     const child = Object.assign(new EventEmitter(), {
       stdin: new PassThrough(),
       stdout: new PassThrough(),
@@ -136,7 +149,7 @@ test("Claude Code gets the picture and the rules, and no tools, keys or settings
   ]);
 });
 
-test("steps come back as one desktop call with an ID that Opensky made", async () => {
+test("steps come back as one desktop call with an ID that TB made", async () => {
   const steps = [{ action: "click", x: 1, y: 2, effect: "none" }];
   const lines = [
     init,
@@ -252,7 +265,7 @@ function client(scripts, more = {}) {
 test("a request checks the sign-in once, acts, looks again and answers", async () => {
   const steps = [{ action: "scroll", dy: 600, effect: "none" }];
   const { bot, log, runs } = client([
-    { lines: [signedIn] },
+    { checks: [{ lines: [signedIn] }] },
     { lines: [init, result({ structured_output: { steps } })] },
     { lines: [init, result({ structured_output: { reply: "Scrolled" } })] },
   ]);
@@ -261,17 +274,99 @@ test("a request checks the sign-in once, acts, looks again and answers", async (
   assert.deepEqual(log.acts, [steps]);
   assert.deepEqual(log.done, ["Scrolled"]);
   assert.equal(log.frames, 2);
-  assert.deepEqual(runs[0].args, ["auth", "status"]);
-  assert.equal(runs.length, 3);
-  assert.match(runs[2].input, /You returned these steps/);
+  const checks = runs.filter(({ args }) => args[0] === "auth");
+  assert.deepEqual(
+    checks.map(({ args }) => args),
+    [["auth", "status"]],
+  );
+  // One for each answer, and one that waits for the next request.
+  const [first, second, waiting] = runs.filter((run) => !checks.includes(run));
+  assert.match(first.input, /The person said: Scroll down a bit|Scroll down/);
+  assert.match(second.input, /You returned these steps/);
+  assert.equal(waiting.input, "");
+  assert(!waiting.child.killed);
+  bot.close();
+  assert(waiting.child.killed);
+});
+
+test("a run that starts early gets nothing until the sign-in is checked, and one message only", async () => {
+  const { start, runs } = programs(
+    { checks: [{ lines: [signedIn], hang: true }] },
+    { lines: [init, result({ structured_output: { reply: "Hello" } })] },
+  );
+  const { bot, log } = client([], { start });
+  bot.begin();
+  const [early, check] = runs;
+  assert.equal(check.args[0], "auth");
+  const asked = bot.ask("Say hello");
+  await wait(30);
+  // The same run and the same check serve the request.
+  assert.equal(runs.length, 2);
+  assert.equal(early.input, "");
+  assert.equal(log.frames, 1);
+  check.child.emit("close", 0);
+  await asked;
+  assert.deepEqual(log.done, ["Hello"]);
+  assert.equal(early.input.trim().split("\n").length, 1);
+  assert.match(early.input, /Say hello/);
+  const { cwd } = early.options;
+  assert(!fs.existsSync(cwd), "The folder of a finished run is deleted");
+  // The next request is checked again and gets a run of its own.
+  const later = runs.length;
+  bot.begin();
+  assert.equal(runs[later].args[0], "auth");
+  bot.close();
+});
+
+test("a sign-in that failed early is checked again for the next request", async () => {
+  const { start, runs } = programs(
+    {
+      checks: [
+        { lines: [{ loggedIn: false }], code: 1 },
+        { lines: [signedIn] },
+      ],
+    },
+    { lines: [init, result({ structured_output: { reply: "Hello" } })] },
+  );
+  const { bot, log } = client([], { start });
+  bot.begin();
+  await wait(30);
+  // Someone signs in now, and asks right away.
+  await bot.ask("Say hello");
+  assert.deepEqual(log.done, ["Hello"]);
+  assert.equal(runs.filter(({ args }) => args[0] === "auth").length, 2);
+  bot.close();
+});
+
+test("a run that started early is dropped if the rules or the model changed", async () => {
+  const steps = [{ action: "wait", effect: "none" }];
+  const good = { lines: [init, result({ structured_output: { steps } })] };
+  const { start, runs } = programs(good, good);
+  const signal = new AbortController().signal;
+  const standby = new Run({ model: "haiku", rules: "Old rules", start });
+  const answer = await reply({
+    model: "sonnet",
+    messages,
+    tool,
+    signal,
+    start,
+    standby,
+  });
+  assert(answer.tool_calls);
+  assert(runs[0].child.killed);
+  assert.equal(runs[0].input, "");
+  assert.match(runs[1].input, /Open it/);
 });
 
 test("signed out, nothing is sent and the words say what to do", async () => {
   const { bot, log, runs } = client([
-    { lines: [{ loggedIn: false }], code: 1 },
+    { checks: [{ lines: [{ loggedIn: false }], code: 1 }] },
   ]);
   await bot.ask("Open the menu");
-  assert.equal(runs.length, 1);
+  // A run was ready, but it never got the request, and it's gone.
+  const [waiting] = runs.filter(({ args }) => args[0] !== "auth");
+  assert.equal(waiting.input, "");
+  assert(waiting.child.killed);
   assert.deepEqual(log.acts, []);
   assert.deepEqual(log.errors, [
     "Sign in to Claude Code first, then try again.",

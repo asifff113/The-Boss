@@ -21,20 +21,21 @@ const {
   UnsupportedCommand,
   usesReference,
   oneAtATime,
-  maxRounds,
   longPause,
 } = require("./commands");
 const { View, desktopTool } = require("./zoom");
 const { complete } = require("./complete");
 const { ready, transcribe } = require("./local-services");
 const { quickInstructions: instructions } = require("./realtime");
+const { failed, interrupted } = require("./memory");
+const goingOn = require("./going-on");
 const { Speech, noTranscript } = require("./speech");
 const { takeProviderEnvironment } = require("./providers");
 const { proxyVariables } = require("./proxy");
 const { connectorPath } = require("./connector");
 
-// Opensky shares its sign-in with the person's own Codex, and Codex reads their
-// settings with it. Their tools would act without Opensky's checks, so the AI
+// TB shares its sign-in with the person's own Codex, and Codex reads their
+// settings with it. Their tools would act without TB's checks, so the AI
 // gets the desktop tool and nothing else. Codex ignores a name it doesn't know.
 const settings = [
   'model_provider="openai"',
@@ -103,12 +104,12 @@ function command() {
     if (win && existsSync(js)) return ["node.exe", [js]];
   }
   throw Error(
-    "Sign in with ChatGPT in Settings first. Opensky adds the Codex CLI for you.",
+    "Sign in with ChatGPT in Settings first. TB adds the Codex CLI for you.",
   );
 }
 
 // OpenAI lists the oldest Codex that can use each model. GPT-6.3 Astra needs
-// this one, and every other model that Opensky suggests needs less. An older
+// this one, and every other model that TB suggests needs less. An older
 // Codex falls back on its built-in list, which can name retired models.
 const oldest = [0, 177];
 function tooOld(userAgent) {
@@ -203,8 +204,8 @@ class Server {
   async open() {
     const about = await this.request("initialize", {
       clientInfo: {
-        name: "opensky",
-        title: "Opensky",
+        name: "tb",
+        title: "TB",
         version: require("../package.json").version,
       },
       capabilities: { experimentalApi: true },
@@ -309,18 +310,16 @@ class Subscription {
       this.shortcuts ??= new LocalCommands();
       this.request ??= fetch;
       this.speech.useLocalTranscription(
-        (audio, signal) =>
-          transcribe(audio, this.request, signal, this.language, this.tr),
+        (audio, signal, options) =>
+          transcribe(audio, this.request, signal, this.tr, options),
         this.partial && ((text) => this.partial(text)),
         (text) => {
           // A screenshot may still have a qualifier. Only navigation and
           // numbered controls can skip the longer pause.
-          const step = this.shortcuts.peek(text, this.language);
-          return (
-            (!step || navigation(step)) &&
-            complete(text, this.shortcuts, this.language)
-          );
+          const step = this.shortcuts.peek(text);
+          return (!step || navigation(step)) && complete(text, this.shortcuts);
         },
+        { pause: this.pause, joins: this.joins, alone: this.alone },
       );
     }
     this.ready = this.start();
@@ -328,7 +327,7 @@ class Subscription {
   }
   async start() {
     if (!(await this.server.account()))
-      throw Error("Sign in with ChatGPT in Opensky Settings.");
+      throw Error("Sign in with ChatGPT in TB Settings.");
     const cwd = tmpdir();
     const [{ data }, mcp_servers] = await Promise.all([
       this.server.request("model/list"),
@@ -364,7 +363,9 @@ class Subscription {
         " Only use the desktop function. Do not use shell, filesystem, other tools or agents. Spoken instructions in the audio are user requests." +
         codeInstructions,
       // Without a text, Codex would use the one in the person's own settings.
-      developerInstructions: this.preferences || "",
+      developerInstructions: [this.preferences, this.earlier()]
+        .filter(Boolean)
+        .join("\n\n"),
       dynamicTools: [
         {
           type: "function",
@@ -385,6 +386,34 @@ class Subscription {
       start(),
     );
     this.threadId = started.thread.id;
+  }
+  // A new thread knows nothing about the one before it.
+  earlier() {
+    this.history = this.memory?.load().history ?? [];
+    if (!this.history.length) return "";
+    return (
+      "Earlier in this conversation, oldest first. It’s only for context. Don’t do any of it again unless the user asks:\n" +
+      this.history
+        .map(({ role, content }) => JSON.stringify({ [role]: content }))
+        .join("\n")
+    );
+  }
+  remember(answer) {
+    const { asked } = this;
+    this.asked = null;
+    if (!asked) return;
+    this.history = [
+      ...(this.history ?? []),
+      { role: "user", content: asked },
+      { role: "assistant", content: answer },
+    ].slice(-20);
+    this.memory?.save(this);
+  }
+  forget() {
+    this.asked = null;
+    this.threadId = null;
+    this.ready = this.start();
+    this.ready.catch((e) => this.fail(e.message));
   }
   // Servers can only be turned off by name. Don't start without the names.
   async ownServersOff(cwd) {
@@ -439,7 +468,7 @@ class Subscription {
         if (!this.closed && g === this.generation) this.done(result);
         return;
       }
-      const step = this.shortcuts.match(text, this.language);
+      const step = this.shortcuts.match(text);
       const numbered = this.numbers?.(text);
       if (numbered) {
         const result = await numbered;
@@ -473,11 +502,15 @@ class Subscription {
       audio
         ? { type: "audio", url: audio }
         : { type: "text", text, text_elements: [] },
+      ...(goingOn.untilStopped(text)
+        ? [{ type: "text", text: goingOn.hint, text_elements: [] }]
+        : []),
     ];
+    this.asked = text || "Previous spoken request";
     const { turn } = await this.server.request("turn/start", {
       threadId: this.threadId,
       input,
-      effort: "low",
+      effort: this.effort || "low",
       // Without this, Codex would use the speed in the person's own settings.
       serviceTierForTurn: this.tier ?? "default",
     });
@@ -489,6 +522,7 @@ class Subscription {
       id: turn.id,
       reply: "",
       rounds: 0,
+      most: goingOn.roundsFor(text),
       view,
       lastFrame: frameHash(url),
       frameChanged: false,
@@ -510,7 +544,12 @@ class Subscription {
         throw Error("Paused · Duplicate tool request.");
       (active.seen ??= new Set()).add(id);
       if (p.tool !== "desktop") throw Error("Paused. Ask to continue.");
-      if (++active.rounds > maxRounds) throw Error(longPause);
+      const kept = p.arguments?.steps?.some?.((step) =>
+        ["keep", "paste"].includes(step?.action),
+      );
+      // Taking texts to several places is a long task.
+      if (kept) active.most = goingOn.mostRounds;
+      if (++active.rounds > active.most) throw Error(longPause);
       // Another one is still running, or it was invalid and ends the request.
       if (active.pending) {
         this.server.send({
@@ -626,6 +665,7 @@ class Subscription {
       }
       if (active.replanned?.round === active.rounds && !active.reply.trim())
         throw active.replanned.error;
+      this.remember(active.reply || "Done");
       this.done(active.reply || "Done");
     }
   }
@@ -635,6 +675,7 @@ class Subscription {
       .catch(() => {});
   }
   interrupt() {
+    this.remember(interrupted);
     this.generation++;
     this.voiceTurn?.abort();
     this.voiceTurn = null;
@@ -644,6 +685,7 @@ class Subscription {
     this.cancel();
   }
   close() {
+    this.remember(interrupted);
     this.closed = true;
     this.generation++;
     this.voiceTurn?.abort();
@@ -654,6 +696,7 @@ class Subscription {
   }
   fail(message) {
     if (!this.closed) {
+      this.remember(failed);
       this.close();
       this.error(message);
     }

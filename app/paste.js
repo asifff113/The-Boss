@@ -3,7 +3,7 @@ const { randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
 
 const raw = (name) => `electron application/osclipboard;format="${name}"`;
-const MARK = raw("application/x-opensky-paste");
+const MARK = raw("application/x-tb-paste");
 // The desktop adds these to every copy. They aren't part of the contents.
 const bookkeeping = new Set(
   ["TARGETS", "TIMESTAMP", "MULTIPLE", "SAVE_TARGETS"].map(raw),
@@ -75,8 +75,11 @@ async function paste(
     }
   } catch {
     signal?.throwIfAborted();
-    throw Error(
-      "Couldn’t save your clipboard, so nothing was pasted. Copy something else and try again.",
+    throw Object.assign(
+      Error(
+        "Couldn’t save your clipboard, so nothing was pasted. Copy something else and try again.",
+      ),
+      { unsaved: true },
     );
   }
   const token = randomUUID();

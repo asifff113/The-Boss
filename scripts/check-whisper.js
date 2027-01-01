@@ -68,7 +68,7 @@ async function main() {
       for (const name of ["health", "inference", "load"])
         assert.equal((await fetch(new URL(name, root))).status, 404);
       start = performance.now();
-      const text = await transcribe(clip, fetch, signal, "en");
+      const text = await transcribe(clip, fetch, signal);
       const elapsed = Math.round(performance.now() - start);
       assert.match(text, /ask not what your country can do for you/i);
       console.log(
@@ -77,7 +77,7 @@ async function main() {
       const child = server.child;
       child.kill();
       while (server.url) await delay(20);
-      assert.match(await transcribe(clip, fetch, signal, "en"), /ask not/i);
+      assert.match(await transcribe(clip, fetch, signal), /ask not/i);
       assert.notEqual(server.child.pid, child.pid);
       // Replay both commands in full and with less padding for slow CPUs.
       // Exercise each path with the real server on every host.
@@ -88,7 +88,7 @@ async function main() {
         };
         usePackagedWhisper(server);
         server.inferenceMs = slow ? 15000 : 50;
-        const words = await transcribe(stop, read, signal, "en");
+        const words = await transcribe(stop, read, signal);
         assert.ok(spokenStop(words), "Missed the spoken Stop command");
         console.log(`${program} recognized “${words}” as Stop`);
         server.inferenceMs = slow ? 15000 : 50;
@@ -103,7 +103,7 @@ async function main() {
 
   // Simulate a crash. The parent gets no chance to clean up after itself.
   const parent = fork(__filename, [folder], {
-    env: { ...process.env, OPENSKY_WHISPER_PARENT: "1" },
+    env: { ...process.env, TB_WHISPER_PARENT: "1" },
   });
   const pid = await new Promise((resolve, reject) => {
     parent.once("message", resolve);
@@ -113,11 +113,11 @@ async function main() {
   for (let wait = 0; alive(pid); wait++) {
     if (wait > 100) {
       process.kill(pid);
-      throw Error("The speech server outlived Opensky.");
+      throw Error("The speech server outlived TB.");
     }
     await delay(50);
   }
-  console.log("The server exits when Opensky is force quit");
+  console.log("The server exits when TB is force quit");
 }
 function alive(pid) {
   try {
@@ -132,7 +132,7 @@ async function parent() {
   process.send(server.child.pid);
   setInterval(() => {}, 1000);
 }
-(process.env.OPENSKY_WHISPER_PARENT ? parent() : main()).catch((e) => {
+(process.env.TB_WHISPER_PARENT ? parent() : main()).catch((e) => {
   console.error(e);
   process.exit(1);
 });

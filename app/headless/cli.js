@@ -6,7 +6,7 @@ const { isWorkflow } = require("../workflows");
 const { numberCommand } = require("../controls/numbers");
 const { desktopCommand } = require("../diagnostics");
 const { browserCommand } = require("../browser-commands");
-const { languageCode, languageInstructions } = require("../languages");
+const { instructions: languageInstructions } = require("../languages");
 const { watchMovement } = require("../input-guard");
 const { needsReview } = require("../controls/guard");
 const { supported } = require("./runner");
@@ -26,10 +26,10 @@ const providers = {
     Client: () => require("../vercel").Vercel,
   },
   custom: {
-    env: "OPENSKY_CUSTOM_BASE_URL",
-    key: "OPENSKY_CUSTOM_API_KEY",
+    env: "TB_CUSTOM_BASE_URL",
+    key: "TB_CUSTOM_API_KEY",
     Client: () => require("../vercel").CustomGateway,
-    options: (env) => ({ baseUrl: env.OPENSKY_CUSTOM_BASE_URL }),
+    options: (env) => ({ baseUrl: env.TB_CUSTOM_BASE_URL }),
   },
   ollama: { Client: () => require("../local-vision") },
   chatgpt: { Client: () => require("../codex").Subscription },
@@ -38,7 +38,7 @@ const providers = {
 const usageError = (message) => Object.assign(Error(message), { exit: 2 });
 
 function usage(table = providers) {
-  return `Usage: opensky-cli [--provider <id>] [--model <id>] [--json] [--slow] [request…]
+  return `Usage: tb-cli [--provider <id>] [--model <id>] [--json] [--slow] [request…]
 
 Runs one request, or reads one request per line from stdin.
 Progress goes to stderr and answers to stdout.
@@ -205,7 +205,6 @@ function createSession({
     onMark: (mark) => emit({ type: "mark", ...mark }),
   });
   const shortcuts = new LocalCommands();
-  const language = languageCode();
   let client, current, monitor;
   // The batch of a cancelled request still unwinds. The next one waits for it.
   let acting;
@@ -257,8 +256,7 @@ function createSession({
     provider: provider.id,
     model: provider.model,
     ...provider.options,
-    language,
-    preferences: languageInstructions(),
+    preferences: languageInstructions,
     shortcuts,
     arm,
     cancel() {
@@ -350,7 +348,7 @@ function createSession({
   }
   async function start(request, input) {
     // Match before trimming so the built-in type command keeps its payload.
-    const step = shortcuts.match(input, language);
+    const step = shortcuts.match(input);
     const text = input.trimEnd();
     if (desktopCommand(text))
       return settle(request, {
@@ -427,7 +425,7 @@ async function main({
   try {
     options = parse(argv);
   } catch (e) {
-    stderr.write(e.message + "\nRun opensky-cli --help for usage.\n");
+    stderr.write(e.message + "\nRun tb-cli --help for usage.\n");
     return 2;
   }
   if (options.help) {

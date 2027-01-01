@@ -1,4 +1,4 @@
-// How well does Opensky hear a request? This streams generated speech through
+// How well does TB hear a request? This streams generated speech through
 // the real voice pipeline and the packaged speech server at the speed a
 // microphone would. Nothing is recorded, captured, clicked or sent anywhere.
 //   npm run test:voice -- [path to the whisper folder] [room]
@@ -15,11 +15,10 @@ const say = require("./synthetic-speech");
 
 const rate = 16000;
 const block = rate / 50;
-const voices = (process.env.OPENSKY_VOICES || "Samantha,Daniel").split(",");
-const language = process.env.OPENSKY_LANGUAGE || "auto";
+const voices = (process.env.TB_VOICES || "Samantha,Daniel").split(",");
 // Other builds of the pipeline can be compared with this one.
 const { Speech } = require(
-  resolve(process.env.OPENSKY_SPEECH || join(__dirname, "../app/speech.js")),
+  resolve(process.env.TB_SPEECH || join(__dirname, "../app/speech.js")),
 );
 // What people ask a computer for, from short commands to whole tasks.
 const requests = [
@@ -51,7 +50,7 @@ const rooms = {
   "loud fan": () => random() * 900 * Math.sqrt(3),
   hum: (i) => Math.sin((i * 2 * Math.PI * 120) / rate) * 700 * Math.SQRT2,
 };
-// Sounds that aren't a request, while Opensky works on an earlier one.
+// Sounds that aren't a request, while TB works on an earlier one.
 const burst = (seconds, level, tone) => (i) => {
   const t = i / rate;
   if (t > seconds) return 0;
@@ -69,7 +68,7 @@ const sounds = {
 };
 
 const clip = (text, voice) => {
-  const cache = process.env.OPENSKY_VOICE_CACHE;
+  const cache = process.env.TB_VOICE_CACHE;
   const file =
     cache &&
     join(
@@ -141,9 +140,9 @@ async function play({ sound, room, before = 0, after = 1.8, working }) {
     () => busy,
   );
   speech.useLocalTranscription(
-    (audio, signal) => transcribe(audio, fetch, signal, language),
+    (audio, signal) => transcribe(audio, fetch, signal),
     () => {},
-    (text) => complete(text, shortcuts, language),
+    (text) => complete(text, shortcuts),
   );
   const lead = Math.round(before * rate);
   const total = lead + sound.length + Math.round(after * rate);
@@ -201,7 +200,7 @@ async function main() {
         before: 3.5,
       });
       const all = heard.map((request) => request.text).join(" ");
-      if (process.env.OPENSKY_SHOW && mistakes(text, all))
+      if (process.env.TB_SHOW && mistakes(text, all))
         console.error(name, "|", text, "|", heard, error ?? "");
       return {
         whole: heard.filter((request) => request.text).length === 1,

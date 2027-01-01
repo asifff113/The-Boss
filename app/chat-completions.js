@@ -1,5 +1,9 @@
 const { conversation } = require("./conversation");
 const { untrusted } = require("./certificates");
+const { failed, interrupted } = require("./memory");
+const goingOn = require("./going-on");
+const pauses = require("./pauses");
+const { code } = require("./trouble");
 const { Speech, noTranscript } = require("./speech");
 const {
   readMessage,
@@ -16,10 +20,10 @@ const {
   LocalCommands,
   oneAtATime,
   repeats,
-  maxRounds,
   longPause,
 } = require("./commands");
 const { View, desktopTool } = require("./zoom");
+const { pieces } = require("./pieces");
 
 // This check only adds a hint to the displayed answer. Some gateways leave
 // a closing tool tag and an extra brace after the JSON. Never dispatch it.
@@ -75,11 +79,10 @@ const movesOn = ([step, key, ...more]) =>
   /^(?:tab|down|right)$/.test(key.text) &&
   !more.length;
 const unsure =
-  "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.";
-const leavesTraces = ({ action }) => /click|^type$/.test(action);
-// What the history says about a request that never got its answer.
-const interrupted =
-  "The user interrupted this before it was finished. Some of it may be done. Continue it only if the next request is about it.";
+  "TB did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.";
+const leavesTraces = ({ action }) => /click|^(?:type|paste)$/.test(action);
+// How many questions and answers go along, as messages.
+const remembered = 20;
 
 // The calls in a reply. Nothing ran yet, so a wrong one can be corrected. An ID
 // that comes back could run something twice, so that ends the request.
@@ -102,6 +105,20 @@ function callsIn(message, seen, label) {
     throw wrongCall("Invalid tool arguments from " + label + ".");
   return calls;
 }
+// A small model can give up and ask the person to scroll, paste or press a key.
+// TB can do that, so it goes back to the model once. An explanation someone asked
+// for doesn't admit a failure, and signing in is theirs to do.
+const handsBack = (answer) =>
+  /\b(?:could(?:n['’]t| not)|can(?:['’]t|not| not)|unable to|(?:wasn|isn|am not|m not)['’]?t? able to|didn['’]t find)\b/i.test(
+    answer,
+  ) &&
+  /\b(?:please|you(?:['’]ll)? (?:need|have) to|(?:can|could|would) you|if you)\b[^.?!]*\b(?:scroll|press|paste|copy|point|click|open|switch|navigate|go to|show me|bring)\b/i.test(
+    answer,
+  ) &&
+  !/\b(?:pass(?:word|code|key)|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|captcha|verif\w+|permission|allow)\b/i.test(
+    answer,
+  );
+
 class ChatCompletions {
   constructor(key, callbacks, request = fetch) {
     Object.assign(this, callbacks);
@@ -109,6 +126,7 @@ class ChatCompletions {
     this.key = key;
     this.request = request;
     this.history = [];
+    Object.assign(this, this.memory?.load());
     this.rate = this.constructor.rate;
     this.speech = new Speech(
       () => {
@@ -139,6 +157,13 @@ class ChatCompletions {
         text = await this.speech.transcript(audio, turn.signal, pending);
         if (turn.signal.aborted) return;
         if (!text) return noTranscript(this, pending);
+        // It carries on the one before. Nothing was done for that yet.
+        if (
+          pending?.before &&
+          text !== pending.text &&
+          this.history.at(-1)?.content === interrupted
+        )
+          this.history = this.history.slice(0, -2);
         this.partial?.(text);
         const workflow = this.workflow?.(text);
         if (workflow) {
@@ -146,7 +171,7 @@ class ChatCompletions {
           if (!turn.signal.aborted) this.done(result);
           return;
         }
-        const step = this.shortcuts.match(text, this.language);
+        const step = this.shortcuts.match(text);
         const numbered = this.numbers?.(text);
         if (numbered) {
           const result = await numbered;
@@ -170,10 +195,19 @@ class ChatCompletions {
       // “I meant green” about unfinished work asks for that work, not an answer.
       const dialogue =
         !audio &&
-        this.history.at(-1)?.content !== interrupted &&
+        ![interrupted, failed].includes(this.history.at(-1)?.content) &&
         conversation(text, this.history, this.preferences);
+      const goesOn = !dialogue && goingOn.untilStopped(text);
       const messages = dialogue || [
-        { role: "system", content: instructions + "\n" + this.preferences },
+        {
+          role: "system",
+          content:
+            instructions +
+            "\n" +
+            this.preferences +
+            (pieces.names.length ? "\n" + pieces.list() : "") +
+            (goesOn ? "\n" + goingOn.hint : ""),
+        },
         ...this.history,
       ];
       const prompt = audio
@@ -188,13 +222,19 @@ class ChatCompletions {
       const past = [];
       let box,
         correctionRound,
-        acted = false;
+        insisted = false,
+        acted = false,
+        // Whether it did something since it was last told to go on.
+        more = false;
       const cannotTell = () => {
         this.unfinished = null;
         this.remember(text, unsure);
         this.done(this.tr?.(unsure) ?? unsure);
       };
-      for (let i = 0; i < maxRounds; i++) {
+      // Which texts it pasted. A new one shows that a long task gets on.
+      const pasted = new Set();
+      let kept = false;
+      for (let i = 0; i < goingOn.roundsFor(text, kept); i++) {
         // A correction keeps the original screen binding and input baseline.
         if (i !== correctionRound) this.arm();
         if (!dialogue && i !== correctionRound) {
@@ -258,7 +298,7 @@ class ChatCompletions {
           if (turn.signal.aborted) return;
           if (!message) throw Error("No response from " + label + ".");
           // DeepSeek refuses a request with tools if an earlier answer comes back
-          // without the thoughts it sent along, also one that Opensky wrote.
+          // without the thoughts it sent along, also one that TB wrote.
           if (message.reasoning_content) this.thinks = true;
           calls = callsIn(message, seen, label);
           if (calls.length) {
@@ -287,6 +327,7 @@ class ChatCompletions {
           // Discard even a string that looks like steps. Only a fresh
           // tool call can supply actions, within the same round limit.
           correctionRound = i + 1;
+          pauses.note("corrected", { code: code(error.message) });
           const size = box ? "one step" : `1 to ${maxSteps} steps`;
           const reason = error.hint
             ? ` ${error.message.replace(/\.$/, "")}. ${error.hint}`
@@ -295,6 +336,26 @@ class ChatCompletions {
             type: "text",
             text: `Nothing ran in your last call.${reason} Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,
           });
+          continue;
+        }
+        if (answer && !dialogue && !insisted && handsBack(answer)) {
+          insisted = true;
+          correctionRound = i + 1;
+          messages.at(-1).content.push({
+            type: "text",
+            text:
+              "You answered: " +
+              answer +
+              "\nDon’t ask the person to do that. You can scroll, press keys, open tabs, paste and click yourself, so do it now with desktop. Try another way if one didn’t work. Answer in text only if it really can’t be done, and say why.",
+          });
+          continue;
+        }
+        if (answer && goesOn && more) {
+          more = false;
+          correctionRound = i + 1;
+          messages
+            .at(-1)
+            .content.push({ type: "text", text: goingOn.nudge(answer) });
           continue;
         }
         if (answer) {
@@ -316,14 +377,26 @@ class ChatCompletions {
           (movesOn(steps) ||
             (steps.length === 1 && steps[0].action === "click")) &&
           past.slice(-known).every(same);
-        if (known >= (inARow ? mostInARow : mostRepeats)) return cannotTell();
+        // “Next” is in the same place on every page. The guard still ends clicks
+        // that change nothing.
+        const wanted =
+          goesOn && next.steps?.every(({ effect }) => effect === "none");
+        if (!wanted && known >= (inARow ? mostInARow : mostRepeats))
+          return cannotTell();
         const result = box
           ? "Read only. No input sent."
           : await view.act(next.steps);
         if (turn.signal.aborted) return;
-        if (!box && !view.unsent) acted = true;
+        if (!box && !view.unsent) acted = more = true;
         // Scrolling on is no sign of trouble. One more item in the cart is.
         if (!view.unsent && steps.some(leavesTraces)) past.push(steps);
+        for (const { action, text: name } of view.unsent ? [] : steps) {
+          if (!["keep", "paste"].includes(action)) continue;
+          kept = true;
+          // Sending each of 15 prompts takes a click in the same place.
+          if (!pasted.has(action + name)) past.length = 0;
+          pasted.add(action + name);
+        }
         messages.at(-1).content.splice(1);
         messages.push(
           message,
@@ -381,7 +454,8 @@ class ChatCompletions {
         content: answer,
         ...(this.thinks && { reasoning_content: reasoning ?? "" }),
       },
-    ].slice(-8);
+    ].slice(-remembered);
+    this.memory?.save(this);
   }
   interrupt() {
     // “No, make it green” only makes sense next to the request it corrects.
@@ -391,7 +465,14 @@ class ChatCompletions {
     this.speech.reset();
     this.cancel();
   }
+  // Forget what was said. The connection stays.
+  forget() {
+    this.history = [];
+    this.unfinished = null;
+  }
   close() {
+    if (this.unfinished && !this.closed)
+      this.remember(this.unfinished.text, interrupted);
     this.closed = true;
     this.turn?.abort();
     this.speech.reset();
@@ -400,6 +481,8 @@ class ChatCompletions {
   }
   fail(message) {
     if (this.closed) return;
+    if (this.unfinished) this.remember(this.unfinished.text, failed);
+    this.unfinished = null;
     this.close();
     this.error(message);
   }

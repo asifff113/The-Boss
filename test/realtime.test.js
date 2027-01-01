@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { setImmediate: tick } = require("node:timers/promises");
 const Live = require("../app/realtime");
+const { marked } = require("./fixtures/marked");
 
 class Socket extends EventEmitter {
   readyState = 0;
@@ -149,6 +150,47 @@ test("a late capture failure cannot close a replacement voice turn", async () =>
       .map((e) => e.response.metadata.turn),
     ["2"],
   );
+});
+
+test("Realtime releases the microphone once for the matching provider utterance", async (t) => {
+  const completed = [];
+  const { client, ws } = setup({ audioComplete: (id) => completed.push(id) });
+  t.after(() => client.close());
+  ws.open();
+  const speech = (event, item_id) =>
+    ws.emit(
+      "message",
+      JSON.stringify({ type: "input_audio_buffer." + event, item_id }),
+    );
+
+  client.audio(Buffer.alloc(960, 1), 12);
+  speech("speech_started", "first");
+  speech("speech_stopped", "unrelated");
+  assert.deepEqual(completed, []);
+  client.endMicrophone();
+  client.endMicrophone();
+  const inputs = () =>
+    ws.sent.filter((event) => event.type === "input_audio_buffer.append");
+  assert.equal(inputs().length, 2);
+  assert.deepEqual(
+    Buffer.from(inputs()[1].audio, "base64"),
+    Buffer.alloc(14400),
+  );
+  speech("speech_stopped", "first");
+  speech("committed", "first");
+  assert.deepEqual(completed, [12]);
+  client.audio(Buffer.alloc(960), 12);
+  client.endMicrophone();
+  assert.equal(inputs().length, 2);
+  const generation = client.generation;
+  speech("speech_started", "no-capture");
+  assert.equal(client.generation, generation);
+  await tick();
+
+  client.audio(Buffer.alloc(960), 13);
+  speech("speech_started", "second");
+  speech("committed", "second");
+  assert.deepEqual(completed, [12, 13]);
 });
 
 test("a failed preview still closes the current voice turn", async () => {
@@ -304,8 +346,7 @@ test("Realtime connection failures use fixed messages without upstream text", ()
   const failed = "OpenAI Realtime connection failed. Try again.";
   const unavailable =
     "OpenAI Realtime is temporarily unavailable. Try again shortly.";
-  for (const locale of ["en", "ko", "zh-Hans", "zh-Hant"]) {
-    const tr = (text) => translate(locale, text);
+  for (const tr of [translate, marked]) {
     for (const [status, message] of [
       [401, "Check your OpenAI API key."],
       [403, "Check your OpenAI API key and access to this Realtime model."],
@@ -328,7 +369,6 @@ test("Realtime connection failures use fixed messages without upstream text", ()
       ws.emit("close");
       assert.ok(resumed);
       assert.deepEqual(errors, [tr(message)]);
-      if (locale !== "en") assert.notEqual(tr(message), message);
     }
     for (const [error, message] of [
       [
@@ -356,7 +396,6 @@ test("Realtime connection failures use fixed messages without upstream text", ()
         ),
       );
       assert.deepEqual(errors, [tr(message)]);
-      if (locale !== "en") assert.notEqual(tr(message), message);
     }
   }
 });
@@ -480,7 +519,8 @@ test("instructions name the folder record saves to on each system", () => {
   };
   // The app saves to app.getPath("videos"), which is Movies on a Mac.
   assert.equal(folder("darwin"), "Movies");
-  assert.equal(folder("win32"), "Videos");
+  // Windows records by itself, so nothing there mentions TB's own.
+  assert.equal(folder("win32"), undefined);
   assert.equal(folder("linux"), "Videos");
 });
 

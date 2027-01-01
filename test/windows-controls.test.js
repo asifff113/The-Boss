@@ -151,7 +151,10 @@ test("a background Windows button is looked up on the same display for each oper
         : { ...snapshot, window: "f".repeat(64) },
     );
     child.close();
-    assert.deepEqual(await result, method === "snapshot" ? snapshot : false);
+    assert.deepEqual(
+      await result,
+      { snapshot, matches: false, press: "changed" }[method],
+    );
     assert.equal(child.lines.length, 1);
   }
 });
@@ -175,7 +178,8 @@ test("Windows rejects stale, missing and ambiguous hits before invoking", async 
     const result = child.adapter.press(target);
     child.send(response);
     child.close();
-    assert.equal(await result, false);
+    // Nothing was pressed, so the AI may look again.
+    assert.equal(await result, "changed");
     assert.equal(child.lines.length, 1);
   }
 });
@@ -202,6 +206,72 @@ test("Windows reads control state locally and rejects a missing or different ans
   }
 });
 
+test("Windows says what is at a point, and asks twice", async () => {
+  const point = { x: 20, y: 40 };
+  const entry = { ...control, role: "menuitem" };
+  const ask = async (replies, where = { window, point }) => {
+    const asked = [];
+    const reader = {
+      probe: async (request) => (
+        asked.push(request),
+        replies[asked.length - 1]
+      ),
+    };
+    const adapter = createAdapter(() => assert.fail("No new helper"), {
+      reader,
+    });
+    return { found: await adapter.at(where), asked };
+  };
+  const old = { window, controls: [control] };
+  // Chrome can answer from memory at first.
+  const { found, asked } = await ask([old, { window, controls: [entry] }]);
+  assert.deepEqual(found.controls, [entry]);
+  assert.equal(asked.length, 2);
+  assert.deepEqual(
+    [asked[0].x, asked[0].y, asked[0].press],
+    [20, 40, undefined],
+  );
+  assert.deepEqual(
+    (await ask([old, { window, controls: [] }])).found.controls,
+    [],
+  );
+  for (const reply of [
+    undefined,
+    null,
+    { window: "e".repeat(64), controls: [] },
+  ])
+    assert.equal((await ask([old, reply])).found, null);
+  assert.equal(
+    (await ask([old, old], { window, point: { x: 0.5 } })).found,
+    null,
+  );
+  assert.equal((await ask([old, old], { window: "x", point })).found, null);
+});
+test("Windows can find a control that was drawn anew, but never press it", async () => {
+  const entry = { ...control, role: "menuitem" };
+  const id = "f".repeat(64);
+  for (const [alike, change, expected] of [
+    [true, { id }, true],
+    [undefined, { id }, false],
+    [true, { id, name: "Delete" }, false],
+    [true, { id, y: entry.y + 1 }, false],
+    [true, { id, role: "link" }, false],
+    [true, { id, state: true }, false],
+  ]) {
+    const child = bridge();
+    const same = child.adapter.matches({ window, control: entry, alike });
+    child.send({ window, controls: [{ ...entry, ...change }] });
+    child.close();
+    assert.equal(await same, expected);
+  }
+  const child = bridge();
+  const pressed = child.adapter.press({ window, control, alike: true });
+  child.send({ window, controls: [{ ...control, id }] });
+  child.close();
+  assert.equal(await pressed, "changed");
+  assert.equal(child.lines.length, 1);
+});
+
 test("Windows never presses non-buttons or retries an uncertain invocation", async () => {
   for (const role of [
     "link",
@@ -220,8 +290,9 @@ test("Windows never presses non-buttons or retries an uncertain invocation", asy
     );
     assert.equal(child.command, undefined);
   }
-  for (const [reply, code] of [
-    [false, 0],
+  for (const [reply, code, expected = false] of [
+    // It checked once more and didn't press.
+    [false, 0, "changed"],
     ["true", 0],
     [true, 1],
     [undefined, 0],
@@ -231,7 +302,7 @@ test("Windows never presses non-buttons or retries an uncertain invocation", asy
     child.send(snapshot);
     if (reply !== undefined) child.send(reply);
     child.close(code);
-    assert.equal(await result, false);
+    assert.equal(await result, expected);
     assert.deepEqual(child.lines.slice(1), ["invoke"]);
   }
 });
@@ -267,9 +338,9 @@ test("a Windows button that opens a dialog counts as pressed without an answer",
   // An answer in time counts, also if both come at once.
   for (const [reply, code, expected] of [
     ["true", 0, true],
-    ["false", 0, false],
-    ["true", 1, false],
-    ['"pressing"', 0, false],
+    ["false", 0, "sent"],
+    ["true", 1, "sent"],
+    ['"pressing"', 0, "sent"],
   ]) {
     const { child, result } = await start();
     child.stdout.write(`"pressing"\r\n${reply}\r\n`);
@@ -277,6 +348,14 @@ test("a Windows button that opens a dialog counts as pressed without an answer",
     child.close(code);
     assert.equal(await result, expected);
   }
+  // A button that closes a sidebar is gone with it. Windows reports an error
+  // then, but the app had the press.
+  const gone = await start();
+  gone.child.send("pressing");
+  await new Promise(setImmediate);
+  gone.child.close(1);
+  assert.equal(await gone.result, "sent");
+  assert.deepEqual(gone.child.lines.slice(1), ["invoke"]);
   // The app got it just before the time was up.
   const last = await start();
   t.mock.timers.tick(1800);
@@ -301,9 +380,9 @@ test("a matching Windows button without InvokePattern needs a pointer, never an 
   const reply = { ...snapshot, pointerOnly: true };
   for (const [view, expected] of [
     [reply, "pointer"],
-    [{ ...reply, window: "f".repeat(64) }, false],
-    [{ ...reply, controls: [{ ...control, x: control.x + 1 }] }, false],
-    [{ ...reply, controls: [] }, false],
+    [{ ...reply, window: "f".repeat(64) }, "changed"],
+    [{ ...reply, controls: [{ ...control, x: control.x + 1 }] }, "changed"],
+    [{ ...reply, controls: [] }, "changed"],
     [{ ...reply, pointerOnly: "true" }, false],
   ]) {
     const child = bridge();
@@ -391,7 +470,11 @@ test("Windows bounds unresponsive helpers and doesn't take silence for a no", as
     stuck.stdout.write('"ready"\r\n');
     await new Promise(setImmediate);
     t.mock.timers.tick(1999);
-    assert.equal(await silent, method === "snapshot" ? null : false);
+    // Nothing was pressed either.
+    assert.equal(
+      await silent,
+      { snapshot: null, matches: false, press: "changed" }[method],
+    );
     // It started with too little time left to tell.
     const slow = bridge();
     const tardy = slow.adapter[method](target);
@@ -435,12 +518,12 @@ test("Windows bounds unresponsive helpers and doesn't take silence for a no", as
 test("reading Windows buttons starts one ready-made program", () => {
   const at = (root) => helperPath("x64", root + "\\app\\controls");
   assert.equal(
-    at("C:\\Programs\\Opensky\\resources\\app.asar"),
-    "C:\\Programs\\Opensky\\resources\\controls\\opensky-controls.exe",
+    at("C:\\Programs\\TB\\resources\\app.asar"),
+    "C:\\Programs\\TB\\resources\\controls\\tb-controls.exe",
   );
   assert.equal(
-    at("C:\\code\\opensky"),
-    "C:\\code\\opensky\\vendor\\controls\\win-x64\\opensky-controls.exe",
+    at("C:\\code\\tb"),
+    "C:\\code\\tb\\vendor\\controls\\win-x64\\tb-controls.exe",
   );
   const code = fs.readFileSync(require.resolve("../app/controls/windows"));
   assert.doesNotMatch(String(code), /powershell|Add-Type|csc\.exe/i);
@@ -471,10 +554,10 @@ test(
   "the Windows helper refuses impossible places",
   { skip: process.platform !== "win32" },
   (t) => {
-    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-helper-"));
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tb-helper-"));
     t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
     const at = (name) => path.join(folder, name);
-    fs.copyFileSync(helper, at("opensky-controls.exe"));
+    fs.copyFileSync(helper, at("tb-controls.exe"));
     fs.writeFileSync(
       at("check.cs"),
       // Also where Windows writes a comma in numbers, as in Brazil or Germany.
@@ -506,7 +589,7 @@ static class Check {
       [
         "/nologo",
         "/out:" + at("check.exe"),
-        "/reference:" + at("opensky-controls.exe"),
+        "/reference:" + at("tb-controls.exe"),
         "/reference:" + path.join(net, "WPF/WindowsBase.dll"),
         "/reference:" + path.join(net, "System.Web.Extensions.dll"),
         at("check.cs"),
@@ -1050,4 +1133,32 @@ test("Windows cancels a named walk without replaying it or accepting a late resu
   assert.deepEqual(await next, { window, controls: [] });
   assert.equal(child.lines.length, 0);
   child.adapter.close();
+});
+
+test("Windows gives the keyboard to one app's icon in the taskbar", async () => {
+  const child = bridge();
+  const keys = createKeys(() => child);
+  const access = new Access(null, 50, new Access(keys, 50));
+  const { signal } = new AbortController();
+  for (const [answer, result] of [
+    ["found", "found"],
+    ["closed", "closed"],
+    [null, null],
+    ["anything else", null],
+  ]) {
+    const asked = access.icon(
+      { id: "OpenAI.Codex!App", name: "ChatGPT" },
+      signal,
+    );
+    await new Promise(setImmediate);
+    const { id, icon } = JSON.parse(child.lines.at(-1));
+    assert.deepEqual(icon, { id: "OpenAI.Codex!App", name: "ChatGPT" });
+    child.stdout.write(
+      JSON.stringify({ id, focus: null, icon: answer }) + "\n",
+    );
+    assert.equal(await asked, result);
+  }
+  keys.dispose();
+  // Other systems have no such icons.
+  assert.equal(await new Access(null).icon({}, signal), null);
 });

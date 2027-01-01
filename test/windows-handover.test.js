@@ -12,11 +12,12 @@ const visibility = require("../app/visibility");
 const { Subscription } = require("../app/codex");
 const { Gemini } = require("../app/gemini");
 const { windowsApps, openWindowsApp } = require("../app/windows-apps");
+const startApps = require("../app/start-apps");
 
 // Run the real request, review and input code on a simulated Windows desktop.
-// Time only passes while Opensky waits, so every race here happens every time.
+// Time only passes while TB waits, so every race here happens every time.
 const [ENTER, SHIFT, CTRL, A, N] = [13, 16, 17, 65, 78];
-function desktop(t, { locale = "en", gap = 8, access } = {}) {
+function desktop(t, { gap = 8, access } = {}) {
   const state = {
     now: 0,
     gap, // How long Windows names no window while another one takes over.
@@ -108,7 +109,7 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
     move() {},
     click: () => {
       state.sent.push(["click"]);
-      state.clicks++; // Windows counts Opensky's own presses too.
+      state.clicks++; // Windows counts TB's own presses too.
       state.onClick?.();
     },
   };
@@ -141,6 +142,8 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
     },
   };
   const ipcMain = new EventEmitter();
+  state.microphoneAudio = (id, bytes) =>
+    ipcMain.emit("audio", { sender: bar.webContents }, bytes, id);
   ipcMain.handle = (name, handler) => {
     if (name === "voice")
       state.startVoice = () => handler({ sender: bar.webContents });
@@ -215,6 +218,33 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
           run: mocks["node:child_process"].spawn,
         }),
     },
+    // Never the windows that are really open.
+    "./open-windows": {
+      list: () => state.windows ?? [],
+      active: () => state.front,
+      title: () => "",
+      handle: (window) => window,
+      async bring(window) {
+        state.brought = window;
+        state.switchTo(window);
+        return true;
+      },
+    },
+    "./start-apps": {
+      ...startApps,
+      openStartApp: (name) =>
+        startApps.openStartApp(name, {
+          env: {},
+          run: mocks["node:child_process"].spawn,
+          async bring(window) {
+            state.brought = window;
+            state.frame = window;
+            state.front = window;
+            state.app = window + ".exe";
+            return true;
+          },
+        }),
+    },
     "./visibility": {
       ...visibility,
       letGo: (...args) => visibility.letGo(...args, "win32"),
@@ -233,6 +263,7 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
           close: (options) => state.onClose?.(options),
           warm: () => state.onWarm?.(),
           run: async (op, args) => state[op]?.(args) ?? null,
+          tabs: async (request) => state.tabs?.(request) ?? [],
         },
     },
     "./controls/forward-mac": { bringForward: async () => false },
@@ -264,7 +295,6 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
     readFileSync(filename, "utf8") +
       `\nconfig = { provider: "google", reviewMode: "all" };
       bar = state.bar;
-      locale = state.locale;
       previous = "editor";
       visibility = { park: () => false, restore() {} };
       overlay = { isDestroyed: () => false, isVisible: () => true, hide() {},
@@ -371,7 +401,7 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
   const api = boot(
     (name) => mocks[name] ?? load(name),
     { platform: "win32", env: {}, argv: [] },
-    Object.assign(state, { bar, locale }),
+    Object.assign(state, { bar }),
     (run, ms) => {
       if (ms !== 600) return;
       const timer = {};
@@ -422,6 +452,9 @@ test("Windows distinguishes listening from a Live request on the same screen str
     return "data:image/jpeg;base64,YWJj";
   };
   const client = desk.api.liveVideo();
+  assert.equal(await client.frame(true, false), "");
+  client.voiceReady = async () => {};
+  await desk.api.listen();
   await client.frame(true, false);
   await client.frame(true, true);
   await client.frame(false, true);
@@ -433,6 +466,19 @@ test("Windows distinguishes listening from a Live request on the same screen str
 });
 
 const lost = "Gemini Live disconnected. Start again to reconnect.";
+test("a desktop pause keeps the Google conversation until Stop", (t) => {
+  const desk = desktop(t);
+  const client = desk.api.liveVideo();
+  client.handle = "fixture-handle";
+  desk.api.stop("Paused · The target changed. Ask again.");
+  assert.equal(client.handle, "fixture-handle");
+  assert.equal(desk.api.connected, true);
+  assert.equal(desk.api.voice, false);
+  desk.api.stop();
+  assert.equal(client.handle, null);
+  assert.equal(desk.api.connected, false);
+});
+
 test("a connection that drops after the answer doesn’t replace it with a problem", async (t) => {
   const desk = desktop(t);
   const connected = () => {
@@ -473,7 +519,7 @@ test("a connection that drops just after Enter doesn’t take the new request al
   assert.deepEqual(asked, ["What is on my screen?"]);
 });
 
-test("a connection that drops while Opensky looks for a late result keeps the answer", async (t) => {
+test("a connection that drops while TB looks for a late result keeps the answer", async (t) => {
   const desk = working(t);
   const client = desk.api.localVoice();
   await desk.api.look();
@@ -727,7 +773,7 @@ test("changing focus or stopping during the first spoken request prevents input"
   }
 });
 
-test("Opensky's own Escape never stops it, even if another app looks at each key first", async (t) => {
+test("TB's own Escape never stops it, even if another app looks at each key first", async (t) => {
   const escape = { action: "press", text: "escape" };
   // How long a text expander or a keyboard remapper keeps the key.
   for (const kept of [0, 10, 100]) {
@@ -755,7 +801,7 @@ test("Opensky's own Escape never stops it, even if another app looks at each key
   }
 });
 
-test("Stop still counts while Opensky's own Escape is on its way", async (t) => {
+test("Stop still counts while TB's own Escape is on its way", async (t) => {
   const desk = slowBlur(t, 1);
   assert.ok(await desk.api.listen(true));
   desk.api.arm();
@@ -1396,7 +1442,7 @@ test("an app that opens on the other screen is where the work goes on", async (t
       { action: "type", text: "hello" },
     ];
     const result = await desk.api.bound(steps);
-    // The person went there themselves, so Opensky doesn't follow them.
+    // The person went there themselves, so TB doesn't follow them.
     if (touched) assert.match(result, /Something else may have the keyboard/);
     else assert.match(result, /on another display now/);
     assert.equal(desk.api.shared(), touched ? 2 : 1);
@@ -1493,8 +1539,7 @@ test("a model click without coordinates reviews the original physical cursor bef
 test("local scroll shortcuts keep the pointed pane without a focus click", async (t) => {
   for (const [text, dy] of [
     ["Scroll down.", 600],
-    ["往上滑", -600],
-    ["往下滑", 600],
+    ["Scroll up", -600],
   ]) {
     const desk = scaled(t);
     desk.at = { x: 2022, y: 14 };
@@ -1634,7 +1679,7 @@ const chord = (desk) => {
   desk.later(140, () => desk.down.clear());
 };
 for (const answer of ["click", "keys"]) {
-  // The gap can open as the question closes, or right before Opensky looks.
+  // The gap can open as the question closes, or right before TB looks.
   for (const at of [0, 80, 130, 220])
     test(`allowing with ${answer} isn’t a takeover when no window is named at ${at} ms`, async (t) => {
       for (const step of [type, press, click]) {
@@ -1764,7 +1809,7 @@ test("a sentence never follows the person into another window or box", async (t)
     desk.front = window;
     desk.frame++;
   };
-  // Nobody touches anything. Opensky's own click doesn't count.
+  // Nobody touches anything. TB's own click doesn't count.
   const alone = await go((desk) => {
     desk.onClick = desk.onType = () => void desk.frame++;
   });
@@ -1838,7 +1883,7 @@ test("opening the bar during a wait prevents the next app launch", async (t) => 
 });
 
 test("the bar and local speech open the usual browser, however that is said", async (t) => {
-  for (const text of ["Browser öffnen", "open browser！", "Open browser."]) {
+  for (const text of ["Open browser app", "open browser！", "Open browser."]) {
     const desk = desktop(t);
     await desk.api.command(text);
     assert.deepEqual(desk.opened, ["https://www.google.com"], text);
@@ -1846,7 +1891,7 @@ test("the bar and local speech open the usual browser, however that is said", as
   }
   // Anything after it could be private.
   const desk = desktop(t);
-  const text = "Browser öffnen private sample";
+  const text = "open browser private sample";
   await desk.api.command(text);
   assert.deepEqual(desk.opened, []);
   assert.doesNotMatch(JSON.stringify(desk.ended), /private/);
@@ -1949,7 +1994,7 @@ test("a spoken local launch stays local and cannot claim an unverified result", 
   await new Promise(setImmediate);
   assert.deepEqual(desk.opened, ["https://www.google.com"]);
   assert.deepEqual(desk.ended, [{ kind: "note", text: "Did that work?" }]);
-  assert.equal(desk.api.voice, true);
+  assert.equal(desk.api.voice, false);
   desk.api.stop();
 });
 
@@ -2105,7 +2150,7 @@ test("a result can show while the AI is already answering", async (t) => {
   }
 });
 
-test("Stop while Opensky looks for a late result ends the request", async (t) => {
+test("Stop while TB looks for a late result ends the request", async (t) => {
   const desk = working(t);
   const client = desk.api.localVoice();
   await desk.api.look();
@@ -2142,13 +2187,17 @@ async function spokenRequest(t, desk = desktop(t)) {
   };
   const client = desk.api.localVoice();
   client.voiceReady = async () => {};
-  await desk.startVoice();
-  await desk.pass(50);
-  const push = (blocks, loud = false) => {
-    const pcm = Buffer.alloc(640, loud ? 20 : 0);
-    for (let i = 0; i < blocks; i++) client.audio(pcm);
+  let id;
+  const rearm = async () => {
+    ({ id } = await desk.startVoice());
+    await desk.pass(50);
   };
-  return { desk, client, push };
+  await rearm();
+  const push = (blocks, loud = false, capture = id) => {
+    const pcm = Buffer.alloc(640, loud ? 20 : 0);
+    for (let i = 0; i < blocks; i++) desk.microphoneAudio(capture, pcm);
+  };
+  return { desk, client, push, rearm };
 }
 
 test("the bar leaves the picture before reviewing a spoken screenshot", async (t) => {
@@ -2207,17 +2256,9 @@ test("only a final standalone spoken Stop closes the session before any picture 
   for (const words of [
     "STOP",
     "Stop listening!",
-    "停止？",
-    "停止 ！",
-    "停止聆听。",
-    "停止聆聽",
-    "중지.",
-    "듣기 중지",
-    "¡Para!",
-    "Arrête.",
-    "थांबा।",
-    "Dừng lại",
-    "Atura’t",
+    "Stop.",
+    " stop listening ",
+    "Stop！",
   ]) {
     const { desk, client, push } = await spokenRequest(t);
     client.speech.recognize = async () => words;
@@ -2240,7 +2281,7 @@ test("only a final standalone spoken Stop closes the session before any picture 
 });
 
 test("a preview or pause after Stop still allows a longer spoken request", async (t) => {
-  const { desk, client, push } = await spokenRequest(t);
+  const { desk, client, push, rearm } = await spokenRequest(t);
   const heard = [];
   client.point = async (text) => {
     heard.push(text);
@@ -2262,10 +2303,11 @@ test("a preview or pause after Stop still allows a longer spoken request", async
   ]) {
     client.speech.recognize = async () => words;
     push(10, true);
-    push(60);
+    push(100);
     await new Promise(setImmediate);
     assert.equal(heard.at(-1), words);
-    assert.equal(desk.api.voice, true);
+    assert.equal(desk.api.voice, false);
+    await rearm();
   }
   desk.api.stop();
 });
@@ -2286,7 +2328,8 @@ test("a late spoken Stop cannot cancel a newer turn or intercept typed Stop", as
   await new Promise(setImmediate);
   pending.resolve("Stop");
   await new Promise(setImmediate);
-  assert.equal(desk.api.voice, true);
+  assert.equal(desk.api.voice, false);
+  assert(!client.closed);
   reply.resolve('{"answer":"Received","steps":[]}');
   await typed;
   assert.equal(desk.ended.at(-1).text, "Received");
@@ -2461,7 +2504,10 @@ test("spoken Stop discards an in-flight action and takes no new picture", async 
   const { desk, client, push, pictures, reply } = await localReply(t);
   client.speech.recognize = async () => "Stop";
   push(10, true);
-  push(60);
+  push(59);
+  // It's read during the pause.
+  await new Promise(setImmediate);
+  push(1);
   await new Promise(setImmediate);
   assert.equal(desk.api.voice, false);
   await reply({ ...click, effect: "none" });
@@ -2483,7 +2529,7 @@ test("a local reply still requires the original target and an untouched bar", as
   }
 });
 
-test("new speech restores only a bar hidden by Opensky and leaves focus alone", async (t) => {
+test("new speech restores only a bar hidden by TB and leaves focus alone", async (t) => {
   for (const hiddenByUser of [false, true]) {
     const { desk, client, push } = await spokenRequest(t);
     if (hiddenByUser) desk.bar.hide();
@@ -2526,7 +2572,7 @@ test("a late ChatGPT voice startup error stays quiet after Stop", async (t) => {
   const pending = Promise.withResolvers();
   const session = desk.api.chatVoice({ voiceReady: () => pending.promise });
   desk.api.stop();
-  pending.reject(Error("Sign in with ChatGPT in Opensky Settings."));
+  pending.reject(Error("Sign in with ChatGPT in TB Settings."));
   assert.equal(await session, undefined);
   assert.equal(desk.api.voice, false);
   assert.deepEqual(desk.ended, []);
@@ -2581,7 +2627,7 @@ test("clicking the bar between two spoken requests isn’t a takeover", async (t
   assert.equal(desk.front, "bar");
   assert.deepEqual(ends(desk), ["paused"]);
   desk.ended.length = 0;
-  // Opening the bar while Opensky works still pauses, also between steps.
+  // Opening the bar while TB works still pauses, also between steps.
   desk.api.busy = true;
   focusBar();
   desk.api.arm();
@@ -2723,17 +2769,154 @@ test("refocusing the bar pauses this request only, unless the person types there
   }
 });
 
-test("a pause reads the same in every language", async (t) => {
-  const { translate } = require("../app/i18n");
-  for (const locale of ["zh-Hans", "zh-Hant", "ko"]) {
-    const desk = working(t, { locale });
-    desk.front = null;
-    const error = await desk.api.act([press], true).catch((e) => e);
-    desk.api.stop(error.message);
-    const [notice] = desk.ended;
-    // It's a pause with a way to carry on, not a failure.
-    assert.equal(notice.title, translate(locale, "Paused"));
-    assert.equal(notice.right.act, "carry");
-    assert.doesNotMatch(notice.text, /target|Ask again/);
+test("a pause offers a way to carry on", async (t) => {
+  const desk = working(t);
+  desk.front = null;
+  const error = await desk.api.act([press], true).catch((e) => e);
+  desk.api.stop(error.message);
+  const [notice] = desk.ended;
+  // It's a pause, not a failure.
+  assert.equal(notice.title, "Paused");
+  assert.equal(notice.right.act, "carry");
+});
+
+test("“go to the Claude app” switches to it, or starts it, without an AI", async (t) => {
+  t.after(() => startApps.keep([]));
+  for (const open of [true, false]) {
+    startApps.keep([{ Name: "Claude", AppID: "Claude_1!Claude" }], () =>
+      open ? [{ window: "claude", file: "claude.exe" }] : [],
+    );
+    const desk = desktop(t);
+    await submit(desk, "go to the Claude desktop app");
+    assert.equal(desk.question, undefined);
+    assert.equal(desk.brought, open ? "claude" : undefined);
+    assert.equal(desk.opened.length, open ? 0 : 1);
+    assert.deepEqual(ends(desk), [open ? "done" : "note"]);
+    assert.deepEqual(desk.sent, []);
+  }
+});
+
+test("an AI sees an app that was open already before it types there", async (t) => {
+  t.after(() => startApps.keep([]));
+  startApps.keep([{ Name: "Claude", AppID: "Claude_1!Claude" }], () => [
+    { window: "claude", file: "claude.exe" },
+  ]);
+  const desk = desktop(t);
+  desk.front = desk.app = "editor";
+  desk.barFocused = false;
+  desk.api.asks = "never";
+  const result = await desk.api.bound([
+    { action: "open", text: "Claude", effect: "none" },
+    { action: "type", text: "hello", effect: "none" },
+  ]);
+  assert.match(
+    result,
+    /Claude was open already.*Remaining actions were skipped/,
+  );
+  assert.equal(desk.brought, "claude");
+  assert.deepEqual([desk.opened, desk.sent], [[], []]);
+});
+
+test("“continue scroll up” goes on until somebody uses the computer", async (t) => {
+  const desk = desktop(t);
+  desk.driver.scroll = (dy) => desk.sent.push(dy);
+  desk.later(6000, () => desk.clicks++);
+  await submit(desk, "Continue scroll up");
+  assert(desk.sent.length > 15, String(desk.sent.length));
+  assert(desk.sent.every((dy) => dy === -120));
+  assert.equal(desk.ended.at(-1).text, "Stopped scrolling");
+});
+
+test("Stop ends the scrolling at once", async (t) => {
+  const desk = desktop(t);
+  desk.driver.scroll = (dy) => desk.sent.push(dy);
+  let sent;
+  desk.later(3000, () => {
+    desk.api.stop();
+    sent = desk.sent.length;
+  });
+  await submit(desk, "keep scrolling down");
+  assert(sent > 5);
+  assert.equal(desk.sent.length, sent);
+});
+
+test("speech in the room cannot stop a running scroll with its mic closed", async (t) => {
+  const { desk, client, push } = await spokenRequest(t);
+  desk.driver.scroll = (dy) => desk.sent.push(dy);
+  let before;
+  let stopped;
+  desk.later(3000, () => {
+    before = desk.sent.length;
+    client.speech.recognize = async () => "Stop";
+    push(10, true);
+    push(75);
+  });
+  desk.later(4500, () => {
+    stopped = desk.sent.length;
+    desk.api.stop();
+  });
+  client.speech.recognize = async () => "Keep scrolling down";
+  push(10, true);
+  push(13);
+  for (let i = 0; i < 50; i++) await new Promise(setImmediate);
+  await desk.pass(5000);
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert(before > 5, String(before));
+  assert(stopped > before + 1);
+  assert.equal(desk.sent.length, stopped);
+  assert(!desk.ended.some(({ text }) => text === "Stopped scrolling"));
+  assert.equal(desk.api.voice, false);
+});
+
+test("an open browser comes forward instead of getting another tab", async (t) => {
+  for (const [text, file] of [
+    ["open Chrome", "chrome.exe"],
+    ["open Edge", "msedge.exe"],
+    ["open browser", "brave.exe"],
+  ]) {
+    const desk = desktop(t);
+    desk.windows = [
+      { window: "notes", file: "notepad.exe" },
+      { window: "page", file },
+      { window: "older", file },
+    ];
+    desk.app = file;
+    await desk.api.run(text);
+    await desk.pass(1000);
+    assert.equal(desk.brought, "page", text);
+    assert.deepEqual(desk.opened, []);
+  }
+});
+
+test("a named tab is selected without the mouse, and no other instead", async (t) => {
+  const names = ["Mail", "Thesis - Grok", "Usage · Grok Dashboard", "DeepSeek"];
+  for (const [text, index, words] of [
+    ["go to the second grok tab in the brave browser", 2],
+    ["go to the last tab in Brave", 3],
+    ["go to the gemini tab in Brave", undefined, /No open tab has “gemini”/],
+    ["go to the third grok tab in Brave", undefined, /Only 2 open tab/],
+    ["go to the grok tab in Chrome", undefined, /Chrome isn’t open/],
+  ]) {
+    const desk = desktop(t);
+    const went = [];
+    desk.windows = [
+      { window: "notes", file: "notepad.exe" },
+      { window: "pages", file: "brave.exe" },
+    ];
+    desk.tabs = ({ window, index }) => {
+      assert.equal(window, "pages");
+      if (index === undefined)
+        return names.map((name, index) => ({ name, index, selected: !index }));
+      went.push(index);
+      // It moved in the meantime, so TB looks once more.
+      return went.length > 1;
+    };
+    await desk.api.run(text);
+    await desk.pass(1500);
+    assert.deepEqual(went, index === undefined ? [] : [index, index], text);
+    assert.equal(desk.brought, index === undefined ? undefined : "pages");
+    assert.deepEqual(desk.opened, []);
+    assert.equal(desk.clicks, 0);
+    if (words) assert.match(JSON.stringify(desk.ended), words);
   }
 });

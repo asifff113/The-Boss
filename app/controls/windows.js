@@ -1,6 +1,8 @@
 const { spawn } = require("node:child_process");
 const { win32: path } = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
 const { cleanName, focusData } = require("./map");
+const pauses = require("../pauses");
 
 const roles = new Set([
   "button",
@@ -64,20 +66,27 @@ function sameTarget(reply, window, expected) {
     reply?.window !== window ||
     !Array.isArray(reply.controls) ||
     reply.controls.length !== 1
-  )
+  ) {
+    pauses.note("nothing", {
+      answered: !!reply,
+      window: reply?.window === window,
+      controls: reply?.controls?.length,
+    });
     return false;
+  }
   const current = item(reply.controls[0]);
-  return (
-    current &&
-    current.state === expected.state &&
-    Object.keys(expected).every((key) => current[key] === expected[key])
+  if (!current) return false;
+  const other = [...new Set([...Object.keys(expected), "state"])].filter(
+    (key) => current[key] !== expected[key],
   );
+  if (other.length) pauses.note("other", { keys: other, role: current.role });
+  return !other.length;
 }
 
 // It's a small program of its own, because one app that doesn't answer can block
 // Windows UI Automation for good. An installed copy has it signed beside the
 // archive that this file is in. From source, npm start builds it into vendor.
-const helperFile = "opensky-controls.exe";
+const helperFile = "tb-controls.exe";
 function helperPath(arch = process.arch, folder = __dirname) {
   const root = path.join(folder, "../..");
   return path.basename(root) === "app.asar"
@@ -105,7 +114,7 @@ function createAdapter(
   { timeout = 1850, reader, names, startup = { failures: 0 } } = {},
 ) {
   function run(method, options) {
-    const { window, control, signal, check } = options ?? {};
+    const { window, control, signal, check, alike } = options ?? {};
     const reading = method === "snapshot",
       press = method === "press";
     const failure = reading ? null : false;
@@ -133,6 +142,8 @@ function createAdapter(
       expected = item(control);
       if (!token(window) || !expected || (press && expected.role !== "button"))
         return Promise.resolve(false);
+      // An app can draw the same control anew. Then only its ID is another one.
+      if (alike === true && !press) delete expected.id;
       request.window = window;
       request.x = Math.floor(expected.x + expected.width / 2);
       request.y = Math.floor(expected.y + expected.height / 2);
@@ -157,6 +168,10 @@ function createAdapter(
         done = false;
       const finish = (value, failed = false) => {
         if (done) return;
+        // Once the app has the press, only the screen can tell how it went. The
+        // button can be gone with the sidebar that it closed, and then the
+        // helper ends with an error.
+        if (handed && value === false && !signal?.aborted) value = "sent";
         done = true;
         // The same failure can close both pipes and the process. Count it
         // once. Cancelling a request or reaching its deadline doesn't count.
@@ -173,6 +188,9 @@ function createAdapter(
         resolve(value);
       };
       const cancel = () => finish(failure);
+      // It isn't the button that the AI saw any more, or its window isn't in
+      // front. Nothing was pressed, so the AI may look again.
+      const other = () => finish(press ? "changed" : failure);
       const broken = () => finish(failure, true);
       // Starting takes a moment, and longer on a slow computer. If it wasn't
       // ready in time, that doesn't mean the control changed, so
@@ -185,6 +203,7 @@ function createAdapter(
         if (error?.code === "EACCES" || error?.code === "EPERM")
           return broken();
         if (handed) return finish("sent");
+        if (stuck && !confirmed && !checking) return other();
         finish(confirmed || checking || stuck ? failure : unknown, !!error);
       };
       const deadline = performance.now() + timeout;
@@ -196,6 +215,9 @@ function createAdapter(
         child.stdin.once("error", broken);
         child.stdout.once("error", broken);
         child.once("close", (code) => {
+          // It leaves like this when another window is in front.
+          if (code !== 0 && ready && !confirmed && !checking && !buffer)
+            return other();
           if (code !== 0 || result === undefined || buffer) return broken();
           finish(signal?.aborted ? failure : result);
         });
@@ -224,9 +246,11 @@ function createAdapter(
             const reply = JSON.parse(buffer);
             buffer = "";
             if (reading) return (result = snapshotData(reply, request.named));
-            if (confirmed) return (result = reply === true);
-            if (signal?.aborted || !sameTarget(reply, window, expected))
-              return cancel();
+            if (confirmed)
+              return (result =
+                reply === false && !handed ? "changed" : reply === true);
+            if (signal?.aborted) return cancel();
+            if (!sameTarget(reply, window, expected)) return other();
             if (!press) return (result = true);
             if (
               reply.pointerOnly !== undefined &&
@@ -259,8 +283,26 @@ function createAdapter(
       }
     });
   }
+  // What is at this point now, in the same window. Chrome answers from memory
+  // first and looks properly after that, so ask twice. An empty list means that
+  // the app names nothing there, and null that nobody can tell.
+  async function at({ window, point, signal } = {}) {
+    const { x, y } = point ?? {};
+    if (![x, y].every(Number.isSafeInteger) || !token(window)) return null;
+    const request = { self: process.pid, window, x, y };
+    let reply;
+    for (let i = 0; i < 2; i++) {
+      if (i) await delay(60);
+      if (signal?.aborted) return null;
+      reply = await reader?.probe(request, signal);
+    }
+    if (signal?.aborted || reply?.window !== window) return null;
+    const found = snapshotData(reply);
+    return found && reply.controls.length < 2 ? found : null;
+  }
   return {
     close: () => names?.dispose(),
+    at,
     snapshot: (options) => run("snapshot", options),
     matches: (options) => run("matches", options),
     press: (options) => run("press", options),
@@ -422,6 +464,39 @@ function createKeys(
     probe(request, signal) {
       if (helper?.ready)
         return ask(request, signal).then((reply) => reply?.view);
+    },
+    // Gives the keyboard to an app's icon in the taskbar, which has to be in
+    // front already. Says "found", "closed" or, if there's no icon, null.
+    async icon({ id = "", name = "", signal } = {}) {
+      const reply = await ask({ icon: { id, name } }, signal);
+      return ["found", "closed"].includes(reply?.icon) ? reply.icon : null;
+    },
+    // The tabs of a browser window, or whether it went to one of them.
+    async tabs({ window, index, name, signal } = {}) {
+      const request = { tabs: String(window) };
+      if (index !== undefined) Object.assign(request, { index, name });
+      const { tabs } = (await ask(request, signal)) ?? {};
+      if (index !== undefined) return tabs === true;
+      if (!Array.isArray(tabs)) return [];
+      return tabs.map((tab, index) => ({
+        window,
+        index,
+        name: String(tab?.name ?? ""),
+        selected: tab?.selected === true,
+      }));
+    },
+    // Reads the screen recorder of Windows, or presses one of its buttons.
+    async recorder({ what, signal } = {}) {
+      const { recorder } = (await ask({ recorder: what }, signal)) ?? {};
+      if (!recorder || typeof recorder !== "object") return null;
+      const { state, mic, open, pressed } = recorder;
+      return what === "look"
+        ? {
+            state: String(state),
+            mic: String(mic ?? "").slice(0, 200),
+            open: open === true,
+          }
+        : { pressed: pressed === true };
     },
     warm,
     // Keep the read-only process between normal requests. Stop and quit

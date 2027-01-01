@@ -2,7 +2,7 @@
 
 # Every screen
 
-113 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
+117 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
 
 - [Setup](#setup) (8)
 - [Choose your AI](#choose-your-ai) (18)
@@ -10,8 +10,8 @@
 - [Practice](#practice) (5)
 - [The bar](#the-bar) (11)
 - [Asking first](#asking-first) (8)
-- [On screen marks](#on-screen-marks) (4)
-- [Settings](#settings) (21)
+- [On screen marks](#on-screen-marks) (9)
+- [Settings](#settings) (20)
 - [Menus](#menus) (6)
 - [When something is off](#when-something-is-off) (16)
 - [Updates](#updates) (5)
@@ -21,7 +21,7 @@
 
 ### Welcome
 
-`welcome` · Shows what Opensky does before asking for anything.
+`welcome` · Shows what TB does before asking for anything.
 
 <img src="screens/welcome.jpg" width="500" alt="Welcome" />
 
@@ -77,7 +77,7 @@
 
 ### ChatGPT: sign in
 
-`chatgpt` · Opensky installs the connector, then opens the browser.
+`chatgpt` · TB installs the connector, then opens the browser.
 
 <img src="screens/chatgpt.jpg" width="500" alt="ChatGPT: sign in" />
 
@@ -95,7 +95,7 @@
 
 ### Gemini: not signed in
 
-`antigravity-missing` · Opensky says what to do and never asks for the sign-in.
+`antigravity-missing` · TB says what to do and never asks for the sign-in.
 
 <img src="screens/antigravity-missing.jpg" width="500" alt="Gemini: not signed in" />
 
@@ -185,11 +185,11 @@
 
 <img src="screens/access.jpg" width="500" alt="Two permissions" />
 
-### Drag Opensky into the list
+### Drag TB into the list
 
 `access-drag` · macOS · A helper floats under System Settings.
 
-<img src="screens/access-drag.jpg" width="500" alt="Drag Opensky into the list" />
+<img src="screens/access-drag.jpg" width="500" alt="Drag TB into the list" />
 
 ### Both on
 
@@ -269,7 +269,7 @@
 
 ### Its own pointer
 
-`bar-pointer` · Opensky shows where it acts. Your mouse stays yours.
+`bar-pointer` · TB shows where it acts. Your mouse stays yours.
 
 <img src="screens/bar-pointer.jpg" width="500" alt="Its own pointer" />
 
@@ -293,7 +293,7 @@
 
 ### Recording
 
-`bar-recording` · The only red in Opensky.
+`bar-recording` · The only red in TB.
 
 <img src="screens/bar-recording.jpg" width="500" alt="Recording" />
 
@@ -363,7 +363,7 @@
 
 ### Pointer
 
-`mark-label` · Opensky’s own arrow. Never covers the target.
+`mark-label` · TB’s own arrow. Never covers the target.
 
 <img src="screens/mark-label.jpg" width="500" alt="Pointer" />
 
@@ -384,6 +384,36 @@
 `mark-numbers` · Say the number to click it.
 
 <img src="screens/mark-numbers.jpg" width="500" alt="Numbers" />
+
+### Circle
+
+`draw-circle` · For one thing. Stays until you clear it.
+
+<img src="screens/draw-circle.jpg" width="500" alt="Circle" />
+
+### Arrow
+
+`draw-arrow` · Shows how two things belong together.
+
+<img src="screens/draw-arrow.jpg" width="500" alt="Arrow" />
+
+### Sketch
+
+`draw-sketch` · Explains with a few lines, in an empty place.
+
+<img src="screens/draw-sketch.jpg" width="500" alt="Sketch" />
+
+### More than one match
+
+`draw-which` · Asks before it draws in the wrong place.
+
+<img src="screens/draw-which.jpg" width="500" alt="More than one match" />
+
+### The page moved
+
+`draw-moved` · A drawing never points at the wrong thing.
+
+<img src="screens/draw-moved.jpg" width="500" alt="The page moved" />
 
 ## Settings
 
@@ -407,13 +437,13 @@
 
 ### Switch AI
 
-`settings-switch` · The same six ways as setup.
+`settings-switch` · What you used before, then the same six ways as setup.
 
 <img src="screens/settings-switch.jpg" width="500" alt="Switch AI" />
 
 ### Voice
 
-`settings-voice` · On or off, the language, and where the sound goes.
+`settings-voice` · On or off, and where the sound goes.
 
 <img src="screens/settings-voice.jpg" width="500" alt="Voice" />
 
@@ -428,12 +458,6 @@
 `settings-voice-google` · Any other AI: one line says who hears you.
 
 <img src="screens/settings-voice-google.jpg" width="500" alt="Voice with a live conversation" />
-
-### Language
-
-`settings-language` · Each language in its own script. Search for the rest.
-
-<img src="screens/settings-language.jpg" width="500" alt="Language" />
 
 ### Ask before
 
@@ -547,7 +571,7 @@
 
 ### Windows taskbar menu
 
-`menu-taskbar` · Windows · For people who keep Opensky on the taskbar.
+`menu-taskbar` · Windows · For people who keep TB on the taskbar.
 
 <img src="screens/menu-taskbar.jpg" width="500" alt="Windows taskbar menu" />
 
@@ -555,13 +579,13 @@
 
 ### Pressed Don’t Allow
 
-`off-mic` · macOS · The Mac won’t ask again, so Opensky opens the switch.
+`off-mic` · macOS · The Mac won’t ask again, so TB opens the switch.
 
 <img src="screens/off-mic.jpg" width="500" alt="Pressed Don’t Allow" />
 
 ### Microphone switch
 
-`off-mic-settings` · macOS · Opensky notices and carries on.
+`off-mic-settings` · macOS · TB notices and carries on.
 
 <img src="screens/off-mic-settings.jpg" width="500" alt="Microphone switch" />
 
@@ -659,7 +683,7 @@
 
 ### Automatic updates
 
-`update-daily` · Names GitHub before Opensky contacts it for the first time.
+`update-daily` · Names GitHub before TB contacts it for the first time.
 
 <img src="screens/update-daily.jpg" width="500" alt="Automatic updates" />
 

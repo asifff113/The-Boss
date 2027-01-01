@@ -1,5 +1,6 @@
 const { Worker } = require("node:worker_threads");
 const { setTimeout: delay } = require("node:timers/promises");
+const pauses = require("../pauses");
 
 const middle = ({ x, y, width, height }) => ({
   x: x + width / 2,
@@ -33,7 +34,7 @@ function macAdapter() {
     created.once("online", () => (created.running = true));
     return created;
   }
-  // The first start after the Mac or Opensky did can take longer than an answer
+  // The first start after the Mac or TB did can take longer than an answer
   // may. Starting early reads nothing. Resolves to whether it runs now, and is
   // undefined if it did already.
   function warm(signal) {
@@ -76,7 +77,7 @@ function macAdapter() {
     });
   }
   // The worker asks an app about its own windows only. Whether another app or
-  // Opensky covers a control is checked here, on the thread AppKit wants.
+  // TB covers a control is checked here, on the thread AppKit wants.
   const onTop = (points) => require("./window-mac").ownersAt(points);
   async function snapshot({ at, ...options }) {
     const [above] = at ? onTop([at]) : [];
@@ -156,6 +157,25 @@ class Access {
       version === this.focusVersion ? this.keys.run("focus") : null,
     ));
   }
+  // The previews of one app's windows, above its icon in the Windows taskbar.
+  async icon(app, signal) {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(4800)]);
+    return (
+      (await this.keys?.adapter.icon?.({ ...app, signal: deadline })) ?? null
+    );
+  }
+  async tabs(request, signal) {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(4800)]);
+    return (
+      (await this.keys?.adapter.tabs?.({ ...request, signal: deadline })) ?? []
+    );
+  }
+  async recorder(what, signal) {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(4800)]);
+    return (
+      (await this.keys?.adapter.recorder?.({ what, signal: deadline })) ?? null
+    );
+  }
   // Only a cold reader needs time to start, on Windows and on a Mac. In that
   // case, return a promise so an input can wait without delaying ordinary
   // picture reads.
@@ -177,8 +197,19 @@ class Access {
         520,
     );
     try {
+      const from = performance.now();
       const result = await this.adapter[method]({ ...target, signal });
-      return signal.aborted ? null : result;
+      const answer = signal.aborted ? null : result;
+      if (method !== "focus")
+        pauses.note(method, {
+          answer: Array.isArray(answer?.controls)
+            ? answer.controls.length
+            : answer,
+          cut: answer?.truncated,
+          alike: target.alike,
+          ms: performance.now() - from,
+        });
+      return answer;
     } catch {
       return null;
     } finally {

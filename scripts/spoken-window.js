@@ -16,12 +16,12 @@ const profile = process.argv[2];
 const mac = process.platform === "darwin";
 const windows = process.platform === "win32";
 const linux = process.platform === "linux";
-app.setPath("userData", path.join(profile, "opensky"));
+app.setPath("userData", path.join(profile, "tb"));
 fs.mkdirSync(app.getPath("userData"), { recursive: true });
 app.getPreferredSystemLanguages = () => ["en-US"];
-env.OPENSKY_CUSTOM_API_KEY = "synthetic";
-env.OPENSKY_CUSTOM_BASE_URL = "https://gateway.example.com/v1/";
-env.OPENSKY_WHISPER_PORT = "8178";
+env.TB_CUSTOM_API_KEY = "synthetic";
+env.TB_CUSTOM_BASE_URL = "https://gateway.example.com/v1/";
+env.TB_WHISPER_PORT = "8178";
 fs.writeFileSync(
   path.join(app.getPath("userData"), "preferences.json"),
   JSON.stringify({
@@ -242,16 +242,19 @@ async function verify() {
     await run('reset(); closeSheet(); show("idle"); 0');
     await wait(200);
   };
-  const listen = async (from = editor) => {
-    await quiet();
-    await person.click(from);
-    await wait(500);
+  const openMic = async () => {
     await person.click(await button("go"));
     await until(
       () => run('voice && audioReady && mode === "listening"'),
       "the microphone",
     );
     await wait(300);
+  };
+  const listen = async (from = editor) => {
+    await quiet();
+    await person.click(from);
+    await wait(500);
+    await openMic();
   };
   const thinking = async () => {
     const before = asked;
@@ -349,14 +352,23 @@ async function verify() {
     }
   });
   words = "hello";
+  await scenario("speech in the room while TB works", {}, async () => {
+    thinks = 3000;
+    await listen();
+    await thinking();
+    await until(() => run("!voice && !stream"), "the microphone to close");
+    await speak(900);
+  });
   await scenario(
-    "a second request right after the first",
+    "opening the microphone again for a second request",
     { text: "hellohello" },
     async () => {
       await listen();
       await speak();
       await until(() => ended.length, "the first end");
       ended.length = 0;
+      await until(() => run('mode === "idle"'), "the microphone button");
+      await openMic();
       await speak();
     },
   );
@@ -384,7 +396,7 @@ async function verify() {
       tell("clicked");
       await thinking();
       const first = asked;
-      await until(() => answer?.clicked, "Opensky's click");
+      await until(() => answer?.clicked, "TB's click");
       answer = undefined;
       await wait(80);
       xdotool("key", "Tab");
@@ -417,7 +429,7 @@ async function verify() {
       );
       await wait(400);
       bar.hide();
-      app.emit("second-instance", {}, ["opensky"], profile, {
+      app.emit("second-instance", {}, ["tb"], profile, {
         waylandOnly: false,
       });
       await until(() => bar.isVisible(), "the bar again");
@@ -509,7 +521,7 @@ async function verify() {
       await listen();
       await speak();
     });
-    // On Linux, only its own click tells Opensky where the text goes, and Enter
+    // On Linux, only its own click tells TB where the text goes, and Enter
     // after it.
     const box = clickAt(editor, main);
     delete box[0].text;
@@ -523,7 +535,7 @@ async function verify() {
         await speak();
       });
     if (linux) {
-      // They press it once Opensky has looked at its click, during these two
+      // They press it once TB has looked at its click, during these two
       // seconds.
       const pauses = Array(5).fill({ action: "wait", effect: "none" });
       steps = [...box, ...pauses, text];
@@ -537,7 +549,7 @@ async function verify() {
         const there = `x:${x} y:${y} `;
         await until(
           () => xdotool("getmouselocation").startsWith(there),
-          "Opensky's click",
+          "TB's click",
         );
         await wait(1700);
         xdotool("key", "Tab");
@@ -577,7 +589,7 @@ async function verify() {
       await person.click(editor);
       await wait(300);
       bar.hide();
-      app.emit("second-instance", {}, ["opensky"], profile, {
+      app.emit("second-instance", {}, ["tb"], profile, {
         waylandOnly: false,
       });
       await until(() => bar.isVisible(), "the bar again");

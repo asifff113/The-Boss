@@ -80,7 +80,7 @@ test("learning, editing and discarding need the bar, even on a typo", async (t) 
     "review workflow",
     "please review workflow {oops",
     "cancel workflow",
-    "Hey, Open Sky, could you learn workflow a!",
+    "Hey, TB, could you learn workflow a!",
   ]) {
     assert.equal(isWorkflow(input), true);
     await assert.rejects(run(input, true), /Type/);
@@ -143,14 +143,14 @@ test("safe shortcuts, launches, waits and scrolls survive a round trip", async (
   const { run, actions } = setup(t);
   const lesson = new WorkflowLesson("travel");
   const steps = [
-    local("open browser", "auto"),
+    local("open browser"),
     { action: "wait" },
-    local("find on page", "auto"),
+    local("find on page"),
     { action: "type", text: "original" },
-    local("press enter", "auto"),
-    local("scroll up 212", "auto"),
-    local("scroll down", "auto"),
-    local("press tab", "auto"),
+    local("press enter"),
+    local("scroll up 212"),
+    local("scroll down"),
+    local("press tab"),
   ];
   lesson.add(steps);
   await run(lesson.draft());
@@ -176,7 +176,7 @@ test("a saved “press next” step still means Page Down", async (t) => {
 });
 
 test("a failed, partial, unsafe or overlong lesson cannot become a draft", () => {
-  const first = local("new tab", "auto");
+  const first = local("new tab");
   for (const unsupported of [
     { action: "copy_region" },
     { action: "press", text: "1" },
@@ -825,12 +825,12 @@ test("locally transcribed workflows stay out of provider requests and history", 
       assert.fail,
     );
     for (const text of [
-      "Hey Opensky, please list workflows.",
+      "Hey TB, please list workflows.",
       "Could you run workflow sample with Apples?",
-      "Hey, Open Sky, can you please run workflow sample with My  File?",
+      "Hey, TB, can you please run workflow sample with My  File?",
       "Please run workflow missing with private input.",
-      "Opensky, please delete workflow sample.",
-      "Hey Opensky, could you save workflow test []?",
+      "TB, please delete workflow sample.",
+      "Hey TB, could you save workflow test []?",
       "Learn workflow test",
       "Please review workflow.",
       "Cancel workflow",

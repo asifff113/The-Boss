@@ -163,6 +163,7 @@ class LabelPool {
           width: request.width,
           height: request.height,
           data: request.data,
+          ...(request.plain && { plain: true }),
         });
       } catch {
         this.dropWorker(true);
@@ -195,7 +196,7 @@ class LabelPool {
     for (const id of [...this.pending.keys()]) this.finish(id, null);
   }
 
-  read(frame, signal) {
+  read(frame, signal, { plain = false, timeout = this.timeout } = {}) {
     if (!frame || signal?.aborted) return Promise.resolve(null);
     let image;
     try {
@@ -209,9 +210,9 @@ class LabelPool {
       return Promise.resolve(null);
     return new Promise((resolve) => {
       const id = ++this.nextId;
-      const request = { id, resolve, width, height, data, signal };
+      const request = { id, resolve, width, height, data, signal, plain };
       request.abort = () => this.cancel(id);
-      request.timer = setTimeout(() => this.cancel(id), this.timeout);
+      request.timer = setTimeout(() => this.cancel(id), timeout);
       this.pending.set(id, request);
       this.queue.push(request);
       signal?.addEventListener("abort", request.abort, { once: true });
@@ -234,10 +235,10 @@ class LabelPool {
 let pool;
 
 // Resolve the OCR words of one frame, or null.
-function readWords(frame, signal) {
+function readWords(frame, signal, options) {
   if (!frame || signal?.aborted) return Promise.resolve(null);
   if (!pool) pool = new LabelPool();
-  return pool.read(frame, signal);
+  return pool.read(frame, signal, options);
 }
 
 function closeLabelWorker() {

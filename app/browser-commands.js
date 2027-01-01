@@ -9,7 +9,7 @@ function browserCommand(input) {
   const raw = withoutCommandPrefix(input.trimStart());
   const value = raw.trimEnd();
   if (!/^(?:(?:open|close)\s+)?browser\b/i.test(value)) return;
-  // A whole command can end like a sentence or say please, in any language.
+  // A whole command can end like a sentence or say please.
   // Only what someone types into a field gets long.
   if (value.length <= 100) {
     const step = local(value);
@@ -79,7 +79,7 @@ const errors = {
   ambiguous: "Keep one matching control in view and check its name.",
   changed: "The page changed. Check the control and try again.",
   unconfirmed:
-    "Opensky couldn’t confirm the change. Check the page before continuing.",
+    "TB couldn’t confirm the change. Check the page before continuing.",
   refused: "Check the browser command. Use one site and one visible control.",
   load: "Couldn’t open this page. Check the site’s final https:// address.",
   cancelled: "Cancelled",

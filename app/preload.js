@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld("sky", {
         "hide",
         "result",
         "audio",
+        "wakeAudio",
+        "wakeOff",
+        "voiceRelease",
         "command",
         "next",
         "warm",
@@ -23,6 +26,7 @@ contextBridge.exposeInMainWorld("sky", {
     if (
       [
         "voice",
+        "wakeVoice",
         "settings",
         "set",
         "connect",
@@ -34,6 +38,9 @@ contextBridge.exposeInMainWorld("sky", {
         "checkUpdates",
         "openLink",
         "openSetup",
+        "voiceModel",
+        "getKey",
+        "forgetKey",
       ].includes(name)
     )
       return ipc.invoke(name, ...args);

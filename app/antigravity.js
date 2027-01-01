@@ -1,13 +1,14 @@
 // Gemini, through the Antigravity CLI that the person installed and signed in
 // to. It speaks the Agent Client Protocol, which other programs may use to put
 // their own interface on it. Antigravity has no switch that removes its tools,
-// so Opensky denies them all and ends it as soon as it tries one.
+// so TB denies them all and ends it as soon as it tries one.
 const { spawn } = require("node:child_process");
 const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const { rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const cli = require("./official-cli");
+const { wingetFolders } = require("./plan-terminal");
 
 const service = "Antigravity";
 const mostOutput = 4 * 1024 * 1024;
@@ -35,6 +36,7 @@ function program() {
       ? [join(process.env.LOCALAPPDATA, "agy", "bin")]
       : []),
     ...cli.homeFolders(".local/bin", ".gemini/bin"),
+    ...wingetFolders("antigravity"),
   ]);
   if (!found) throw cli.missing(service);
   return found;
@@ -46,7 +48,7 @@ function program() {
 class Agent {
   constructor(start = spawn) {
     const file = program();
-    this.folder = mkdtempSync(join(tmpdir(), "opensky-antigravity-"));
+    this.folder = mkdtempSync(join(tmpdir(), "tb-antigravity-"));
     this.work = join(this.folder, "work");
     const data = join(this.folder, "data");
     try {
@@ -117,7 +119,7 @@ class Agent {
     });
     this.ready = this.request("initialize", {
       protocolVersion: 1,
-      clientInfo: { name: "opensky", version: "1" },
+      clientInfo: { name: "tb", version: "1" },
       clientCapabilities: {
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
@@ -177,7 +179,7 @@ class Agent {
     if (typeof sessionId !== "string" || !sessionId) throw cli.failed(service);
     return { sessionId, models: models?.availableModels };
   }
-  // Every reply gets a new session, so nothing carries over that Opensky
+  // Every reply gets a new session, so nothing carries over that TB
   // didn't send.
   async prompt({ model, prompt, signal }) {
     signal.throwIfAborted();
@@ -332,6 +334,7 @@ module.exports = {
   check,
   models,
   parse,
+  program,
   request,
   settings,
 };

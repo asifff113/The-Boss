@@ -4,7 +4,7 @@ const { CustomGateway } = require("../app/vercel");
 const { OpenAI } = require("../app/openai");
 const { View, validRegion } = require("../app/zoom");
 const LocalVision = require("../app/local-vision");
-const { tool, validate } = require("../app/commands");
+const { InvalidCloseup, tool, validate } = require("../app/commands");
 
 const picture = (text) =>
   "data:image/jpeg;base64," + Buffer.from(text).toString("base64");
@@ -353,6 +353,64 @@ test("pixel rounding is accounted for and a wait restores the whole view", async
   assert.deepEqual(log.actions, Array(3).fill({ frame: updated, steps: wait }));
 });
 
+test("after a close-up, a click on Copy can keep the text in the same call", async () => {
+  const { callbacks, log } = setup();
+  const view = new View({
+    ...callbacks,
+    zoom: async () => ({ image: closeup, frame: updated, region }),
+  });
+  const current = () => true;
+  const keep = { action: "keep", text: "claude", effect: "none" };
+  await view.read(current);
+  const { prompt } = await view.read(current, view.resolve([zoom]).box);
+  assert.match(prompt, /Copy button here, end the same call with keep/);
+  const { steps } = view.resolve([click, keep]);
+  assert.equal(steps[0].x, 700);
+  assert.deepEqual(steps[1], keep);
+  // Anything else gets one correction, and not even its first step runs.
+  const scroll = { action: "scroll", dy: 300, effect: "none" };
+  const copy = { action: "press", text: "primary+c", effect: "none" };
+  for (const wrong of [
+    [scroll],
+    [copy],
+    [keep],
+    [click, click],
+    [click, copy],
+    [click, copy, keep],
+  ])
+    assert.throws(
+      () => view.resolve(wrong),
+      (error) =>
+        error instanceof InvalidCloseup &&
+        /wait alone to return/.test(error.hint),
+      JSON.stringify(wrong),
+    );
+  assert.deepEqual(log.actions, []);
+});
+
+test("a wrong step after a close-up is corrected instead of ending the request", async () => {
+  const { callbacks, log } = setup();
+  const answers = [];
+  callbacks.done = (answer) => answers.push(answer);
+  const said = [];
+  const replies = [
+    [zoom],
+    [{ action: "scroll", dy: 300, effect: "none" }],
+    [{ action: "wait", effect: "none" }],
+  ];
+  let id = 0;
+  const client = new CustomGateway("", callbacks, async (_, init) => {
+    said.push(JSON.parse(init.body).messages.at(-1).content);
+    return replies[id]
+      ? chat(replies[id], ++id)
+      : Response.json({ choices: [{ message: { content: "Copied." } }] });
+  });
+  await client.ask("Copy the answer");
+  assert.deepEqual(log.errors, []);
+  assert.deepEqual(answers, ["Copied."]);
+  assert.match(said[2].at(-1).text, /Nothing ran.*wait alone to return/);
+});
+
 test("the crop consumes the original binding, even if two observations use identical images", async () => {
   const { callbacks, log } = setup();
   const bound = callbacks.bind(full);
@@ -504,6 +562,10 @@ for (const provider of ["here", "studio", "ollama"]) {
         ...(provider === "here" ? [{ kind: "task" }] : []),
         { answer: "", steps: [zoom] },
         { answer: "", steps: [click] },
+        ...[1, 2].flatMap(() => [
+          { answer: "", steps: [zoom] },
+          { answer: "", steps: [{ action: "wait", effect: "none" }] },
+        ]),
         provider === "here"
           ? { steps: [mapped] }
           : { answer: "Finished", steps: [] },
@@ -537,12 +599,37 @@ for (const provider of ["here", "studio", "ollama"]) {
       assert.deepEqual(log.errors, []);
       assert.equal(log.done.length, 1);
       if (provider === "here") assert.match(log.done[0], /can’t tell/);
-      assert.deepEqual(log.zooms, [{ box: region, source: full }]);
-      assert.deepEqual(log.actions, [{ frame: updated, steps: [mapped] }]);
-      const [start, detail, end] = requests
-        .slice(-3)
-        .map((x) => JSON.stringify(x));
-      assert.match(start, /zoom/);
+      assert.deepEqual(
+        log.zooms,
+        Array.from({ length: 3 }, () => ({ box: region, source: full })),
+      );
+      const wait = {
+        frame: updated,
+        steps: [{ action: "wait", effect: "none" }],
+      };
+      assert.deepEqual(log.actions, [
+        { frame: updated, steps: [mapped] },
+        wait,
+        wait,
+      ]);
+      const views = requests.slice(provider === "here" ? 1 : 0);
+      assert.deepEqual(
+        views.map(({ messages: [system] }) =>
+          /inspect it first/.test(system.content),
+        ),
+        [true, false, true, false, true, false, false],
+      );
+      assert.deepEqual(
+        views.map(({ messages: [system], format, response_format }) => {
+          const schema = format ?? response_format;
+          return /"zoom"/.test(
+            schema ? JSON.stringify(schema) : system.content,
+          );
+        }),
+        [true, false, true, false, true, false, false],
+      );
+      const detail = JSON.stringify(views[1]);
+      const end = JSON.stringify(views.at(-1));
       assert(detail.includes(closeup.split(",")[1]));
       assert(!detail.includes(updated.split(",")[1]));
       assert(!detail.includes(full.split(",")[1]));

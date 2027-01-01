@@ -11,6 +11,7 @@ const { OpenRouter } = require("../app/openrouter");
 const { DeepSeek } = require("../app/deepseek");
 const { complete } = require("../app/complete");
 const { LocalCommands } = require("../app/commands");
+const { marked } = require("./fixtures/marked");
 
 function setup(Client, recognize, partial) {
   const actions = [],
@@ -170,14 +171,17 @@ for (const Client of [LocalVision, Vercel, CustomGateway]) {
         () => late.promise,
       );
       const { translate } = require("../app/i18n");
-      client.tr = (key, values) => translate("zh-Hans", key, values);
+      client.tr = marked;
       input(13);
       late.reject(new DOMException("deadline", "TimeoutError"));
       await tick();
       assert.equal(signals.length, 1);
       assert.deepEqual(actions, []);
       assert.deepEqual(errors, [
-        "本地 Whisper 超过 30 秒未完成识别。请缩短指令或换用更小的 Whisper 模型。",
+        marked(
+          "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.",
+          { seconds: 30 },
+        ),
       ]);
     },
   );
@@ -370,10 +374,8 @@ test("only a whole command that can’t go on skips the longer wait", () => {
     "Take a screenshot",
     "Press the left arrow key",
     "Show numbers",
-    "向下滚动",
-    "打开 Chrome",
   ])
-    assert(complete(text, commands, "auto"), text);
+    assert(complete(text, commands), text);
   for (const text of [
     "Click",
     "Double click",
@@ -389,7 +391,7 @@ test("only a whole command that can’t go on skips the longer wait", () => {
     "What does this",
     "",
   ])
-    assert(!complete(text, commands, "auto"), text);
+    assert(!complete(text, commands), text);
   // Looking at the words doesn't use up the follow-up.
   assert.deepEqual(commands.match("a little more"), {
     action: "scroll",
@@ -397,59 +399,17 @@ test("only a whole command that can’t go on skips the longer wait", () => {
   });
 });
 
-test("Spanish scroll transcripts from Whisper stay local only for whole commands", async () => {
-  for (const verb of ["desplazate", "desplásate"]) {
-    for (const [direction, dy] of [
-      ["abajo", 600],
-      ["arriba", -600],
-    ]) {
-      const text = verb + " hacia " + direction;
-      for (const language of ["es", "auto"]) {
-        const { client, input, signals, actions, errors } = setup(
-          DeepSeek,
-          () => text + ".",
-        );
-        client.language = language;
-        input(13);
-        await tick();
-        assert.deepEqual(errors, []);
-        assert.equal(signals.length, 1);
-        assert.deepEqual(actions, [{ action: "scroll", dy }], text);
-        assert.equal(client.shortcuts.peek("No " + text, language), undefined);
-        assert.equal(
-          client.shortcuts.peek(text + " y haz clic", language),
-          undefined,
-        );
-        assert.equal(client.shortcuts.peek(text, "fr"), undefined);
-        client.close();
-      }
-    }
-  }
-});
-
-test("a Simplified Whisper transcript stays local with Traditional Chinese selected", async () => {
-  const { client, input, actions, errors } = setup(
-    CustomGateway,
-    () => "向下滚动。",
-  );
-  client.language = "zh-Hant";
-  input(13);
-  await tick();
-  assert.deepEqual(errors, []);
-  assert.deepEqual(actions, [{ action: "scroll", dy: 600 }]);
-});
-
-test("a Chinese Chrome transcript opens locally without a frame or gateway request", async () => {
+test("a Chrome transcript opens locally without a frame or gateway request", async () => {
   const { client, input, signals, actions, errors } = setup(
     CustomGateway,
-    () => "打开 Chrome。",
+    () => "Open Chrome.",
   );
-  client.language = "zh-Hant";
   input(13);
   await tick();
   assert.deepEqual(errors, []);
   assert.equal(signals.length, 1);
   assert.deepEqual(actions, [{ action: "open", text: "chrome" }]);
+  assert.equal(client.shortcuts.peek("Don't open Chrome"), undefined);
 });
 
 test("an early timeout is discarded if the speaker resumes", async () => {
@@ -531,7 +491,7 @@ function busySpeech(recognize, working = () => true) {
   speech.useLocalTranscription(
     recognize,
     (text) => events.push("partial " + text),
-    (text) => complete(text, new LocalCommands(), "en"),
+    (text) => complete(text, new LocalCommands()),
   );
   const input = async (n, level = 0) => {
     for (let i = 0; i < n; i++) {
@@ -1139,4 +1099,86 @@ test("a pending local task survives a learned hum until the Stop fixture starts"
   await tick();
   assert.deepEqual(actions, []);
   client.close();
+});
+
+test("a long request shows its words while it’s spoken, also on a slower computer", async () => {
+  const { Speech } = require("../app/speech");
+  // Short gaps between words, and also a pause in the middle of a sentence.
+  for (const pause of [4, 25]) {
+    const shown = [],
+      waiting = [],
+      clips = [];
+    const speech = new Speech(
+      () => {},
+      (audio, pending) => clips.push(pending),
+      undefined,
+      16000,
+    );
+    speech.useLocalTranscription(
+      (audio, signal) => {
+        const { resolve, promise } = Promise.withResolvers();
+        waiting.push({ resolve, signal });
+        return promise;
+      },
+      (text) => shown.push(text),
+    );
+    // Each answer takes about a second here.
+    Object.defineProperty(speech, "took", { get: () => 900, set() {} });
+    const push = (count, level) => {
+      for (let i = 0; i < count; i++) speech.push(Buffer.alloc(640, level));
+    };
+    // Nothing before two seconds, so a short command never waits for a preview.
+    const talk = (words) => {
+      for (let i = 0; i < words; i++) {
+        push(12, 20);
+        push(4, 0);
+      }
+    };
+    talk(5);
+    assert.equal(waiting.length, 0);
+    let words = "";
+    for (let i = 1; i <= 6; i++) {
+      talk(4);
+      push(pause, 0);
+      push(5, 20);
+      const asked = waiting.at(-1);
+      words += "word" + i + " ";
+      asked?.resolve(words);
+      await tick();
+    }
+    assert(shown.length >= 4, shown.join("|"));
+    assert.equal(shown.at(-1), words.trim());
+    assert.deepEqual(clips, []);
+    // Every reading of the server is over before the next one starts.
+    push(60, 0);
+    waiting.at(-1).resolve("the whole request");
+    await tick();
+    assert.equal(clips.length, 1);
+    assert.equal(await clips[0].result, "the whole request");
+  }
+});
+
+test("a preview of a very long request only reads its end", async () => {
+  const { Speech } = require("../app/speech");
+  const shown = [],
+    lengths = [];
+  const speech = new Speech(
+    () => {},
+    () => {},
+    undefined,
+    16000,
+  );
+  speech.useLocalTranscription(
+    async (audio) => {
+      lengths.push(Buffer.from(audio.split(",")[1], "base64").length - 44);
+      return "words";
+    },
+    (text) => shown.push(text),
+  );
+  for (let i = 0; i < 45 * 50; i++) {
+    speech.push(Buffer.alloc(640, i % 24 < 16 ? 20 : 0));
+    if (i % 10 === 0) await tick();
+  }
+  assert.equal(shown.at(-1), "… words");
+  assert(Math.max(...lengths) <= 24 * 32000);
 });

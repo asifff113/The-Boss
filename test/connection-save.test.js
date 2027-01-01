@@ -7,7 +7,12 @@ const { readFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
 const { compileFunction, runInNewContext } = require("node:vm");
 const { EventEmitter } = require("node:events");
-const { credentials, modelSettings } = require("../app/providers");
+const {
+  credentials,
+  defaults,
+  earlier,
+  modelSettings,
+} = require("../app/providers");
 
 // Run the real connection and settings handlers with a fake key store, disk
 // and provider. Each key check completes when the test chooses.
@@ -271,7 +276,7 @@ test("setup replaces a missing, broken or old Codex and keeps a current one", as
 });
 
 test("a partial settings write or failed replacement preserves the saved preferences", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "opensky-preferences-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tb-preferences-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "preferences.json");
   const initial = { shortcut: "Control+Space", reviewMode: "all" };
@@ -348,16 +353,21 @@ test("Switch AI can check an inactive OpenRouter environment key without exposin
       },
     },
   };
+  ui.prefs.earlier = [];
   const row = runInNewContext(
     readFileSync(require.resolve("../app/settings"), "utf8") +
       `\npage = "switch";
       applyPrefs = (saved) => Object.assign(prefs, saved);
       go = (next) => page = next;
       () => pages.switch().find((entry) => entry?.title === "OpenRouter");`,
-    ui,
+    Object.assign(ui, {
+      serviceName: require("../app/ai").serviceName,
+      modelName: require("../app/ai").modelName,
+    }),
   );
   assert.equal(row(), undefined);
   ui.prefs.credentials = credentials(initial, env);
+  ui.prefs.earlier = earlier(initial, env, "chatgpt");
   const router = row();
   assert.equal(router?.detail, "Key from OPENROUTER_API_KEY");
   assert.equal(checks.length, 0);
@@ -385,9 +395,118 @@ test("Switch AI can check an inactive OpenRouter environment key without exposin
     JSON.stringify(ui.prefs).includes(env.OPENROUTER_API_KEY),
     false,
   );
-  assert.equal(row(), undefined);
-  ui.prefs.provider = "routerlive";
-  assert.equal(row(), undefined);
+  for (const current of ["openrouter", "routerlive"])
+    assert.deepEqual(earlier(initial, env, current), []);
+});
+
+const secretOf = (text) => Buffer.from(text).toString("base64");
+
+test("a key that was pasted once is offered again until it’s removed", async () => {
+  const { checks, writes, invoke } = session();
+  const connected = invoke("connect", {
+    connection: "pukukey",
+    model: "puku-ai-2.7",
+    key: "synthetic-puku",
+  });
+  checks[0].resolve();
+  await connected;
+  assert.deepEqual(earlier(writes.at(-1), {}, "pukukey"), []);
+  await invoke("connect", { connection: "here", model: defaults.here });
+  const [back, ...others] = earlier(writes.at(-1), {}, "here");
+  assert.deepEqual(others, []);
+  assert.deepEqual(back, {
+    connection: "pukukey",
+    model: "puku-ai-2.7",
+    variable: null,
+  });
+  assert(!JSON.stringify(back).includes("synthetic"));
+
+  // Going back needs no key, but the service still has to accept it.
+  const again = invoke("connect", back);
+  assert.deepEqual(checks[1].args, [
+    "pukukey",
+    "puku-ai-2.7",
+    "synthetic-puku",
+  ]);
+  assert.equal(writes.at(-1).provider, "here");
+  checks[1].resolve();
+  await again;
+  assert.equal(writes.at(-1).provider, "pukukey");
+});
+
+test("removing an earlier key leaves the AI in use alone", () => {
+  const initial = {
+    provider: "chatgpt",
+    autoListen: true,
+    pukuSecret: secretOf("puku"),
+    deepseekSecret: secretOf("deep"),
+  };
+  const { writes, invoke } = session(initial);
+  invoke("forgetKey", "pukukey");
+  const [saved] = writes;
+  assert.equal(saved.pukuSecret, undefined);
+  assert.equal(saved.deepseekSecret, initial.deepseekSecret);
+  assert.equal(saved.provider, "chatgpt");
+  assert.equal(saved.autoListen, true);
+  assert.deepEqual(
+    earlier(saved, {}, "chatgpt").map((one) => one.connection),
+    ["deepseek"],
+  );
+  invoke("forgetKey", "constructor");
+  assert.equal(writes.length, 1);
+});
+
+test("a key that the voice uses too can’t be removed under it", () => {
+  const { writes, invoke } = session({
+    voiceModel: "openai",
+    secret: secretOf("sk-voice"),
+  });
+  assert.throws(() => invoke("forgetKey", "openai"), /Your voice uses this/);
+  assert.deepEqual(writes, []);
+});
+
+test("going back never starts a live conversation nobody chose there", () => {
+  const google = { geminiSecret: secretOf("AIza") };
+  const [first] = earlier(google, {}, "chatgpt");
+  assert.equal(first.connection, "google");
+  const live = { ...google, models: { gemini: "gemini-4-live" } };
+  assert.equal(earlier(live, {}, "chatgpt")[0].connection, "gemini");
+  const both = {
+    ...google,
+    models: { ...live.models, google: "gemini-4-neon" },
+  };
+  assert.equal(earlier(both, {}, "chatgpt")[0].connection, "google");
+  // A model that's gone since then can't be chosen again.
+  const old = { ...google, models: { gemini: "gemini-2-live" } };
+  assert.equal(earlier(old, {}, "chatgpt")[0].model, defaults.gemini);
+  assert.deepEqual(earlier(both, {}, "gemini"), []);
+});
+
+test("an earlier server is tested again before it replaces the AI", async () => {
+  const initial = {
+    provider: "chatgpt",
+    customBaseUrl: "https://ai.example.com/v1",
+    customSecret: secretOf("https://ai.example.com/v1\nserver-key"),
+    models: { custom: "vision" },
+  };
+  const [{ connection, model }] = earlier(initial, {}, "chatgpt");
+  const { checks, writes, invoke } = session(initial);
+  const blind = invoke("connect", { connection, model });
+  assert.equal(checks[0].args[0], initial.customBaseUrl);
+  assert.equal(checks[0].args[1], "server-key");
+  checks[0].resolve({ models: [{ id: "vision", sees: false }] });
+  await assert.rejects(blind, /Can’t see pictures/);
+  assert.deepEqual(writes, []);
+  const back = invoke("connect", { connection, model });
+  checks[1].resolve({ models: [{ id: "vision", sees: true }] });
+  await back;
+  assert.equal(writes[0].provider, "custom");
+  assert.equal(writes[0].customSecret, initial.customSecret);
+  // Removing it takes the address too.
+  const other = session(initial);
+  other.invoke("forgetKey", "custom");
+  assert.equal(other.writes[0].customSecret, undefined);
+  assert.deepEqual(earlier(other.writes[0], {}, "chatgpt"), []);
 });
 
 test("an entered key is checked and used although Windows has one too", async () => {

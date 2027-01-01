@@ -45,11 +45,13 @@ function around({ width, height }, { x, y }, patch) {
     height: h,
   };
 }
-function region(frame, step, marker, area) {
+function region(frame, step, marker, area, patch) {
   const image = nativeImage.createFromDataURL(frame);
   const { width, height } = image.getSize();
   if (!width || !height) throw Error("Cannot check the current screen.");
-  const place = placeOf({ width, height }, step, area);
+  const place = patch
+    ? around({ width, height }, step, patch)
+    : placeOf({ width, height }, step, area);
   if (!place) return image;
   if (marker) {
     marker.x =
@@ -95,6 +97,31 @@ function patchMatches(old, current, step, area, except) {
     )
       return false;
   return true;
+}
+// How much of that patch differs and where, as numbers for finding a problem.
+function difference(old, current, step, area) {
+  const a = region(old, step, null, area),
+    b = region(current, step, null, area);
+  const { width, height } = a.getSize();
+  const first = a.toBitmap(),
+    second = b.toBitmap();
+  if (!first.length || first.length !== second.length) return { size: false };
+  let pixels = 0,
+    left = width,
+    top = height,
+    right = 0,
+    bottom = 0;
+  for (let i = 0; i < first.length; i += 4) {
+    if (!differs(first, second, i)) continue;
+    const x = (i / 4) % width,
+      y = Math.floor(i / 4 / width);
+    pixels++;
+    left = Math.min(left, x);
+    right = Math.max(right, x + 1);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y + 1);
+  }
+  return { pixels, of: [width, height], box: [left, top, right, bottom] };
 }
 const apart = (a, b, i) =>
   Math.abs(a[i] - b[i]) +
@@ -283,10 +310,17 @@ const wait = 24000;
 // A click that was already on its way shouldn't answer a new question.
 const settle = 400;
 
-function pictureOf(step, frame, item) {
+function pictureOf(step, frame, { item, again, kind }) {
   if (step.action.includes("click")) {
     const marker = {};
-    const picture = region(frame, step, marker).toDataURL();
+    // Show the command as well, not only the button under it.
+    const picture = region(
+      frame,
+      step,
+      marker,
+      undefined,
+      again && kind === "run" && { width: 480, height: 156 },
+    ).toDataURL();
     // Ring the whole control when its size is known.
     if (item) {
       const size = nativeImage.createFromDataURL(frame).getSize();
@@ -318,7 +352,6 @@ function approve(
   proposal,
   tr,
   {
-    locale = "en",
     display,
     anchor,
     globalKeys = true,
@@ -335,7 +368,7 @@ function approve(
   const mac = process.platform === "darwin";
   const keys = globalKeys ? (mac ? "⌘ ⇧ Return" : "Ctrl + Shift + Enter") : "";
   const words = question(proposal, tr, { voice: !!listen, keys });
-  const { picture, marker } = pictureOf(step, frame, proposal.item);
+  const { picture, marker } = pictureOf(step, frame, proposal);
   return new Promise((resolve) => {
     const { workArea } = display || screen.getPrimaryDisplay();
     const { x, y, height } = workArea;
@@ -376,13 +409,14 @@ function approve(
       event.senderFrame === panel.webContents.mainFrame;
     const respond = (event, answer) => {
       if (!trusted(event)) return;
-      onClick?.(answer === true);
+      const all = answer === "again" && !!proposal.again;
+      onClick?.(answer === true || all);
       if (answer === "stop") {
         finish(false, "stop");
         onStop?.();
-      } else if (answer !== true) finish(false, "no");
+      } else if (answer !== true && !all) finish(false, "no");
       else if (read && performance.now() - ready >= settle)
-        finish(true, "allow");
+        finish(true, "allow", all);
     };
     const reached = (event) => {
       if (trusted(event)) read = true;
@@ -429,30 +463,30 @@ function approve(
             panel.isDestroyed() || panel.webContents.send("level", value),
         });
     };
-    const finish = (answer = false, why = "gone") => {
+    const finish = (answer = false, why = "gone", again = false) => {
       if (pending !== panel) return;
       pending = null;
       clearTimeout(timer);
       signal.removeEventListener("abort", cancel);
-      ipcMain.off("opensky:review", respond);
-      ipcMain.off("opensky:painted", painted);
-      ipcMain.off("opensky:read", reached);
+      ipcMain.off("tb:review", respond);
+      ipcMain.off("tb:painted", painted);
+      ipcMain.off("tb:read", reached);
       if (registered) globalShortcut.unregister(shortcut);
       voice?.close();
       if (!panel.isDestroyed()) panel.destroy();
       if (ready) onVisible?.(false);
       const allowed = answer && !!ready && !signal.aborted;
       onEnd?.(allowed ? "allow" : why, words);
-      resolve(allowed);
+      resolve(allowed && again ? "again" : allowed);
     };
     const cancel = () => finish(false);
     pending = panel;
     counter++;
     const timer = setTimeout(() => finish(false, "timeout"), wait);
     signal.addEventListener("abort", cancel, { once: true });
-    ipcMain.on("opensky:review", respond);
-    ipcMain.on("opensky:painted", painted);
-    ipcMain.on("opensky:read", reached);
+    ipcMain.on("tb:review", respond);
+    ipcMain.on("tb:painted", painted);
+    ipcMain.on("tb:read", reached);
     panel.webContents.once("preload-error", cancel);
     panel.on("closed", cancel);
     panel.webContents.once("render-process-gone", cancel);
@@ -467,7 +501,6 @@ function approve(
         if (pending !== panel) return;
         panel.webContents.send("proposal", {
           ...words,
-          locale,
           picture,
           marker,
           platform: process.platform,
@@ -484,6 +517,7 @@ function approve(
 module.exports = {
   approve,
   patchMatches,
+  difference,
   leftText,
   smallChange,
   movement,

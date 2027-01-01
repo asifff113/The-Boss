@@ -24,10 +24,9 @@ const { getDefaultAutoSelectFamilyAttemptTimeout } = require("node:net");
 const { getCACertificates } = require("node:tls");
 const assert = require("node:assert/strict");
 const { twoScreens } = require("./screen-fixture");
-const { translate } = require("../app/i18n");
 const fs = require("node:fs");
 const dir = fs.mkdtempSync(
-  require("node:path").join(require("node:os").tmpdir(), "opensky-test-"),
+  require("node:path").join(require("node:os").tmpdir(), "tb-test-"),
 );
 app.setPath("userData", dir);
 // Keep a login entry out of the real desktop config while the smoke test runs.
@@ -37,8 +36,8 @@ app.getPreferredSystemLanguages = () => ["en-US"];
 delete process.env.OPENAI_API_KEY;
 delete process.env.AI_GATEWAY_API_KEY;
 delete process.env.DEEPSEEK_API_KEY;
-process.env.OPENSKY_CUSTOM_API_KEY = "synthetic-gateway-key";
-process.env.OPENSKY_CUSTOM_BASE_URL = "https://gateway.example.com/team/v1/";
+process.env.TB_CUSTOM_API_KEY = "synthetic-gateway-key";
+process.env.TB_CUSTOM_BASE_URL = "https://gateway.example.com/team/v1/";
 delete process.env.OPENROUTER_API_KEY;
 delete process.env.TRUSTEDROUTER_API_KEY;
 delete process.env.GEMINI_API_KEY;
@@ -59,7 +58,7 @@ if (process.platform === "darwin") {
 }
 // The screen is simulated here. Don’t ask GNOME to share the real one.
 delete process.env.WAYLAND_DISPLAY;
-delete process.env.OPENSKY_WAYLAND_LOCAL;
+delete process.env.TB_WAYLAND_LOCAL;
 // Linux test machines have no system key store. Simulate one that starts locked
 // so setup can show that no key is saved until it opens.
 const store = { locked: process.platform === "linux" };
@@ -75,7 +74,7 @@ if (process.platform === "linux")
         .toString(),
   });
 // Speech servers are simulated here. npm run test:whisper runs the real one.
-process.env.OPENSKY_WHISPER_PORT = "8178";
+process.env.TB_WHISPER_PORT = "8178";
 if (process.platform === "linux") {
   const probe = require("node:path").join(__dirname, "smoke-wayland.js");
   for (const scenario of ["stale-hyprland", "no-display", "niri"]) {
@@ -86,7 +85,7 @@ if (process.platform === "linux") {
     );
     assert.equal(status, scenario === "niri" ? 0 : 1, scenario + "\n" + stderr);
     if (scenario === "niri") assert.match(stdout, /Local commands only/);
-    else assert.match(stderr, /OPENSKY_WAYLAND_LOCAL requires/);
+    else assert.match(stderr, /TB_WAYLAND_LOCAL requires/);
   }
   console.log("Wayland local-only startup passed");
 }
@@ -112,12 +111,13 @@ const thinking = { turn: null };
     async ask(...args) {
       const { turn } = thinking;
       if (!turn) return super.ask(...args);
+      turn.asked = args[0];
       this.status("Thinking…");
       if (!(await this.frame())) return turn.looked.reject(Error("No frame"));
       turn.looked.resolve();
       await turn.answer.promise;
       try {
-        await this.act([{ action: "wait" }]);
+        turn.said = await this.act(turn.steps ?? [{ action: "wait" }]);
         turn.acted.resolve(turn.visible());
         this.done("Waited");
       } catch (error) {
@@ -198,7 +198,7 @@ function checkCompactBounds(bar) {
 }
 
 require("../app/main");
-assert.equal(process.env.OPENSKY_CUSTOM_API_KEY, undefined);
+assert.equal(process.env.TB_CUSTOM_API_KEY, undefined);
 app
   .whenReady()
   .then(async () => {
@@ -264,7 +264,7 @@ app
     // session hidden. An explicit second launch in the same mode reveals it.
     bar.hide();
     const secondLaunch = (args, waylandOnly) =>
-      app.emit("second-instance", {}, ["opensky", ...args], dir, {
+      app.emit("second-instance", {}, ["tb", ...args], dir, {
         waylandOnly,
       });
     secondLaunch(["--login"], false);
@@ -294,7 +294,7 @@ app
       assert.equal(art.getSize().width, 1024);
       assert(
         dockImage?.toBitmap().equals(art.toBitmap()),
-        "Expected Opensky's app artwork in the Dock",
+        "Expected TB's app artwork in the Dock",
       );
       await run('sky.invoke("set", "show", "bar")');
       await until(() => !app.dock.isVisible(), "menu bar only");
@@ -325,7 +325,6 @@ app
       "ai",
       "switch",
       "voice",
-      "language",
       "ask",
       "access",
       "shortcut",
@@ -629,11 +628,7 @@ app
     assert.equal(before.startedAtLogin, false);
     await open("main");
     if (process.platform === "linux") {
-      const entry = require("node:path").join(
-        xdg,
-        "autostart",
-        "opensky.desktop",
-      );
+      const entry = require("node:path").join(xdg, "autostart", "tb.desktop");
       await run(row("Open at login") + ".click()");
       await check("prefs.startAtLogin === true");
       assert.match(fs.readFileSync(entry, "utf8"), / --login$/m);
@@ -945,7 +940,7 @@ app
       check(
         `$("sheet").dataset.kind === "notice" && $("sheet").innerText.includes(${JSON.stringify(text)})`,
       );
-    // Opensky says that it updates itself before it asks GitHub anything. The
+    // TB says that it updates itself before it asks GitHub anything. The
     // message never covers Settings or what someone is typing.
     {
       const shown = `!$("sheet").hidden && $("sheet").dataset.kind === "offer"`;
@@ -1013,13 +1008,13 @@ app
       // process promise too. A second check can then finish normally.
       updates.latest = async () => null;
       const first = updates.check();
-      await notice("Opensky is up to date");
+      await notice("TB is up to date");
       await run("openSettings()");
       await until(() => !updates.checking, "closing the update notice");
       await first;
       await run("closeSettings()");
       const second = updates.check();
-      await notice("Opensky is up to date");
+      await notice("TB is up to date");
       await run('$("sheet").querySelector(".pri").click()');
       await until(() => !updates.checking, "answering the update notice");
       await second;
@@ -1144,7 +1139,7 @@ app
         Math.hypot(...offset) < 74,
         "Pointer started too far from its target: " + offset,
       );
-    // Opensky's own pointer: one at a time, with its tip on the exact place.
+    // TB's own pointer: one at a time, with its tip on the exact place.
     overlay.webContents.send("mark", { action: "pointer", x: 100, y: 100 });
     overlay.webContents.send("mark", { action: "pointer", x: 500, y: 400 });
     overlay.webContents.send("mark", { action: "tap" });
@@ -1195,7 +1190,7 @@ app
       await waitForLabel("Test" + i);
       times.push(performance.now() - begin);
     }
-    if (process.env.OPENSKY_SAMPLE_TIMES)
+    if (process.env.TB_SAMPLE_TIMES)
       logTiming(
         JSON.stringify({ labelMs: times.map((t) => Number(t.toFixed(3))) }),
       );
@@ -1223,8 +1218,6 @@ app
     await run(
       'sky.invoke("connect", { connection: "here", model: "qwen3-vl-2b" })',
     );
-    await run('sky.invoke("set", "language", "ar")');
-    await check('input.lang === "ar" && prefs.language === "ar"');
     assert.equal((await prefs()).pointerMode, "controller");
 
     // The renderer and the frameless native window must agree on the size.
@@ -1315,8 +1308,7 @@ app
       ),
       "rtl",
     );
-    await run('sky.invoke("set", "language", "auto")');
-    console.log("Language selection and RTL labels passed");
+    console.log("Right-to-left labels passed");
 
     // Speech that isn’t running yet says so, and typing still works.
     {
@@ -1403,11 +1395,19 @@ app
           const cursor = screen.getCursorScreenPoint;
           const transcript = Promise.withResolvers();
           const keys = [];
-          // The transcript stays pending, so send the full 1.2 seconds of
-          // silence in 20 ms blocks before checking the handoff.
-          const speak = () => {
-            for (let i = 0; i < 4 + 60; i++)
-              ipcMain.emit("audio", {}, Buffer.alloc(640, i < 4 ? 8 : 0));
+          // The transcript stays pending, so send more silence than
+          // TB waits for, in 20 ms blocks, before checking the handoff.
+          const speak = (id) => {
+            for (let i = 0; i < 4 + 120; i++)
+              ipcMain.emit(
+                "audio",
+                {
+                  sender: bar.webContents,
+                  senderFrame: bar.webContents.mainFrame,
+                },
+                Buffer.alloc(640, i < 4 ? 8 : 0),
+                id,
+              );
           };
           try {
             driver.press = (key) => keys.push(key);
@@ -1468,14 +1468,15 @@ app
             target.focus();
             secondLaunch([], false);
             bar.once("hide", () => target.focus());
-            assert(await run('sky.invoke("voice")'));
+            const spoken = await run('sky.invoke("voice")');
+            assert(spoken);
             assert(bar.isVisible() && !bar.isFocused());
             assert(target.isFocused());
 
             // Hold transcription open while the user returns to the bar.
             driver.typing = () => false;
             screen.getCursorScreenPoint = () => ({ x: 1, y: 1 });
-            speak();
+            speak(spoken.id);
             await check('said === "Working"');
             secondLaunch([], false);
             assert(bar.isFocused());
@@ -1621,6 +1622,18 @@ app
         }
         thinking.turn = null;
         await run('sky.send("stop")');
+      }
+      if (process.platform === "win32") {
+        await require("./smoke-paste")({ bar, driver, send, check, thinking });
+        await require("./smoke-draw")({
+          bar,
+          driver,
+          run,
+          send,
+          check,
+          until,
+          thinking,
+        });
       }
     } finally {
       thinking.turn = null;
@@ -1818,7 +1831,7 @@ app
         await until(() => displayAnswers.length === 3, "a refusal");
         assert.equal(displayAnswers[2], null);
         await check(
-          'window.shareError === "Opensky couldn’t see the screen." && !opening',
+          'window.shareError === "TB couldn’t see the screen." && !opening',
         );
       } finally {
         screen.getAllDisplays = all;
@@ -1907,38 +1920,13 @@ app
       await run("closeSettings()");
       console.log("Revoked access shows in Settings");
     }
-    // The bar and its settings follow the language of the computer.
-    for (const [locale, ask, language] of [
-      ["ko-KR", "Opensky에 요청하세요…", "ko"],
-      ["zh-Hans", translate("zh-Hans", "Ask Opensky…"), "zh-Hans"],
-      ["zh-Hant", translate("zh-Hant", "Ask Opensky…"), "zh-Hant"],
-    ]) {
-      await run(
-        `setUiLanguage("${locale}"); prefs.locale = "${locale}"; applyPrefs(prefs)`,
-      );
-      await check(
-        `document.documentElement.lang === "${language}" && input.placeholder === ${JSON.stringify(ask)}`,
-      );
-      await run('openSettings("main")');
-      await check(
-        "panel.scrollWidth <= panel.clientWidth && !/Your AI|Ask before/.test(panel.innerText)",
-      );
-      if (language === "zh-Hant") {
-        await run('openSettings("commands")');
-        await check(
-          'panel.innerText.includes("錄影秒數") && panel.scrollWidth <= panel.clientWidth',
-        );
-      }
-      await run("closeSettings()");
-    }
-    console.log("Korean and Chinese bar and settings passed");
     // Quit is in the menu. Only an entry the menu offers can do something.
     const { Presence, entries } = require("../app/presence");
     assert.equal(
       entries({ tr: (text) => text, keys: [], settings: true }).at(-1).id,
       "quit",
     );
-    // Every window has to close first. One that refuses keeps Opensky running.
+    // Every window has to close first. One that refuses keeps TB running.
     const quitting = new Promise((resolve) =>
       app.once("will-quit", (event) => {
         event.preventDefault();
