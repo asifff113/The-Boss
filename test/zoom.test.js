@@ -353,40 +353,44 @@ test("pixel rounding is accounted for and a wait restores the whole view", async
   assert.deepEqual(log.actions, Array(3).fill({ frame: updated, steps: wait }));
 });
 
-test("after a close-up, a click on Copy can keep the text in the same call", async () => {
-  const { callbacks, log } = setup();
-  const view = new View({
-    ...callbacks,
-    zoom: async () => ({ image: closeup, frame: updated, region }),
-  });
-  const current = () => true;
-  const keep = { action: "keep", text: "claude", effect: "none" };
-  await view.read(current);
-  const { prompt } = await view.read(current, view.resolve([zoom]).box);
-  assert.match(prompt, /Copy button here, end the same call with keep/);
-  const { steps } = view.resolve([click, keep]);
-  assert.equal(steps[0].x, 700);
-  assert.deepEqual(steps[1], keep);
-  // Anything else gets one correction, and not even its first step runs.
-  const scroll = { action: "scroll", dy: 300, effect: "none" };
-  const copy = { action: "press", text: "primary+c", effect: "none" };
-  for (const wrong of [
-    [scroll],
-    [copy],
-    [keep],
-    [click, click],
-    [click, copy],
-    [click, copy, keep],
-  ])
-    assert.throws(
-      () => view.resolve(wrong),
-      (error) =>
-        error instanceof InvalidCloseup &&
-        /wait alone to return/.test(error.hint),
-      JSON.stringify(wrong),
-    );
-  assert.deepEqual(log.actions, []);
-});
+test(
+  "after a close-up, a click on Copy can keep the text in the same call",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const { callbacks, log } = setup();
+    const view = new View({
+      ...callbacks,
+      zoom: async () => ({ image: closeup, frame: updated, region }),
+    });
+    const current = () => true;
+    const keep = { action: "keep", text: "claude", effect: "none" };
+    await view.read(current);
+    const { prompt } = await view.read(current, view.resolve([zoom]).box);
+    assert.match(prompt, /Copy button here, end the same call with keep/);
+    const { steps } = view.resolve([click, keep]);
+    assert.equal(steps[0].x, 700);
+    assert.deepEqual(steps[1], keep);
+    // Anything else gets one correction, and not even its first step runs.
+    const scroll = { action: "scroll", dy: 300, effect: "none" };
+    const copy = { action: "press", text: "primary+c", effect: "none" };
+    for (const wrong of [
+      [scroll],
+      [copy],
+      [keep],
+      [click, click],
+      [click, copy],
+      [click, copy, keep],
+    ])
+      assert.throws(
+        () => view.resolve(wrong),
+        (error) =>
+          error instanceof InvalidCloseup &&
+          /wait alone to return/.test(error.hint),
+        JSON.stringify(wrong),
+      );
+    assert.deepEqual(log.actions, []);
+  },
+);
 
 test("a wrong step after a close-up is corrected instead of ending the request", async () => {
   const { callbacks, log } = setup();

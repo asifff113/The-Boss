@@ -1401,3 +1401,117 @@ test("open aliases resolve to listed programs and still run without review", () 
     assert.equal(needsReview(step), false, text);
   }
 });
+
+test("onDispatch runs at most once when native press falls back to pointer", async () => {
+  const sendButton = {
+    ...button,
+    id: "send-id",
+    name: "Send",
+  };
+  for (const reply of ["pointer", "changed-alike"]) {
+    let calls = 0;
+    const guard = new Guard({
+      bounds: () => bounds,
+      access: {
+        focus: async () => ({
+          window: "private-window",
+          frame: { x: 0, y: 0, width: 1200, height: 800 },
+        }),
+        close() {},
+        run: async (cmd, arg) => {
+          if (cmd === "press")
+            return reply === "pointer" ? "pointer" : "changed";
+          if (cmd === "matches")
+            return reply === "changed-alike" && arg?.alike === true;
+          return null;
+        },
+      },
+      read: async () => "before",
+      patchMatches: () => true,
+      approve: async () => ({ clicks: 0, strokes: 0 }),
+      reviewMode: () => "never",
+      front: () => ({ id: "fixture.exe" }),
+      inFront: () => "private-window",
+      clicks: () => 0,
+      strokes: () => 0,
+      delay: noop,
+    });
+    guard.observation = {
+      frame: "before",
+      map: Promise.resolve(controlMap(view(sendButton), bounds)),
+      focus: Promise.resolve({
+        window: "private-window",
+        frame: { x: 0, y: 0, w: 1000, h: 1000 },
+      }),
+    };
+    const before = await guard.before(
+      { action: "click", x: 500, y: 500, effect: "send" },
+      noop,
+      {
+        onDispatch: () => {
+          calls++;
+        },
+      },
+    );
+    assert.equal(Boolean(before.pressed), false, reply);
+    assert.equal(typeof before.dispatch, "function", reply);
+    before.dispatch();
+    assert.equal(calls, 1, reply);
+  }
+});
+
+test("onDispatch remains retryable if saving the pending record throws", async () => {
+  const sendButton = { ...button, id: "send-id", name: "Send" };
+  let calls = 0;
+  let shouldFail = true;
+  const guard = new Guard({
+    bounds: () => bounds,
+    access: {
+      focus: async () => ({
+        window: "private-window",
+        frame: { x: 0, y: 0, width: 1200, height: 800 },
+      }),
+      close() {},
+      run: async (cmd) => (cmd === "press" ? "pointer" : false),
+    },
+    read: async () => "before",
+    patchMatches: () => true,
+    approve: async () => ({ clicks: 0, strokes: 0 }),
+    reviewMode: () => "never",
+    front: () => ({ id: "fixture.exe" }),
+    inFront: () => "private-window",
+    clicks: () => 0,
+    strokes: () => 0,
+    delay: noop,
+  });
+  guard.observation = {
+    frame: "before",
+    map: Promise.resolve(controlMap(view(sendButton), bounds)),
+    focus: Promise.resolve({
+      window: "private-window",
+      frame: { x: 0, y: 0, w: 1000, h: 1000 },
+    }),
+  };
+  await assert.rejects(
+    guard.before({ action: "click", x: 500, y: 500, effect: "send" }, noop, {
+      onDispatch: () => {
+        calls++;
+        if (shouldFail) throw Error("save failed");
+      },
+    }),
+    /save failed/,
+  );
+  assert.equal(calls, 1);
+  shouldFail = false;
+  const before = await guard.before(
+    { action: "click", x: 500, y: 500, effect: "send" },
+    noop,
+    {
+      onDispatch: () => {
+        calls++;
+      },
+    },
+  );
+  before.dispatch();
+  assert.equal(calls, 2);
+});

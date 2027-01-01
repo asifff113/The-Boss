@@ -100,6 +100,17 @@ jobs:
           else
             "${run[@]}"
           fi
+      - name: Verify Windows restart recovery with real Electron, safeStorage and fixture app
+        if: >-
+          runner.os == 'Windows' && runner.arch == 'X64' &&
+          runner.environment == 'github-hosted' &&
+          github.repository == 'asifff113/The-Boss' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+           (github.event_name == 'pull_request' && github.base_ref == 'main' &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)))
+        timeout-minutes: 8
+        run: npm run test:recovery:windows
       - name: Check isolated browser actions
         shell: bash
         run: |

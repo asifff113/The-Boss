@@ -230,3 +230,28 @@ test("window matching rejects handle-only, title-only, process-only, and duplica
     "ambiguous",
   );
 });
+
+test("records lastError consistently on every unreadable load path", (t) => {
+  const dir = makeTempDir(t);
+  const file = path.join(dir, "tasks.json");
+  const storage = fakeStorage();
+  const store = new TaskStore({ file, storage });
+
+  fs.writeFileSync(file, "");
+  assert.equal(store.load().reason, "empty_or_invalid");
+  assert.equal(store.lastError, "empty_or_invalid");
+
+  fs.writeFileSync(file, "{not json");
+  assert.equal(store.load().reason, "corrupt_json");
+  assert.equal(store.lastError, "corrupt_json");
+
+  fs.writeFileSync(file, "x".repeat(LIMITS.fileBytes + 1));
+  assert.equal(store.load().reason, "oversized");
+  assert.equal(store.lastError, "oversized");
+
+  assert.equal(store.save({ active: sampleTask() }).ok, true);
+  assert.equal(store.lastError, null);
+  const otherKeyStore = new TaskStore({ file, storage: fakeStorage() });
+  assert.equal(otherKeyStore.load().reason, "decrypt_failed");
+  assert.equal(otherKeyStore.lastError, "decrypt_failed");
+});
