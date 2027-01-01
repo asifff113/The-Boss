@@ -42,6 +42,7 @@ class VoiceSession {
     this.epoch = 0;
     this.speaking = false;
     this.since = null;
+    this.controller = new AbortController();
     this.reading = Promise.resolve();
     this.speech = new Speech(
       () => this.begin(),
@@ -83,6 +84,8 @@ class VoiceSession {
     this.id = undefined;
     this.turns++;
     this.since = null;
+    this.controller.abort();
+    this.controller = new AbortController();
     this.speech.reset();
     return true;
   }
@@ -92,6 +95,8 @@ class VoiceSession {
   flush() {
     this.turns++;
     this.since = null;
+    this.controller.abort();
+    this.controller = new AbortController();
     if (this.id !== undefined) this.speech.reset();
   }
 
@@ -138,16 +143,27 @@ class VoiceSession {
   }
 
   async deliver(id, utterance, epoch, turn, audio, pending) {
+    if (this.id !== id || this.turns !== turn) {
+      pending?.controller?.abort();
+      return;
+    }
+    const signal = this.controller.signal;
+    const cancel = () => pending?.controller?.abort();
+    if (pending?.controller)
+      signal.addEventListener("abort", cancel, { once: true });
     let text = "";
     try {
       // Speech has already asked for this clip. Its own result settles to
       // nothing when the recognizer failed, so wait for it and then check.
-      const read = pending?.result ?? this.transcribe(audio);
+      const read = pending?.result ?? this.transcribe(audio, signal);
       text = (await read)?.trim() ?? "";
       if (pending?.error) throw pending.error;
     } catch (error) {
-      if (this.id === id && this.turns === turn) this.onFailure(error);
+      if (this.id === id && this.turns === turn && !signal.aborted)
+        this.onFailure(error);
       return;
+    } finally {
+      if (pending?.controller) signal.removeEventListener("abort", cancel);
     }
     // A newer opening, a closed one, a flush, or work that moved on since.
     if (this.id !== id || this.turns !== turn || !text) return;

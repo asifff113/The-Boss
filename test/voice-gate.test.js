@@ -184,3 +184,167 @@ test("the classifier needs more than a verb, and never a question about the room
   assert.equal(directed(state, "TB open the file"), true);
   assert.equal(directed(state, "TB is really fast"), false);
 });
+
+test("established conversation accepts independent desktop commands after Done and after a pause", () => {
+  const established = {
+    active: false,
+    lastAt: now - 1500,
+    session: {
+      acceptedCount: 1,
+      lastAcceptedAt: now - 4000,
+      lastCompletedAt: now - 1500,
+      lastRejectedAt: undefined,
+      sideTalkCount: 0,
+      lastCommand: "Open Notepad",
+    },
+  };
+  // Immediately after Done
+  const second = run("Open Calculator", established);
+  assert.equal(second.accept, true);
+  assert.equal(second.method, "conversation");
+  assert.equal(second.text, "Open Calculator");
+
+  // After a 35-second pause (beyond the 20 s followFor window)
+  const afterPause = {
+    ...established,
+    now: now + 35_000,
+    lastAt: now,
+    session: {
+      ...established.session,
+      acceptedCount: 2,
+      lastAcceptedAt: now - 1000,
+      lastCompletedAt: now,
+    },
+  };
+  const third = run("Scroll down", afterPause);
+  assert.equal(third.accept, true);
+  assert.equal(third.method, "conversation");
+  assert.equal(third.text, "Scroll down");
+
+  // Natural follow-ups and corrections also work in the established session
+  assert.equal(run("Then open Notepad", afterPause).accept, true);
+  assert.equal(run("Actually make it green instead", afterPause).accept, true);
+
+  // Even during an established conversation, side talk and vague imperatives are rejected
+  for (const rejected of [
+    "open the other tab",
+    "open the file",
+    "click that",
+    "stop",
+    "Stop the video",
+    "Could you open Calculator?",
+    "Can you pass me the charger",
+    "Hey John, open Calculator",
+    "What time is it",
+    "he said open calculator",
+  ]) {
+    const verdict = run(rejected, established);
+    assert.equal(verdict.accept, false, rejected);
+    assert.notEqual(verdict.confirm, true, rejected);
+  }
+});
+
+test("same words in ambiguous context leave the task alone and offer voice confirmation", () => {
+  // Same words "Open Calculator" right after room side conversation -> ambiguous
+  const afterSideTalk = {
+    active: false,
+    lastAt: now - 5000,
+    session: {
+      acceptedCount: 1,
+      lastAcceptedAt: now - 6000,
+      lastCompletedAt: now - 5000,
+      lastRejectedAt: now - 2000,
+      sideTalkCount: 1,
+      lastCommand: "Open Notepad",
+    },
+  };
+  const ambiguous = run("Open Calculator", afterSideTalk);
+  assert.equal(ambiguous.accept, false);
+  assert.equal(ambiguous.confirm, true);
+  assert.equal(ambiguous.text, "Open Calculator");
+  assert.match(ambiguous.prompt, /Open Calculator/);
+
+  // Same words while TB is busy working -> ambiguous (leaves active task intact)
+  const whileBusy = {
+    active: true,
+    lastAt: now - 2000,
+    session: {
+      acceptedCount: 1,
+      lastAcceptedAt: now - 2000,
+      lastCompletedAt: undefined,
+      lastRejectedAt: undefined,
+      sideTalkCount: 0,
+      lastCommand: "Open Notepad",
+    },
+  };
+  const busyVerdict = run("Open Calculator", whileBusy);
+  assert.equal(busyVerdict.accept, false);
+  assert.equal(busyVerdict.confirm, true);
+
+  // Same words with no session context at all -> rejected (verb/app alone is never enough)
+  const noSession = run("Open Calculator", {
+    active: false,
+    lastAt: undefined,
+    session: null,
+  });
+  assert.equal(noSession.accept, false);
+  assert.notEqual(noSession.confirm, true);
+
+  // Hands-free voice confirmation accepts or declines without the mouse
+  const confirm = { until: now + 10000, text: "Open Calculator" };
+  assert.deepEqual(run("Yes", { ...afterSideTalk, confirm }), {
+    accept: true,
+    method: "confirm",
+    text: "Open Calculator",
+    reason: "confirmed",
+  });
+  assert.equal(run("Do it", { ...afterSideTalk, confirm }).method, "confirm");
+  assert.deepEqual(run("No", { ...afterSideTalk, confirm }), {
+    accept: false,
+    clearConfirm: true,
+    reason: "confirm-declined",
+  });
+  assert.equal(
+    run("Not you", { ...afterSideTalk, confirm }).clearConfirm,
+    true,
+  );
+  // Side talk never accidentally confirms a pending prompt
+  assert.equal(
+    run("Can you pass me the charger", { ...afterSideTalk, confirm }).accept,
+    false,
+  );
+  // Expiry drops confirmation cleanly
+  assert.equal(
+    run("Yes", { ...afterSideTalk, confirm: { ...confirm, until: now - 1 } })
+      .accept,
+    false,
+  );
+  // Explicit "Hey TB" still works immediately even during room chatter
+  const wakeDuringChatter = run("Hey TB, open Calculator", {
+    ...afterSideTalk,
+    wakeEnabled: true,
+  });
+  assert.equal(wakeDuringChatter.accept, true);
+  assert.equal(wakeDuringChatter.method, "wake");
+  assert.equal(wakeDuringChatter.text, "open Calculator");
+});
+
+test("bare particles and unaddressed stop never count as corrections or commands", () => {
+  const established = {
+    active: true,
+    lastAt: now - 1000,
+    session: {
+      acceptedCount: 1,
+      lastAcceptedAt: now - 1000,
+      lastCompletedAt: undefined,
+      lastRejectedAt: undefined,
+      sideTalkCount: 0,
+      lastCommand: "Scroll down",
+    },
+  };
+  for (const text of ["no", "wait", "sorry", "actually", "stop", "Stop!"]) {
+    const verdict = run(text, established);
+    assert.equal(verdict.accept, false, text);
+  }
+  assert.equal(run("TB, stop", established).accept, true);
+});

@@ -50,6 +50,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { setDefaultAutoSelectFamilyAttemptTimeout } = require("node:net");
 const {
   instructions: languageInstructions,
+  quickCommand,
   spokenStop,
 } = require("./languages");
 const {
@@ -60,6 +61,7 @@ const {
   longPause,
   validate,
   spoken,
+  withoutCommandPrefix,
 } = require("./commands");
 const { saveFile } = require("./save-file");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
@@ -101,6 +103,7 @@ const {
   gate: voiceGate,
   stopListening: spokenStopListening,
   answerFor,
+  confirmFor,
 } = require("./voice-gate");
 const { Voices, small } = require("./voices");
 const {
@@ -474,19 +477,36 @@ const hasLocalVoice = () =>
 const persistentState = () => ({
   now: Date.now(),
   armedUntil: persistentArmed,
-  wakeEnabled: config.wakeVoice === true,
+  // In persistent mode, "Hey TB" always stays available as an optional explicit
+  // way to address TB, even when wake-free follow-ups are enabled.
+  wakeEnabled: true,
   wakeUntil: persistentWakeUntil,
   wakeFree: config.wakeFree !== false,
   active: busy,
   lastAt: persistentLastSpoke,
   question: persistentQuestion,
+  confirm: persistentConfirm,
+  session: persistentSession,
 });
+function freshPersistentSession() {
+  return {
+    acceptedCount: 0,
+    lastAcceptedAt: undefined,
+    lastCompletedAt: undefined,
+    lastRejectedAt: undefined,
+    sideTalkCount: 0,
+    lastCommand: "",
+  };
+}
 let persistentArmed = 0,
   persistentWakeUntil = 0,
   persistentLastSpoke = 0,
   persistentQuestion = null,
+  persistentConfirm = null,
+  persistentSession = freshPersistentSession(),
   persistentFailures = 0,
-  persistentWakeTimer;
+  persistentWakeTimer,
+  persistentConfirmTimer;
 // A privacy-sensitive state: reviews, setup, lessons and restart recovery. No
 // sentence is dispatched, and anything still being read is dropped.
 function sensitive() {
@@ -501,6 +521,13 @@ function clearWakeWindow() {
   clearTimeout(persistentWakeTimer);
   persistentWakeTimer = undefined;
   persistentWakeUntil = 0;
+}
+function clearPersistentConfirm(clearNote = false) {
+  clearTimeout(persistentConfirmTimer);
+  persistentConfirmTimer = undefined;
+  const had = !!persistentConfirm;
+  persistentConfirm = null;
+  if (clearNote && had) ui("listening-note", "");
 }
 function syncPersistent() {
   if (!persistentMic.open) return;
@@ -520,8 +547,10 @@ function endPersistent(
 ) {
   if (!persistentMic.stop(id)) return;
   clearWakeWindow();
+  clearPersistentConfirm(true);
   persistentArmed = 0;
   persistentQuestion = null;
+  persistentSession = freshPersistentSession();
   persistentFailures = 0;
   ui("listening-off", { id, reason, message });
   if (!busy && !voice && !wakeCapture) presence?.setToolTip("TB");
@@ -530,14 +559,12 @@ function endPersistent(
 // the first click works with the wake phrase turned off.
 async function startPersistent() {
   if (persistentMic.open) {
-    persistentArmed = Date.now() + 20000;
-    clearWakeWindow();
-    ui("listening-armed", true);
+    const now = Date.now();
     return {
       id: persistentMic.id,
       rate: wakeRate,
       persistent: true,
-      armed: true,
+      armed: persistentArmed > now || persistentWakeUntil > now,
       wake: config.wakeVoice === true,
       wakeFree: config.wakeFree !== false,
     };
@@ -572,9 +599,11 @@ async function startPersistent() {
   }
   if (persistentMic.open) return;
   const id = persistentMic.start(epoch);
-  // Explicit arming for exactly one utterance.
+  // Explicit arming for the initial utterance.
   persistentArmed = Date.now() + 20000;
   clearWakeWindow();
+  clearPersistentConfirm();
+  persistentSession = freshPersistentSession();
   persistentFailures = 0;
   const state = {
     id,
@@ -588,6 +617,17 @@ async function startPersistent() {
   presence?.setToolTip(persistentTooltip());
   return state;
 }
+const sideTalkReasons = new Set([
+  "side-talk",
+  "not-addressed",
+  "incidental-stop",
+  "quoted",
+  "overlap",
+  "third-person",
+]);
+function stripAddressedName(text) {
+  return withoutCommandPrefix(text.replace(/^the boss\b[\s,:;-]+/i, ""));
+}
 // One final local transcript. Only a sentence the gate accepts is routed, and
 // then through exactly the path a typed request and the wake listener use.
 function hearPersistent({ text, session }) {
@@ -597,11 +637,20 @@ function hearPersistent({ text, session }) {
   const verdict = voiceGate({
     text,
     state: persistentState(),
-    hooks: { wakeCommand },
+    hooks: {
+      wakeCommand,
+      knownCommand: (candidate) =>
+        !!shortcuts.match(candidate) ||
+        !!quickCommand(candidate) ||
+        drawing.clears(spoken(candidate)) ||
+        isWorkflow(candidate),
+      knownApps: () => startApps.names(),
+    },
   });
   // “Hey TB” (or “Hey TB, Hey TB”) opens/refreshes the eight-second window.
   if (verdict.wake && !verdict.accept) {
     clearWakeWindow();
+    clearPersistentConfirm(true);
     persistentWakeUntil = Date.now() + 8000;
     persistentArmed = 0;
     persistentWakeTimer = setTimeout(() => {
@@ -612,7 +661,39 @@ function hearPersistent({ text, session }) {
     persistentWakeTimer.unref?.();
     return ui("listening-armed", true);
   }
-  if (!verdict.accept) return;
+  if (verdict.clearConfirm) {
+    clearPersistentConfirm(true);
+    return;
+  }
+  // Ambiguous plausible request: leave any active task alone and ask for
+  // hands-free voice confirmation without opening a blocking dialog.
+  if (verdict.confirm && !verdict.accept) {
+    clearPersistentConfirm();
+    const prompt = tr("Did you mean “{command}”? Say yes to run it.", {
+      command: verdict.text,
+    });
+    const pending = {
+      text: verdict.text,
+      until: Date.now() + confirmFor,
+      prompt,
+    };
+    persistentConfirm = pending;
+    persistentConfirmTimer = setTimeout(() => {
+      if (persistentConfirm !== pending) return;
+      clearPersistentConfirm(true);
+    }, confirmFor);
+    persistentConfirmTimer.unref?.();
+    ui("listening-note", prompt);
+    return;
+  }
+  if (!verdict.accept) {
+    if (sideTalkReasons.has(verdict.reason)) {
+      persistentSession.lastRejectedAt = Date.now();
+      persistentSession.sideTalkCount++;
+    }
+    return;
+  }
+  clearPersistentConfirm(true);
   // One explicit utterance, then the arming is spent. The microphone stays on.
   if (verdict.method === "explicit") {
     persistentArmed = 0;
@@ -622,11 +703,18 @@ function hearPersistent({ text, session }) {
     clearWakeWindow();
     ui("listening-armed", false);
   }
+  const now = Date.now();
+  persistentLastSpoke = now;
+  persistentSession.acceptedCount++;
+  persistentSession.lastAcceptedAt = now;
+  persistentSession.sideTalkCount = 0;
+  persistentSession.lastCommand = verdict.text;
   if (spokenStopListening({ text: verdict.text, method: verdict.method })) {
     endPersistent(session, "stopped", tr("Microphone off"));
     return;
   }
-  if (spokenStop(verdict.text)) return stop();
+  if (spokenStop(verdict.text) || spokenStop(stripAddressedName(verdict.text)))
+    return stop();
   // Commands that are typed-only stay that way for speech.
   if (
     desktopCommand(verdict.text) ||
@@ -1730,7 +1818,10 @@ const updates = new Updates({
   app,
   shell,
   busy: () => busy || voice,
-  beforeRestart: () => stop(),
+  beforeRestart: () => {
+    endPersistent(persistentMic.id, "quit");
+    stop();
+  },
   // The bar asks, so the answer is one of its two buttons.
   ask: async ({ title, text, action }) => {
     await show();
@@ -1862,6 +1953,7 @@ function change(name, value) {
   if (["voiceMode", "wakeFree", "autoListen", "wakeVoice"].includes(name)) {
     persistentArmed = 0;
     clearWakeWindow();
+    clearPersistentConfirm(true);
     persistentQuestion = null;
     syncPersistent();
   }
@@ -2538,7 +2630,7 @@ function presenceState() {
     listening:
       waylandOnly || config.voice === false
         ? undefined
-        : voice || !!wakeCapture,
+        : voice || !!wakeCapture || persistentMic.open,
     updates: !waylandOnly,
     updateReady: !!updates.ready,
     settings: !waylandOnly,
@@ -2552,10 +2644,14 @@ function presenceState() {
     Object.assign(state, { kind: "warn", text: tr("Waiting for you") });
   else if (busy)
     Object.assign(state, { kind: "busy", text: doingNow || tr("Working") });
-  else if (voice || wakeCapture)
+  else if (voice || wakeCapture || persistentMic.open)
     Object.assign(state, {
       kind: "busy",
-      text: tr(voice ? "Listening" : "Listening for “Hey TB”"),
+      text: voice
+        ? tr("Listening")
+        : persistentMic.open
+          ? persistentTooltip()
+          : tr("Listening for “Hey TB”"),
     });
   else if (!config.onboarded)
     off("Setup isn’t finished", tr("Finish setup"), "setup");
@@ -2867,6 +2963,7 @@ function watchEscape() {
     globalShortcut.register("Escape", () => {
       const now = Date.now();
       if (now - escapeTime < 1000) {
+        endPersistent(persistentMic.id, "stopped");
         stop();
         hideBar();
       } else {
@@ -3112,16 +3209,9 @@ function stop(message = "") {
   // Release the OCR pool with the session; a new one is built on demand.
   closeLabelWorker();
   voice = busy = waiting = holding = false;
-  // Global Stop cancels both work and capture. A recoverable pause or error
-  // keeps persistent listening open so the user can follow up immediately.
-  const micLost =
-    message === "Voice stopped. Check your microphone and try again.";
-  if (!message || micLost)
-    endPersistent(
-      persistentMic.id,
-      micLost ? "device" : "stopped",
-      micLost ? message : "",
-    );
+  // Task cancellation and recoverable failures never tear down persistent
+  // microphone capture. Explicit stop-listening, quit, hide, or device/model
+  // loss call endPersistent directly.
   visibility?.cancelFocus?.();
   visibility?.restore(false);
   presence?.setToolTip(persistentMic.open ? persistentTooltip() : "TB");
@@ -3141,14 +3231,16 @@ function listeningTip() {
 const ranHere = (request) =>
   !!request && (request.number !== undefined || isWorkflow(request.text));
 function finish(message, kind = "done") {
-  // A wake-free follow-up may refer to what TB just said or did.
-  persistentLastSpoke = Date.now();
+  // A wake-free follow-up or next command may build on what TB just finished.
+  const finishedAt = Date.now();
+  persistentLastSpoke = finishedAt;
+  if (persistentMic.open) persistentSession.lastCompletedAt = finishedAt;
   persistentQuestion =
     kind === "reply" && /\?\s*$/.test(message ?? "")
-      ? { until: Date.now() + answerFor, text: message, options: [] }
+      ? { until: finishedAt + answerFor, text: message, options: [] }
       : choice?.token === epoch
         ? {
-            until: Date.now() + answerFor,
+            until: finishedAt + answerFor,
             text: choice.question,
             options: choice.options,
           }
@@ -5447,14 +5539,18 @@ ipcMain.on("resize", (event, width, height) => {
 });
 ipcMain.on("stop", (event, reason) => {
   if (setup?.trial) return setup.failedTrial();
-  if (event.sender === bar?.webContents && reason === "microphone")
-    return stop("Voice stopped. Check your microphone and try again.");
+  if (event.sender === bar?.webContents && reason === "microphone") {
+    const message = "Voice stopped. Check your microphone and try again.";
+    endPersistent(persistentMic.id, "device", message);
+    return stop(message);
+  }
   stop();
 });
 ipcMain.on("quit", (event) => {
   if (event.sender === bar?.webContents) app.quit();
 });
 ipcMain.on("hide", () => {
+  endPersistent(persistentMic.id, "stopped");
   stop();
   if (!bar.isDestroyed()) hideBar();
 });
@@ -5478,13 +5574,6 @@ ipcMain.on("listeningOff", (event, id, reason = "stopped", message = "") => {
   if (!fromBar(event) || id === undefined) return;
   endPersistent(id, reason, typeof message === "string" ? message : "");
 });
-// Re-arms exactly one utterance while the persistent microphone stays open.
-ipcMain.on("listeningArm", (event, id) => {
-  if (!fromBar(event) || id === undefined || persistentMic.id !== id) return;
-  persistentArmed = Date.now() + 20000;
-  clearWakeWindow();
-  ui("listening-armed", true);
-});
 ipcMain.on("audio", (event, bytes, id) => {
   if (!fromBar(event)) return;
   if (setup?.trial) return setup.audio(bytes);
@@ -5496,6 +5585,7 @@ ipcMain.on("audio", (event, bytes, id) => {
 function wakeAllowed() {
   return (
     config.wakeVoice === true &&
+    config.voiceMode !== "keep" &&
     config.voice !== false &&
     config.onboarded &&
     configured() &&
@@ -6523,6 +6613,7 @@ else
     const toggle = () => {
       if (!bar.isVisible() && setup?.pressed()) return;
       if (bar.isVisible() && bar.isFocused()) {
+        endPersistent(persistentMic.id, "stopped");
         stop();
         hideBar();
       } else {
@@ -6548,6 +6639,7 @@ else
     });
     app.on("second-instance", (_, argv, _cwd, data) => {
       if (argv.includes("--stop")) {
+        endPersistent(persistentMic.id, "stopped");
         stop();
         if (!bar.isDestroyed()) bar.hide();
       } else if (argv.includes("--settings") && !waylandOnly)

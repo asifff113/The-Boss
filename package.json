@@ -1,7 +1,7 @@
 {
   "name": "tb",
   "productName": "TB",
-  "version": "0.9.47",
+  "version": "0.9.48",
   "private": true,
   "description": "Control your desktop by voice or text",
   "author": "asifff113",
@@ -32,6 +32,7 @@
     "test:gemini": "node scripts/check-gemini.js",
     "test:local": "node scripts/start.js scripts/check-local.js",
     "test:voice": "node scripts/check-voice.js",
+    "test:continuous-voice": "node scripts/start.js scripts/check-continuous-voice.js",
     "test:understanding": "node scripts/start.js scripts/check-understanding.js",
     "test:scroll": "node scripts/start.js scripts/check-scroll.js",
     "results": "node scripts/results.js",
