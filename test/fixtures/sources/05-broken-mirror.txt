@@ -1,0 +1,9 @@
+Id: mirror
+Title: Old route mirror
+Link: https://example.invalid/mirror/route-9
+Retrieved: 2026-03-05
+Status: unavailable
+---
+First sailing: 05:00
+Last sailing: 20:00
+Adult fare: 9.00 USD

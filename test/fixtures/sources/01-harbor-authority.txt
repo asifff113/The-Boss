@@ -1,0 +1,10 @@
+Id: harbor
+Title: Harbor Authority timetable
+Link: https://example.invalid/harbor-authority/timetable
+Retrieved: 2026-03-02
+---
+First sailing: 06:10
+Last sailing: 22:40
+Adult fare: 14.50 USD
+Bikes carried: yes
+Step-free boarding: yes

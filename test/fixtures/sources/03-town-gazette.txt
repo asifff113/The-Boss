@@ -1,0 +1,9 @@
+Id: gazette
+Title: Town Gazette, February issue
+Link: https://example.invalid/gazette/2026-02-ferry
+Retrieved: 2026-02-11
+---
+First sailing: 06:10
+Last sailing: 21:15
+Adult fare: 16.00 USD
+Bikes carried: no

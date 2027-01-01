@@ -1,0 +1,81 @@
+{
+  "note": "Written by hand from the fixture text. Not produced by the code under test.",
+  "sources": ["harbor", "operator", "gazette", "forum", "mirror"],
+  "unavailable": ["mirror"],
+  "fields": [
+    "First sailing",
+    "Last sailing",
+    "Adult fare",
+    "Bikes carried",
+    "Step-free boarding"
+  ],
+  "rows": [
+    {
+      "field": "First sailing",
+      "values": {
+        "harbor": "06:10",
+        "operator": "06:10",
+        "gazette": "06:10",
+        "forum": "06:10",
+        "mirror": null
+      },
+      "conflicts": [],
+      "missing": ["mirror"]
+    },
+    {
+      "field": "Last sailing",
+      "values": {
+        "harbor": "22:40",
+        "operator": "21:15",
+        "gazette": "21:15",
+        "forum": "22:40",
+        "mirror": null
+      },
+      "conflicts": ["22:40", "21:15"],
+      "missing": ["mirror"]
+    },
+    {
+      "field": "Adult fare",
+      "values": {
+        "harbor": "14.50 USD",
+        "operator": "16.00 USD",
+        "gazette": "16.00 USD",
+        "forum": null,
+        "mirror": null
+      },
+      "conflicts": ["14.50 USD", "16.00 USD"],
+      "missing": ["forum", "mirror"]
+    },
+    {
+      "field": "Bikes carried",
+      "values": {
+        "harbor": "yes",
+        "operator": "yes",
+        "gazette": "no",
+        "forum": "yes",
+        "mirror": null
+      },
+      "conflicts": ["yes", "no"],
+      "missing": ["mirror"]
+    },
+    {
+      "field": "Step-free boarding",
+      "values": {
+        "harbor": "yes",
+        "operator": "yes",
+        "gazette": null,
+        "forum": null,
+        "mirror": null
+      },
+      "conflicts": [],
+      "missing": ["gazette", "forum", "mirror"]
+    }
+  ],
+  "refresh": {
+    "field": "Adult fare",
+    "sourceId": "operator",
+    "value": "15.00 USD",
+    "retrievedAt": "2026-03-09",
+    "conflicts": ["14.50 USD", "15.00 USD", "16.00 USD"]
+  }
+}

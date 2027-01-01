@@ -1,0 +1,8 @@
+Id: forum
+Title: Rider forum thread
+Link: https://example.invalid/forum/thread-8812
+Retrieved: 2026-03-05
+---
+First sailing: 06:10
+Last sailing: 22:40
+Bikes carried: yes
