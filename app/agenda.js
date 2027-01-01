@@ -100,6 +100,23 @@ class Task {
     this.completed++;
     this.lastVerified = now;
   }
+  snapshot() {
+    return {
+      steps: this.steps.map((step) => ({ ...step })),
+      pending: this.pending.map((item) => ({ ...item })),
+      unverified: this.unverified,
+      completed: this.completed,
+      lastVerified: this.lastVerified,
+    };
+  }
+  restore(snap) {
+    if (!snap) return;
+    this.steps = snap.steps.map((step) => ({ ...step }));
+    this.pending = snap.pending.map((item) => ({ ...item }));
+    this.unverified = snap.unverified;
+    this.completed = snap.completed;
+    this.lastVerified = snap.lastVerified;
+  }
   toJSON(now = performance.now()) {
     return {
       id: this.id,
