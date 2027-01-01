@@ -64,6 +64,12 @@ jobs:
       - name: Exercise Electron on the native desktop
         if: runner.os != 'Linux'
         run: npm run smoke
+      - name: Verify continuous voice controls and follow-up routing in Electron
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npm run test:continuous-voice
+          else npm run test:continuous-voice
+          fi
       - name: Verify Windows arrows, typing and focus in local Chromium windows
         if: >-
           runner.os == 'Windows' && runner.arch == 'X64' &&

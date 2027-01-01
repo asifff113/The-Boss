@@ -1498,3 +1498,106 @@ test("every Settings page has a title and leads back to the main page", () => {
     }
   }
 });
+
+test("keep-listening mode uses one control that becomes a square Stop listening button across states", async () => {
+  let opens = 0;
+  let stoppedTracks = 0;
+  const { get, ui, sent, read } = loadBar({
+    getUserMedia: async () => {
+      opens++;
+      return {
+        getAudioTracks: () => [{ onended: null, readyState: "live" }],
+        getTracks: () => [{ stop: () => stoppedTracks++ }],
+      };
+    },
+    invoke: async (name) => {
+      if (name === "listening")
+        return {
+          id: 7,
+          rate: 16000,
+          persistent: true,
+          armed: true,
+          wake: true,
+          wakeFree: true,
+        };
+      if (name === "wakeVoice")
+        throw Error("wakeVoice must not open in keep-listening mode");
+    },
+  });
+  read(`settled = true; prefs = {
+    onboarded: true,
+    configured: true,
+    voice: true,
+    voiceMode: "keep",
+    wakeVoice: true,
+    wakeFree: true,
+    autoListen: false,
+    permissions: { mic: "ready" },
+  };`);
+  await ui("opened");
+  await new Promise(setImmediate);
+  read("refresh()");
+  // Opening the bar with wakeVoice on in keep mode does not open capture.
+  assert.equal(opens, 0);
+  assert.equal(get("go").hidden, false);
+  assert.equal(get("go").title, "Start listening");
+  assert.equal(get("go").firstChild.id, "mic");
+
+  // One click opens capture and turns that same button into a square.
+  await get("command").onsubmit({ preventDefault() {} });
+  assert.equal(opens, 1);
+  assert.equal(get("go").hidden, false);
+  assert.equal(get("go").title, "Stop listening");
+  assert.equal(get("go").getAttribute("aria-label"), "Stop listening");
+  assert.equal(get("go").firstChild.id, "stop");
+
+  // Working: square Stop listening stays visible, Cancel task is distinct.
+  await ui("busy", true);
+  await ui("status", "Working");
+  assert.equal(get("go").hidden, false);
+  assert.equal(get("go").title, "Stop listening");
+  assert.equal(get("go").firstChild.id, "stop");
+  assert.equal(get("stop").hidden, false);
+  assert.equal(get("stop").title, "Cancel task");
+  assert.equal(get("stop").firstChild.id, "close");
+
+  // Done and Reply: square stays visible without reopening capture.
+  await ui("busy", false);
+  await ui("end", { kind: "done", text: "Done" });
+  assert.equal(get("go").hidden, false);
+  assert.equal(get("go").title, "Stop listening");
+  assert.equal(get("go").firstChild.id, "stop");
+  await ui("end", { kind: "reply", text: "Here is the answer." });
+  assert.equal(get("go").hidden, false);
+  assert.equal(get("go").title, "Stop listening");
+
+  // Recoverable failure reset with keepListening preserves capture.
+  await ui("reset", { keepListening: true });
+  assert.equal(stoppedTracks, 0);
+  assert.equal(get("go").title, "Stop listening");
+  assert.equal(opens, 1);
+
+  // Typing a command does not tear down capture.
+  get("prompt").value = "scroll down";
+  get("prompt").oninput();
+  assert.equal(get("go").title, "Send");
+  await get("command").onsubmit({ preventDefault() {} });
+  assert.equal(stoppedTracks, 0);
+  assert.equal(get("go").title, "Stop listening");
+  assert.equal(get("go").firstChild.id, "stop");
+
+  // Clicking the square during Working stops the mic and leaves the task running.
+  await ui("busy", true);
+  await ui("status", "Working");
+  sent.length = 0;
+  await get("command").onsubmit({ preventDefault() {} });
+  assert.equal(stoppedTracks, 1);
+  assert.ok(sent.some(([ch, id]) => ch === "listeningOff" && id === 7));
+  assert.ok(!sent.some(([ch]) => ch === "stop"));
+  assert.equal(read("mode"), "working");
+  assert.equal(read("busy"), true);
+  assert.equal(get("go").title, "Start listening");
+  assert.equal(get("go").firstChild.id, "mic");
+  assert.equal(get("stop").title, "Stop");
+  assert.equal(get("stop").firstChild.id, "stop");
+});

@@ -183,3 +183,27 @@ test("a recognizer failure is reported once and leaves capture open", async () =
   assert.equal(failures.length, 1);
   assert.equal(mic.open, true);
 });
+
+test("deliver always passes a valid AbortSignal and aborts it on stop", async () => {
+  const signals = [];
+  let release;
+  const slow = new Promise((resolve) => (release = resolve));
+  const { mic, heard } = session({
+    transcribe: async (_audio, signal) => {
+      assert.ok(signal instanceof AbortSignal);
+      signals.push(signal);
+      await slow;
+      return "Delayed command";
+    },
+  });
+  const id = mic.start(1);
+  // Invoke deliver directly with pending=null (e.g. stale early guess discarded)
+  const done = mic.deliver(id, 1, 1, mic.turns, "data:audio/wav;base64,", null);
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0].aborted, false);
+  mic.stop(id);
+  assert.equal(signals[0].aborted, true);
+  release();
+  await done;
+  assert.deepEqual(heard, []);
+});

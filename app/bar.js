@@ -7,7 +7,6 @@ const lastBarButton = () => ($("go").hidden ? $("gear") : $("go"));
 const wave = new Wave($("wave"));
 closeReply.append(draw("close"));
 $("go").append(draw("mic"));
-$("mic-off").append(draw("micOff"));
 $("stop").append(draw("stop"));
 
 let prefs,
@@ -56,10 +55,9 @@ function wantedWidth() {
   // center would move the microphone out from under the pointer.
   const clear = $("clear").hidden ? 0 : $("clear").offsetWidth + 8;
   const mic = $("go").hidden ? 0 : $("go").offsetWidth + 9;
-  const micOff = $("mic-off").hidden ? 0 : $("mic-off").offsetWidth + 9;
   if (mode === "idle" && (!hint || input.value))
-    return (input.value ? 320 : 240) + clear + micOff;
-  if (mode === "listening" && !said) return 190 + clear + mic + micOff;
+    return (input.value ? 320 : 240) + clear;
+  if (mode === "listening" && !said) return 190 + clear + mic;
   const style = getComputedStyle(input);
   measure.font = style.font || style.fontSize + " sans-serif";
   const extra = { listening: 180, paused: 88 + $("carry").offsetWidth };
@@ -74,8 +72,7 @@ function wantedWidth() {
       Math.ceil(measure.measureText(said || hint).width) +
         (extra[mode] || 118) +
         clear +
-        mic +
-        micOff,
+        mic,
     ),
   );
 }
@@ -155,45 +152,40 @@ function refresh() {
     !["working", "done"].includes(mode) || (mode === "done" && drawing);
   $("mark").className = "st " + (mode === "done" ? "ok" : "go");
   $("stop").hidden = !(running || recording || lesson);
+  const cancelTask = !!persistent && !recording;
+  $("stop").replaceChildren(draw(cancelTask ? "close" : "stop"));
+  $("stop").title = tr(cancelTask ? "Cancel task" : "Stop");
+  $("stop").setAttribute("aria-label", $("stop").title);
   // Typing works without a microphone. The button then sends what's written.
   const voiceOff =
     !!lesson || prefs?.oneWindow || prefs?.wayland || prefs?.voice === false;
-  $("mic-off").hidden = !persistent || recording || !!lesson;
-  $("mic-off").title = tr("Stop listening");
-  $("mic-off").setAttribute("aria-label", $("mic-off").title);
-  $("go").hidden =
-    recording ||
-    (mode === "done" && !persistent) ||
-    (running &&
-      !persistent &&
-      !micPress?.started &&
-      (mode !== "working" || voice)) ||
-    (voiceOff && !typed && !persistent);
+  $("go").hidden = persistent
+    ? false
+    : recording ||
+      mode === "done" ||
+      (running && !micPress?.started && (mode !== "working" || voice)) ||
+      (voiceOff && !typed);
   $("go").classList.toggle("mic", !typed);
   $("go").classList.toggle("stop", typed);
-  $("go").classList.toggle("live", !!persistent && !persistent.armed && !typed);
+  $("go").classList.toggle("live", !!persistent && !typed);
   $("go").classList.toggle(
     "armed",
     (!!persistent?.armed || wakeReady) && !typed,
   );
-  $("go").replaceChildren(draw(typed ? "send" : "mic"));
+  $("go").replaceChildren(draw(typed ? "send" : persistent ? "stop" : "mic"));
   $("go").title = tr(
     typed
       ? "Send"
-      : persistent?.armed
-        ? "Listening for a command"
-        : persistent && persistent.wake
-          ? "Listening for “Hey TB”"
-          : persistent
-            ? "Mic on · click to speak"
-            : wakeReady
-              ? "Listening for a command"
-              : microphone?.wake
-                ? "Listening for “Hey TB”"
-                : "Start listening",
+      : persistent
+        ? "Stop listening"
+        : wakeReady
+          ? "Listening for a command"
+          : microphone?.wake
+            ? "Listening for “Hey TB”"
+            : "Start listening",
   );
   $("go").setAttribute("aria-label", $("go").title);
-  if (mode === "listening" || persistent?.armed || wakeReady) wave.start();
+  if (mode === "listening") wave.start();
   else wave.stop();
   fit();
 }
@@ -548,6 +540,7 @@ async function beginWake() {
   if (
     !wakeEnabledHere ||
     !prefs?.wakeVoice ||
+    prefs.voiceMode === "keep" ||
     !prefs.voice ||
     prefs.oneWindow ||
     prefs.wayland ||
@@ -687,6 +680,15 @@ async function openMicrophone(session, v) {
     }
   }
 }
+function stopPersistentCapture() {
+  if (!persistent) return;
+  const id = persistent.id;
+  releaseMicrophone();
+  sky.send("listeningOff", id, "stopped");
+  hint = tr("Microphone off");
+  announce(hint);
+  refresh();
+}
 $("command").onsubmit = async (e) => {
   e.preventDefault();
   if (input.value.trim()) {
@@ -699,11 +701,12 @@ $("command").onsubmit = async (e) => {
       input.value = "";
     }
     refresh();
+  } else if (persistent) stopPersistentCapture();
+  else if (persistentStarting) {
+    persistentStarting = undefined;
+    refresh();
   } else if (lesson || prefs?.wayland || prefs?.voice === false) return;
-  else if (persistent) {
-    if (!persistent.wake) sky.send("listeningArm", persistent.id);
-    else sky.send("listeningOff", persistent.id, "stopped");
-  } else if (prefs?.voiceMode === "keep") await beginPersistent();
+  else if (prefs?.voiceMode === "keep") await beginPersistent();
   else if (voice) sky.send("stop");
   else await beginVoice();
 };
@@ -787,6 +790,7 @@ async function listenOnOpen() {
   if (!opened || !settled) return;
   opened = false;
   wakeEnabledHere = true;
+  if (prefs.voiceMode === "keep") return;
   if (prefs.wakeVoice) return beginWake();
   if (
     lesson ||
@@ -810,8 +814,9 @@ function typeInstead(e) {
   if (e.key === " " && e.target.closest?.("button")) return;
   e.preventDefault();
   if (paused) show("idle");
-  // After a pause the microphone can still be on.
-  if (!paused || voice) {
+  // After a pause the microphone can still be on. Persistent capture stays open
+  // while the user types.
+  if (!persistent && (!paused || voice)) {
     reset();
     sky.send("stop");
   }
@@ -824,14 +829,6 @@ closeReply.onclick = () => {
   closeSheet();
   refresh();
   sky.send("hide");
-};
-$("mic-off").onclick = () => {
-  if (!persistent) return;
-  sky.send("listeningOff", persistent.id, "stopped");
-  releaseMicrophone();
-  hint = tr("Microphone off");
-  announce(hint);
-  refresh();
 };
 $("stop").onclick = () => sky.send("stop");
 $("carry").onclick = () => sky.send("next", "carry");
@@ -1242,6 +1239,9 @@ sky.on("ui", async (name, data) => {
       if (data) {
         hint = data;
         announce(data);
+        refresh();
+      } else if (hint) {
+        hint = "";
         refresh();
       }
       break;
