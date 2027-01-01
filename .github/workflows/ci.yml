@@ -102,7 +102,7 @@ jobs:
             sudo -n apt-get install -y --no-install-recommends openbox dbus-x11 \
               gnome-keyring libsecret-1-0 at-spi2-core python3-dbus python3-xlib
             xvfb-run -a -s "-screen 0 1280x800x24 -nolisten tcp" dbus-run-session -- \
-              bash -c 'eval "$(printf "\n" | gnome-keyring-daemon --unlock --replace --components=secrets)"; export GNOME_KEYRING_CONTROL; openbox & sleep 1; "$@"' bash "${run[@]}"
+              bash -c 'export XDG_CURRENT_DESKTOP=GNOME; eval "$(printf "\n" | gnome-keyring-daemon --unlock --replace --components=secrets)"; export GNOME_KEYRING_CONTROL; openbox & sleep 1; "$@"' bash "${run[@]}"
           else
             "${run[@]}"
           fi
@@ -219,5 +219,5 @@ jobs:
           # Only asking again marks the second display as plugged in.
           xrandr | grep -w connected
           mkdir -p "$RUNNER_TEMP/spoken"
-          SCREENS=2 dbus-run-session -- bash -c 'eval "$(printf "\n" | gnome-keyring-daemon --unlock --replace --components=secrets)"; export GNOME_KEYRING_CONTROL; openbox & sleep 1; "$@"' bash \
+          SCREENS=2 dbus-run-session -- bash -c 'export XDG_CURRENT_DESKTOP=GNOME; eval "$(printf "\n" | gnome-keyring-daemon --unlock --replace --components=secrets)"; export GNOME_KEYRING_CONTROL; openbox & sleep 1; "$@"' bash \
             node scripts/start.js scripts/spoken-window.js "$RUNNER_TEMP/spoken"
