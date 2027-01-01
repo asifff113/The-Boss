@@ -20,6 +20,7 @@
 // as it takes to decide, and are then dropped. Nothing is written anywhere.
 
 const { Speech } = require("./speech");
+const { computeEchoCorrelation } = require("./voice-interrupt");
 
 // 20 ms blocks. Thirty seconds of one utterance is more than enough.
 const mostBlocks = 1500;
@@ -33,14 +34,27 @@ class VoiceSession {
     onFailure = () => {},
     rate = 16000,
     now = Date.now,
+    echoAware = false,
+    echoOptions = {},
+    onBargeIn = null,
   }) {
-    Object.assign(this, { transcribe, onUtterance, onFailure, rate, now });
+    Object.assign(this, {
+      transcribe,
+      onUtterance,
+      onFailure,
+      rate,
+      now,
+      echoAware: Boolean(echoAware),
+      echoOptions,
+      onBargeIn,
+    });
     this.sessions = 0;
     this.utterances = 0;
     this.turns = 0;
     this.id = undefined;
     this.epoch = 0;
     this.speaking = false;
+    this.playbackRef = null;
     this.since = null;
     this.controller = new AbortController();
     this.reading = Promise.resolve();
@@ -84,6 +98,7 @@ class VoiceSession {
     this.id = undefined;
     this.turns++;
     this.since = null;
+    this.playbackRef = null;
     this.controller.abort();
     this.controller = new AbortController();
     this.speech.reset();
@@ -95,6 +110,7 @@ class VoiceSession {
   flush() {
     this.turns++;
     this.since = null;
+    this.playbackRef = null;
     this.controller.abort();
     this.controller = new AbortController();
     if (this.id !== undefined) this.speech.reset();
@@ -105,11 +121,20 @@ class VoiceSession {
     this.epoch = epoch;
   }
 
-  // While TB plays its own answer, nothing it hears can become a command.
+  setPlaybackReference(bytes) {
+    this.playbackRef = bytes ?? null;
+  }
+
+  // While TB plays its own answer, nothing it hears can become a command unless
+  // opt-in echoAware mode detects genuine double-talk user speech.
   suppress(on) {
     if (this.speaking === on) return;
     this.speaking = on;
-    if (on) this.flush();
+    if (!on) {
+      this.playbackRef = null;
+      return;
+    }
+    if (!this.echoAware) this.flush();
   }
 
   begin() {
@@ -124,7 +149,16 @@ class VoiceSession {
       bytes.byteLength !== this.rate / 25
     )
       return;
-    if (this.speaking) return;
+    if (this.speaking) {
+      if (!this.echoAware) return;
+      const analysis = computeEchoCorrelation(
+        bytes,
+        this.playbackRef,
+        this.echoOptions,
+      );
+      if (analysis.isEcho || !analysis.bargeIn) return;
+      this.onBargeIn?.(analysis);
+    }
     this.speech.push(bytes);
   }
 
@@ -136,7 +170,8 @@ class VoiceSession {
     const turn = this.turns;
     const heard = this.since === null ? this.now() : this.since;
     this.since = null;
-    if (this.now() - heard > oldest || this.speaking) return;
+    if (this.now() - heard > oldest || (this.speaking && !this.echoAware))
+      return;
     // One transcription in flight. A second sentence waits for the first.
     const run = () => this.deliver(id, utterance, epoch, turn, audio, pending);
     this.reading = this.reading.then(run, run);
