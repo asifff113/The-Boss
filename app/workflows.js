@@ -374,6 +374,18 @@ async function workflow(text, options) {
         options.onPrepared?.({ ...prepared, name, runCommand, templateDigest }),
     });
   }
+  if (verb === "run" && options.expectedTemplateDigest) {
+    const liveDigest = createHash("sha256")
+      .update(JSON.stringify(saved))
+      .digest("hex");
+    if (liveDigest !== options.expectedTemplateDigest) {
+      const error = Error(
+        "Saved workflow changed since preview. Preview again.",
+      );
+      error.code = "preview-changed";
+      throw error;
+    }
+  }
   return replay(bind(template, argument, single), options);
 }
 

@@ -321,7 +321,11 @@ async function previewSteps({
 
   const snapshotWindow = mapInfo?.window || items[0]?.target?.window || "";
   const windowChanged =
+    Boolean(beforeWindow?.id) !== Boolean(afterWindow?.id) ||
     (!!beforeWindow?.id && afterWindow?.id !== beforeWindow.id) ||
+    (!beforeWindow?.id &&
+      !!beforeWindow?.app &&
+      afterWindow?.app !== beforeWindow.app) ||
     Boolean(beforeWindow?.pinned) !== Boolean(afterWindow?.pinned) ||
     (!!beforeWindow?.snapshotWindow &&
       snapshotWindow !== beforeWindow.snapshotWindow);
@@ -574,6 +578,7 @@ async function previewSteps({
       windowId: afterWindow?.id || beforeWindow?.id || "",
       snapshotWindow,
       pinned: windowSummary.pinned,
+      app: windowSummary.app,
     },
   });
 

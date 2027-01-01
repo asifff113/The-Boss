@@ -5850,7 +5850,7 @@ function invalidatePreview() {
   previewController?.abort();
   previewController = null;
 }
-async function readPreviewWindow() {
+async function readPreviewWindow(signal) {
   if (windowOnly.active && windowOnly.pin) {
     const pin = windowOnly.pin;
     const appInfo = guard.front?.();
@@ -5865,7 +5865,9 @@ async function readPreviewWindow() {
   let handle = !focused ? frontNow() || driver.active?.() : origin();
   if (!handle && !focused && mac) handle = frontWindow();
   if (!handle && !focused && linux && driver.keyboardTarget)
-    handle = await driver.keyboardTarget(guard.signal).catch(() => null);
+    handle = await driver
+      .keyboardTarget(signal ?? guard.signal)
+      .catch(() => null);
   const info = handle && windows ? describeTaskWindow(handle) : null;
   const appInfo = !focused ? guard.front?.() : null;
   let at;
@@ -5919,7 +5921,7 @@ async function runWorkflowPreview(input) {
       guard,
       signal: controller.signal,
       version,
-      readWindow: readPreviewWindow,
+      readWindow: () => readPreviewWindow(controller.signal),
       onPrepared: (info) => (prepared = info),
     });
     if (aborted()) return;
@@ -5948,6 +5950,7 @@ async function runWorkflowPreview(input) {
 async function confirmPreviewRun(chosen) {
   const { version, target, runInput, workflowName, templateDigest } = chosen;
   const token = epoch;
+  previewController?.abort();
   const controller = new AbortController();
   previewController = controller;
   const aborted = () =>
@@ -5967,12 +5970,14 @@ async function confirmPreviewRun(chosen) {
       await windowOnly.verify();
       if (aborted()) return;
     }
-    const current = await readPreviewWindow();
+    const current = await readPreviewWindow(controller.signal);
     if (aborted()) return;
     if (
       Boolean(target?.pinned) !== Boolean(current?.pinned) ||
       (target?.pinned && (!current?.id || current.id !== target.windowId)) ||
-      (target?.windowId && current?.id !== target.windowId)
+      Boolean(target?.windowId) !== Boolean(current?.id) ||
+      (target?.windowId && current?.id !== target.windowId) ||
+      (!target?.windowId && target?.app && current?.app !== target.app)
     )
       return end(
         "note",
@@ -6025,9 +6030,11 @@ async function confirmPreviewRun(chosen) {
   if (aborted()) return;
   previewVersion++;
   rememberRequest(runInput);
-  return run(runInput, request.number);
+  return run(runInput, request.number, {
+    expectedTemplateDigest: templateDigest,
+  });
 }
-function runWorkflow(input, voice, failed) {
+function runWorkflow(input, voice, failed, options = {}) {
   shortcuts.reset();
   numbers.clear();
   return workflow(input, {
@@ -6035,6 +6042,9 @@ function runWorkflow(input, voice, failed) {
     tr,
     voice,
     guard,
+    ...(options.expectedTemplateDigest && {
+      expectedTemplateDigest: options.expectedTemplateDigest,
+    }),
     run: (steps, resolveStep) => {
       // The bar can retain focus on Windows when no other window is open.
       // Pure labels use the same validated path as a direct overlay command.
@@ -6043,7 +6053,7 @@ function runWorkflow(input, voice, failed) {
       return runBatch(steps, false, resolveStep);
     },
   }).catch((error) => {
-    failed?.();
+    failed?.(error);
     return error.message;
   });
 }
@@ -6329,9 +6339,9 @@ function clearDrawing() {
   if (!busy) end("done", tr("Cleared"));
 }
 function submitRequest(input, editor) {
+  invalidatePreview();
   const handled = manageLearning(input, editor);
   if (handled) return handled;
-  invalidatePreview();
   if (previewsWorkflow(input)) return runWorkflowPreview(input);
   const task = desktopCommand(input);
   if (task) return computerCommand(task);
@@ -6369,7 +6379,7 @@ ipcMain.on("next", (event, act, updateRequest) => {
   if (event.sender !== bar?.webContents || typeof act !== "string") return;
   // “Stop” below a pause ends that work.
   if (act === "dismiss" && updateRequest === undefined) {
-    if (pendingPreview) {
+    if (pendingPreview || previewController) {
       invalidatePreview();
       return;
     }
@@ -6484,7 +6494,7 @@ ipcMain.on("next", (event, act, updateRequest) => {
     return goBack(task);
   return run(act === "retry" || local ? text : goBackTo(text), number);
 });
-async function run(input, command) {
+async function run(input, command, options = {}) {
   invalidatePreview();
   if (commandMic.id !== undefined) {
     discardMicrophone();
@@ -6580,7 +6590,14 @@ async function run(input, command) {
       if (token !== epoch) return;
       const { signal } = guard;
       let kind = "done";
-      const result = await runWorkflow(input, false, () => (kind = "reply"));
+      const result = await runWorkflow(
+        input,
+        false,
+        (error) => {
+          kind = error?.code === "preview-changed" ? "note" : "reply";
+        },
+        options,
+      );
       if (token !== epoch || signal.aborted) return;
       // Taking over pauses a workflow like any other request.
       if (result.startsWith("Paused · ")) stop(result);

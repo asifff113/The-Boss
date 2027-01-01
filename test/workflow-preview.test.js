@@ -415,6 +415,7 @@ function loadMainHarness(t, scenario, options = {}) {
   let activeHandle = "hwnd-1";
   let snapshotWindow = "sample";
   let onSnapshot = options.onSnapshot ?? null;
+  let onBeginInput = null;
   let unavailable = false;
   const harnessBridge = {};
   const events = {
@@ -567,7 +568,9 @@ function loadMainHarness(t, scenario, options = {}) {
     strokes: () => 0,
     typing: () => false,
     pressing: () => false,
-    beginInput: () => {},
+    beginInput: () => {
+      onBeginInput?.();
+    },
     enterHeld: () => false,
     heldKeys: () => [],
     waitForEnterRelease: async () => {},
@@ -743,6 +746,9 @@ function loadMainHarness(t, scenario, options = {}) {
     },
     setSnapshotHook(fn) {
       onSnapshot = fn;
+    },
+    setBeginInputHook(fn) {
+      onBeginInput = fn;
     },
     setUnavailable(value) {
       unavailable = value;
@@ -1086,4 +1092,83 @@ test("bar entry point: preview and Escape dismissal preserve paused and busy job
   assert.equal(h.getBusy(), true);
   assert.equal(h.events.clickCalls, prevCalls);
   assert.equal(h.getUnderway()?.text, "Finish quarterly report");
+});
+
+test("bar entry point: dismiss during delayed preview or confirmation aborts cleanly and preserves paused task", async (t) => {
+  const h = loadMainHarness(t, "advance");
+  const tasksFile = path.join(h.directory, "tasks.json");
+  await h.command('save workflow go ["click Next"]');
+  h.seedPaused("Finish quarterly report");
+  const beforeTasks = fs.readFileSync(tasksFile, "utf8");
+
+  // 1. Dismiss during delayed runWorkflowPreview.
+  let release;
+  let markEntered;
+  let entered = new Promise((r) => (markEntered = r));
+  h.setSnapshotHook(async () => {
+    markEntered();
+    await new Promise((r) => (release = r));
+  });
+  h.emitCommand("preview workflow go");
+  await entered;
+  h.emitNext("dismiss");
+  release();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+  assert.equal(h.getUnderway()?.text, "Finish quarterly report");
+  assert.equal(fs.readFileSync(tasksFile, "utf8"), beforeTasks);
+
+  // 2. Dismiss during delayed confirmPreviewRun.
+  h.setSnapshotHook(null);
+  const shown = await h.command("preview workflow go");
+  assert.equal(shown.kind, "notice");
+  entered = new Promise((r) => (markEntered = r));
+  h.setSnapshotHook(async () => {
+    markEntered();
+    await new Promise((r) => (release = r));
+  });
+  h.emitNext(shown.notice.right.act);
+  await entered;
+  h.emitNext("dismiss");
+  release();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+  assert.equal(h.getUnderway()?.text, "Finish quarterly report");
+  assert.equal(fs.readFileSync(tasksFile, "utf8"), beforeTasks);
+});
+
+test("bar entry point: template edited after confirmPreviewRun pre-check fails closed inside run()", async (t) => {
+  const h = loadMainHarness(t, "advance");
+  const file = path.join(h.directory, "workflows.json");
+  await h.command('save workflow go ["click Next"]');
+  const shown = await h.command("preview workflow go");
+  assert.equal(shown.kind, "notice");
+
+  // Mutate workflows.json right after confirmPreviewRun passes its pre-check.
+  h.setBeginInputHook(() => {
+    fs.writeFileSync(file, JSON.stringify({ go: ["click Preview"] }));
+  });
+  const blocked = await h.next(shown.notice.right.act);
+  assert.equal(blocked.kind, "note");
+  assert.match(blocked.text, /Saved workflow changed since preview/);
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+});
+
+test("bar entry point: empty preview windowId transitioning to a live handle fails closed on Run", async (t) => {
+  const h = loadMainHarness(t, "advance");
+  await h.command('save workflow go ["click Next"]');
+
+  h.setWindow("", "sample");
+  const shown = await h.command("preview workflow go");
+  assert.equal(shown.kind, "notice");
+
+  h.setWindow("hwnd-2", "sample");
+  const blocked = await h.next(shown.notice.right.act);
+  assert.equal(blocked.kind, "note");
+  assert.match(blocked.text, /Target window changed since preview/);
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
 });
