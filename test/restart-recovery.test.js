@@ -296,6 +296,22 @@ async function runWorkerMain(dir, mode) {
           fire();
           return pending;
         },
+        // Runs the real batch, checkpoint and result callbacks. Only the screen
+        // checks are simulated: the app takes the press and visibly changes.
+        sendVisibly: (fire) => {
+          guard.before = async (_step, _check, { onDispatch }) => {
+            onDispatch?.("send");
+            fire();
+            return { pressed: true, hands: {} };
+          };
+          guard.after = async (_step, _next, { verified }) => verified();
+          return runBatch(
+            [{ action: "click", x: 10, y: 10, effect: "send" }],
+            false,
+            undefined,
+            () => {},
+          );
+        },
         recordRows: (from, to) => {
           rememberTaskWindow(underway);
           for (let r = from; r <= to; r++) {
@@ -373,6 +389,60 @@ async function runWorkerMain(dir, mode) {
     emit({ event: "crash-ready-dispatched" });
     await wait(20_000);
     throw Error("Process was not terminated");
+  }
+
+  const sendInvoice = () =>
+    harness.sendVisibly(() => recordFixture({ kind: "send" }));
+
+  if (mode === "seed-crash-visible") {
+    void harness.submit("Send the final invoice");
+    await settle();
+    await sendInvoice();
+    emit({ event: "crash-ready-visible" });
+    await wait(20_000);
+    throw Error("Process was not terminated");
+  }
+
+  if (mode === "resume-after-crash-visible") {
+    const attempt = async () => {
+      try {
+        await sendInvoice();
+        return "sent";
+      } catch (error) {
+        return error.message;
+      }
+    };
+    harness.next("recover:carry");
+    await settle();
+    const firstPrompt = requests[0].text;
+    const firstTry = await attempt();
+    // A check that failed showed the person nothing, so it has to run again.
+    requests[0].client.error("The connection failed");
+    requests[0].completion.resolve();
+    await settle();
+    void harness.submit("carry on");
+    await settle();
+    const secondPrompt = requests[1]?.text;
+    const secondTry = await attempt();
+    requests[1]?.client.done("The invoice shows as sent.");
+    requests[1]?.completion.resolve();
+    await settle();
+    const checkedOffer = offers.at(-1);
+    void harness.submit("carry on");
+    await settle();
+    emit({
+      startupRequests,
+      startupInputs,
+      offerTitle: initialOffer?.title ?? null,
+      firstPrompt,
+      firstTry,
+      checkedTitle: checkedOffer?.title ?? null,
+      secondPrompt,
+      secondTry,
+      confirmedPrompt: requests[2]?.text,
+      readOnly: !!harness.state().request?.readOnly,
+    });
+    return;
   }
 
   if (mode === "dispatch-save-fails") {
@@ -686,6 +756,36 @@ if (process.argv[2] === "--worker") {
       1,
       "Carry on must never repeat an unconfirmed action",
     );
+  });
+
+  test("forced termination after a visible change still treats the send as uncertain", async (t) => {
+    const dir = makeDir(t);
+    await runAndKill(dir, "seed-crash-visible", "crash-ready-visible");
+    const sends = () => readFixture(dir).filter((e) => e.kind === "send");
+    assert.equal(sends().length, 1, "Fixture must record Send exactly once");
+
+    const recovered = await runWorker(dir, "resume-after-crash-visible");
+    assert.equal(sends().length, 1, "Recovery must never repeat the send");
+    assert.equal(recovered.code, 0, recovered.stderr);
+    const result = recovered.lines.at(-1);
+    assert.equal(result.startupRequests, 0);
+    assert.equal(result.startupInputs, 0);
+    assert.equal(result.offerTitle, "Check your last action first");
+    assert.match(result.firstPrompt, /without taking any action/i);
+    assert.match(result.firstPrompt, /click \/ send \/ visible change/);
+    assert.match(result.firstTry, /Look again only checks the result/);
+    assert.equal(result.checkedTitle, "Check your last action first");
+    assert.match(result.secondPrompt, /without taking any action/i);
+    assert.match(result.secondTry, /Look again only checks the result/);
+
+    // Only the person's own “carry on” after that check settles it.
+    assert.equal(result.readOnly, false);
+    assert.match(result.confirmedPrompt, /^Carry on with this request/);
+    assert.match(
+      result.confirmedPrompt,
+      /click \/ send \/ checked by the person/,
+    );
+    assert.match(result.confirmedPrompt, /never repeat them/i);
   });
 
   test("save failure before sensitive dispatch pauses with zero fixture actions", async (t) => {

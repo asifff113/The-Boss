@@ -96,10 +96,11 @@ function sanitizeStep(raw, { forceUnobserved = false } = {}) {
   const observed = forceUnobserved ? false : raw.observed === true;
   const step = { action, observed };
   if (effect) step.effect = effect;
+  if (effect && raw.checked === true) step.checked = true;
   return step;
 }
 
-function sanitizePending(raw) {
+function sanitizePending(raw, { observed = false } = {}) {
   if (!isPlainObject(raw)) return null;
   const id = boundString(raw.id ?? randomUUID(), LIMITS.id, {
     allowEmpty: false,
@@ -112,7 +113,7 @@ function sanitizePending(raw) {
       : boundString(raw.effect, LIMITS.label);
   if (effect === null) return null;
   const at = boundInt(raw.at, 0, Number.MAX_SAFE_INTEGER, 0);
-  const record = { id, action, observed: false, at };
+  const record = { id, action, observed, at };
   if (effect) record.effect = effect;
   return record;
 }
@@ -166,6 +167,20 @@ function sanitizeTask(raw, { strict = false } = {}) {
     }
     pending.push(clean);
   }
+  if (strict && raw.sent !== undefined && !Array.isArray(raw.sent)) return null;
+  // Checkpoints up to 0.9.48 only kept these among the recent steps.
+  const rawSent = Array.isArray(raw.sent)
+    ? raw.sent
+    : steps.filter((step) => step.effect && step.observed && !step.checked);
+  const sent = [];
+  for (const item of rawSent.slice(-LIMITS.pending)) {
+    const clean = sanitizePending(item, { observed: true });
+    if (!clean) {
+      if (strict) return null;
+      continue;
+    }
+    sent.push(clean);
+  }
   const unverified = Math.max(
     pending.length,
     boundInt(raw.unverified, 0, LIMITS.unverified, 0),
@@ -182,6 +197,7 @@ function sanitizeTask(raw, { strict = false } = {}) {
     since,
     steps,
     pending,
+    sent,
     unverified,
     completed,
     segments,

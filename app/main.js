@@ -915,9 +915,10 @@ function recoveryOffer() {
       right: { label: tr("Carry on"), act: "recover:carry" },
     };
   }
-  const uncertain = task.unverified > 0 || task.pending.length > 0;
+  const uncertain = task.needsCheck;
   const details = [];
-  if (task.completed > 0)
+  // The count includes actions that only changed something on screen.
+  if (task.completed > 0 && !uncertain)
     details.push(
       task.completed === 1
         ? tr("1 confirmed step")
@@ -1125,8 +1126,7 @@ async function carryOnRecovery({ pick } = {}) {
   agenda.paused = restPaused;
   agenda.next = [...next];
   recovery = null;
-  const uncertain = task.unverified > 0 || task.pending.length > 0;
-  if (uncertain) {
+  if (task.needsCheck) {
     agenda.pause(task);
     persistTasks({ active: null });
     rememberRequest(task.text, task);
@@ -1196,7 +1196,9 @@ function sameTaskWindow(original) {
       )
   );
 }
-async function goBack(task, foregroundOnly = false) {
+// Only the person's own “carry on” sets `settles`. It counts once they have seen
+// what the read-only check after a restart found.
+async function goBack(task, foregroundOnly = false, settles = false) {
   if (task.connection !== taskConnection() || reviewing()) return;
   const fromAgenda = agenda.last === task;
   const token = epoch;
@@ -1219,9 +1221,10 @@ async function goBack(task, foregroundOnly = false) {
       return end("paused", tr("Paused · The target changed. Ask again."));
   }
   if (fromAgenda && !agenda.resume(task)) return;
+  if (settles) task.settle();
   persistTasks({ active: task });
   rememberRequest(text, task);
-  if (task.recovered && (task.unverified > 0 || task.pending.length > 0)) {
+  if (task.needsCheck) {
     agenda.pause(task);
     persistTasks({ active: null });
     request.readOnly = true;
@@ -1303,7 +1306,7 @@ function manageTask({ kind, text }) {
   }
   const task = underway ?? agenda.last;
   if (!task) return;
-  return goBack(task);
+  return goBack(task, false, kind === "resume");
 }
 // Once a request is finished, what was meant to follow it starts, and then the
 // work that was paused for it. After “never mind”, it only gets a button.
@@ -1328,7 +1331,7 @@ function moveOn(message, kind) {
   if (!dropping) {
     const { last } = agenda;
     if (!last) return false;
-    if (last.unverified) {
+    if (last.unverified || last.needsCheck) {
       end("notice", {
         ...unsure(tr, undefined, false),
         left: { label: tr("Drop it"), act: "drop" },
@@ -3316,6 +3319,7 @@ function finish(message, kind = "done") {
     agenda.pause(kept);
     persistTasks({ active: null });
     if (kind === "done" || kind === "reply") {
+      kept.inspected = true;
       end("notice", {
         title: tr("Check your last action first"),
         text: message || tr("TB didn’t repeat the unconfirmed action."),

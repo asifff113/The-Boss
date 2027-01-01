@@ -128,6 +128,36 @@ test("saves and loads an encrypted, bounded checkpoint without leaking plaintext
   assert.deepEqual(store.load(), { status: "empty", state: null });
 });
 
+test("keeps visibly changed sensitive actions, including from older checkpoints", (t) => {
+  const store = new TaskStore({
+    file: path.join(makeTempDir(t), "tasks.json"),
+    storage: fakeStorage(),
+  });
+  const send = { action: "click", effect: "send", observed: true };
+  const load = (overrides) => {
+    assert.equal(store.save({ active: sampleTask(overrides) }).ok, true);
+    return store.load().state.active;
+  };
+  const many = Array.from({ length: 15 }, (_, i) => ({
+    ...send,
+    id: "sent-" + i,
+    at: i,
+    text: "PRIVATE",
+  }));
+  const kept = load({ sent: many }).sent;
+  assert.equal(kept.length, 12);
+  assert.deepEqual(kept.at(-1), { ...send, id: "sent-14", at: 14 });
+
+  // Before 0.9.49, only the recent steps told that something was sent.
+  const older = load({ steps: [send, { action: "scroll", observed: true }] });
+  assert.equal(older.sent.length, 1);
+  assert.equal(older.sent[0].effect, "send");
+  assert.equal(
+    load({ steps: [{ ...send, checked: true }], sent: [] }).sent.length,
+    0,
+  );
+});
+
 test("rejects unavailable or basic_text encryption and preserves prior valid checkpoint", (t) => {
   const dir = makeTempDir(t);
   const file = path.join(dir, "tasks.json");
