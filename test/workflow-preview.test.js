@@ -395,7 +395,7 @@ test("preview stays local, rejects voice/draft invocations, and keeps v1 workflo
 
 // Exercise the real app/main.js command and next-action entry points with a
 // disposable fixture, recording driver, and a model client that fails if called.
-function loadMainHarness(t, scenario) {
+function loadMainHarness(t, scenario, options = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "tb-main-preview-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const app = fixture(scenario);
@@ -414,6 +414,9 @@ function loadMainHarness(t, scenario) {
 
   let activeHandle = "hwnd-1";
   let snapshotWindow = "sample";
+  let onSnapshot = options.onSnapshot ?? null;
+  let unavailable = false;
+  const harnessBridge = {};
   const events = {
     focusCalls: 0,
     clickCalls: 0,
@@ -432,21 +435,26 @@ function loadMainHarness(t, scenario) {
     scaleFactor: 1,
     workArea: { x: 0, y: 0, width: 1000, height: 1000 },
   };
-  const cursor = () => ({ x: 50, y: 50 });
+  let pointerPos = { x: 50, y: 50 };
+  const cursor = () => ({ ...pointerPos });
 
   stub("../app/open-windows", {
     list: () => [],
     active: () => activeHandle,
-    handle: (w) => String(w),
-    title: (w) => (w === "hwnd-1" ? "Fixture Document" : "Other Document"),
-    describe: (w) => ({
-      file: w === "hwnd-1" ? "FixtureApp" : "OtherApp",
-      exePath: "",
-      pid: 42,
-      started: "",
-      title: w === "hwnd-1" ? "Fixture Document" : "Other Document",
-      handle: String(w),
-    }),
+    handle: (w) => (w ? String(w) : ""),
+    title: (w) =>
+      w ? (w === "hwnd-1" ? "Fixture Document" : "Other Document") : "",
+    describe: (w) =>
+      w
+        ? {
+            file: w === "hwnd-1" ? "FixtureApp" : "OtherApp",
+            exePath: "",
+            pid: 42,
+            started: "",
+            title: w === "hwnd-1" ? "Fixture Document" : "Other Document",
+            handle: String(w),
+          }
+        : null,
     bring: async () => {
       events.focusCalls++;
       return true;
@@ -505,6 +513,7 @@ function loadMainHarness(t, scenario) {
       screenToDipRect: (_, rect) => rect,
       dipToScreenRect: (_, rect) => rect,
       screenToDipPoint: (point) => point,
+      dipToScreenPoint: (point) => point,
     },
     systemPreferences: {
       isTrustedAccessibilityClient: () => true,
@@ -551,7 +560,9 @@ function loadMainHarness(t, scenario) {
     open: () => {
       events.openCalls++;
     },
-    move: () => {},
+    move: (pt) => {
+      if (pt) pointerPos = { x: pt.x, y: pt.y };
+    },
     clicks: () => 0,
     strokes: () => 0,
     typing: () => false,
@@ -570,6 +581,8 @@ function loadMainHarness(t, scenario) {
       warm() {},
       async run(method, request) {
         if (method === "snapshot") {
+          if (onSnapshot) await onSnapshot();
+          if (unavailable) return null;
           const controls = await app.snapshot();
           const truncated =
             scenario === "partial" || (!request.named && controls.length > 64);
@@ -692,10 +705,25 @@ function loadMainHarness(t, scenario) {
       visibility = { park(){}, restore(){}, review(){}, cancelFocus(){} };
       guard.read = async () => fixtureApp.frame();
       guard.delay = async () => {};
+      harnessBridge.getUnderway = () => underway;
+      harnessBridge.seedPaused = (text) => {
+        taskStore ??= new TaskStore({
+          file: path.join(app.getPath("userData"), "tasks.json"),
+          storage: {
+            isEncryptionAvailable: () => true,
+            encryptString: (s) => Buffer.from(s, "utf8"),
+            decryptString: (b) => b.toString("utf8"),
+          },
+        });
+        underway = new Task(text, taskConnection());
+        return persistTasks({ active: underway });
+      };
+      harnessBridge.setBusy = (value) => { busy = value; };
+      harnessBridge.getBusy = () => busy;
     `,
-    ["require", "__dirname", "fakeBar", "fixtureApp"],
+    ["require", "__dirname", "fakeBar", "fixtureApp", "harnessBridge"],
     { filename: main },
-  )(createRequire(main), path.dirname(main), fakeBar, app);
+  )(createRequire(main), path.dirname(main), fakeBar, app, harnessBridge);
 
   const barEvent = {
     sender: webContents,
@@ -713,6 +741,24 @@ function loadMainHarness(t, scenario) {
       activeHandle = handle;
       snapshotWindow = snapWin;
     },
+    setSnapshotHook(fn) {
+      onSnapshot = fn;
+    },
+    setUnavailable(value) {
+      unavailable = value;
+    },
+    seedPaused(text) {
+      return harnessBridge.seedPaused(text);
+    },
+    getUnderway() {
+      return harnessBridge.getUnderway();
+    },
+    setBusy(value) {
+      harnessBridge.setBusy(value);
+    },
+    getBusy() {
+      return harnessBridge.getBusy();
+    },
     setApprove(val) {
       approveResult = val;
     },
@@ -728,6 +774,9 @@ function loadMainHarness(t, scenario) {
     },
     emitNext(act) {
       ipcMain.emit("next", barEvent, act);
+    },
+    emitCommand(text) {
+      ipcMain.emit("command", barEvent, text);
     },
     emitStop() {
       ipcMain.emit("stop", barEvent);
@@ -753,8 +802,8 @@ test("bar entry point: preview is read-only, cancel blocks stale Run, and explic
     shown.notice.body,
     /3\. Wait for selected “Page 2” \(fresh check during run \(after step 2\)\)/,
   );
-  assert.equal(shown.notice.left.act, "workflow-preview:cancel");
-  assert.equal(shown.notice.right.act, "workflow-preview:run");
+  assert.match(shown.notice.left.act, /^workflow-preview:cancel:\d+$/);
+  assert.match(shown.notice.right.act, /^workflow-preview:run:\d+$/);
 
   // Verify zero input, zero window switch, zero clipboard, zero model call, zero approvals.
   assert.deepEqual(h.events, {
@@ -771,8 +820,8 @@ test("bar entry point: preview is read-only, cancel blocks stale Run, and explic
   assert.deepEqual(h.app.result(), { page: 1, preview: false, events: [] });
 
   // 2. Cancel preview, then verify stale Run button click does nothing.
-  h.emitNext("workflow-preview:cancel");
-  h.emitNext("workflow-preview:run");
+  h.emitNext(shown.notice.left.act);
+  h.emitNext(shown.notice.right.act);
   await new Promise((r) => setTimeout(r, 40));
   assert.equal(h.events.clickCalls, 0);
   assert.deepEqual(h.events.approvals, []);
@@ -781,7 +830,7 @@ test("bar entry point: preview is read-only, cancel blocks stale Run, and explic
   const again = await h.command("preview workflow advance");
   assert.equal(again.kind, "notice");
   h.setWindow("hwnd-2", "other-window");
-  const blocked = await h.next("workflow-preview:run");
+  const blocked = await h.next(again.notice.right.act);
   assert.equal(blocked.kind, "note");
   assert.match(blocked.text, /Target window changed since preview/);
   assert.equal(h.events.clickCalls, 0);
@@ -791,9 +840,9 @@ test("bar entry point: preview is read-only, cancel blocks stale Run, and explic
   h.setWindow("hwnd-1", "sample");
   const ready = await h.command("preview workflow advance");
   assert.equal(ready.kind, "notice");
-  assert.equal(ready.notice.right.act, "workflow-preview:run");
-  const ran = await h.next("workflow-preview:run");
-  assert.equal(ran.kind, "done");
+  assert.match(ready.notice.right.act, /^workflow-preview:run:\d+$/);
+  const ran = await h.next(ready.notice.right.act);
+  assert.equal(ran.kind, "done", ran.text);
   assert.equal(ran.text, "Workflow complete");
   assert.deepEqual(h.events.approvals, [{ action: "click", control: "Next" }]);
   assert.equal(h.events.modelCalls, 0);
@@ -811,7 +860,7 @@ test("bar entry point: explicit Run revalidates live state if page changed after
   );
   const shown = await h.command("preview workflow advance");
   assert.equal(shown.kind, "notice");
-  assert.equal(shown.notice.right.act, "workflow-preview:run");
+  assert.match(shown.notice.right.act, /^workflow-preview:run:\d+$/);
 
   // Mutate target state in the same window after preview (user clicked Next manually).
   h.app.duringApproval = () => {};
@@ -819,7 +868,7 @@ test("bar entry point: explicit Run revalidates live state if page changed after
   assert.equal(h.app.result().page, 2);
 
   // Explicit Run must recheck live state ("expect selected Page 1") and stop before clicking.
-  const ran = await h.next("workflow-preview:run");
+  const ran = await h.next(shown.notice.right.act);
   assert.equal(ran.kind, "reply");
   assert.match(ran.text, /Expected one matching control/);
   assert.equal(h.events.clickCalls, 0);
@@ -835,15 +884,15 @@ test("bar entry point: denied approval stops Run with zero clicks, and Escape/St
 
   // Escape sends "dismiss" and clears the pending preview.
   h.emitNext("dismiss");
-  h.emitNext("workflow-preview:run");
+  h.emitNext(shown.notice.right.act);
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(h.events.clickCalls, 0);
   assert.deepEqual(h.events.approvals, []);
 
   // Re-preview, then deny the approval during explicit Run -> zero clicks reach fixture!
-  await h.command("preview workflow go");
+  const second = await h.command("preview workflow go");
   h.setApprove(false);
-  const denied = await h.next("workflow-preview:run");
+  const denied = await h.next(second.notice.right.act);
   assert.equal(denied.kind, "reply");
   assert.equal(h.events.approvals.length, 1);
   assert.equal(h.events.clickCalls, 0);
@@ -857,14 +906,184 @@ test("bar entry point: deferred target (appears after earlier click) previews re
   );
   const shown = await h.command("preview workflow draft");
   assert.equal(shown.kind, "notice");
-  assert.equal(shown.notice.right.act, "workflow-preview:run");
+  assert.match(shown.notice.right.act, /^workflow-preview:run:\d+$/);
   assert.match(shown.notice.body, /Not visible yet/);
   assert.equal(h.events.clickCalls, 0);
   assert.deepEqual(h.app.result().drafts, []);
 
-  const ran = await h.next("workflow-preview:run");
-  assert.equal(ran.kind, "done");
+  const ran = await h.next(shown.notice.right.act);
+  assert.equal(ran.kind, "done", ran.text);
   assert.equal(ran.text, "Workflow complete");
   assert.equal(h.events.approvals.length, 2);
   assert.deepEqual(h.app.result().drafts, ["dialog"]);
+});
+
+test("bar entry point: preview version binding prevents stale, unversioned, and duplicate Run", async (t) => {
+  const h = loadMainHarness(t, "advance");
+  await h.command('save workflow go ["click Next"]');
+  const first = await h.command("preview workflow go");
+  const second = await h.command("preview workflow go");
+  assert.notEqual(first.notice.right.act, second.notice.right.act);
+
+  // Stale version and unversioned actions are ignored.
+  h.emitNext(first.notice.right.act);
+  h.emitNext("workflow-preview:run");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+
+  // Double-emitting current Run executes at most once.
+  const ranPromise = h.next(second.notice.right.act);
+  h.emitNext(second.notice.right.act);
+  const ran = await ranPromise;
+  assert.equal(ran.kind, "done", ran.text);
+  assert.equal(h.events.clickCalls, 1);
+  assert.equal(h.events.approvals.length, 1);
+  assert.deepEqual(h.app.result().events, ["next"]);
+});
+
+test("bar entry point: Stop or superseding command during delayed scan cancels preview Run", async (t) => {
+  const h = loadMainHarness(t, "advance");
+  await h.command('save workflow go ["click Next"]');
+  const shown = await h.command("preview workflow go");
+
+  // 1. Stop during delayed scan inside confirmPreviewRun.
+  let release;
+  let entered = new Promise(() => {});
+  let markEntered;
+  entered = new Promise((r) => (markEntered = r));
+  h.setSnapshotHook(async () => {
+    markEntered();
+    await new Promise((r) => (release = r));
+  });
+  h.emitNext(shown.notice.right.act);
+  await entered;
+  h.emitStop();
+  release();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+
+  // 2. Superseding command during delayed scan.
+  h.setSnapshotHook(null);
+  const second = await h.command("preview workflow go");
+  entered = new Promise((r) => (markEntered = r));
+  h.setSnapshotHook(async () => {
+    markEntered();
+    await new Promise((r) => (release = r));
+  });
+  h.emitNext(second.notice.right.act);
+  await entered;
+  const superseded = await h.command("list workflows");
+  assert.equal(superseded.kind, "done", superseded.text);
+  release();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+});
+
+test("bar entry point: lost window identity or unavailable scan fails closed during Run", async (t) => {
+  const h = loadMainHarness(t, "advance");
+  await h.command('save workflow go ["click Next"]');
+
+  // 1. Lost OS window handle before confirmPreviewRun.
+  const first = await h.command("preview workflow go");
+  h.setWindow("", "sample");
+  const lost = await h.next(first.notice.right.act);
+  assert.equal(lost.kind, "note");
+  assert.match(lost.text, /Target window changed since preview/);
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+
+  // 2. Unavailable helper scan during delayed confirmPreviewRun.
+  h.setWindow("hwnd-1", "sample");
+  const second = await h.command("preview workflow go");
+  let release;
+  let markEntered;
+  const entered = new Promise((r) => (markEntered = r));
+  h.setSnapshotHook(async () => {
+    markEntered();
+    await new Promise((r) => (release = r));
+  });
+  const blockedPromise = h.next(second.notice.right.act);
+  await entered;
+  h.setUnavailable(true);
+  release();
+  const blocked = await blockedPromise;
+  assert.equal(blocked.kind, "note");
+  assert.match(blocked.text, /Target window changed since preview/);
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+});
+
+test("bar entry point: edited or deleted workflow template fails closed during delayed Run", async (t) => {
+  const h = loadMainHarness(t, "advance");
+  const file = path.join(h.directory, "workflows.json");
+  await h.command('save workflow go ["click Next"]');
+
+  // 1. Edited template during delayed scan.
+  const first = await h.command("preview workflow go");
+  let release;
+  let markEntered;
+  let entered = new Promise((r) => (markEntered = r));
+  h.setSnapshotHook(async () => {
+    markEntered();
+    await new Promise((r) => (release = r));
+  });
+  let blockedPromise = h.next(first.notice.right.act);
+  await entered;
+  fs.writeFileSync(file, JSON.stringify({ go: ["click Preview"] }));
+  release();
+  let blocked = await blockedPromise;
+  assert.equal(blocked.kind, "note");
+  assert.match(blocked.text, /Saved workflow changed since preview/);
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+
+  // 2. Deleted template during delayed scan.
+  h.setSnapshotHook(null);
+  const second = await h.command("preview workflow go");
+  entered = new Promise((r) => (markEntered = r));
+  h.setSnapshotHook(async () => {
+    markEntered();
+    await new Promise((r) => (release = r));
+  });
+  blockedPromise = h.next(second.notice.right.act);
+  await entered;
+  fs.writeFileSync(file, JSON.stringify({}));
+  release();
+  blocked = await blockedPromise;
+  assert.equal(blocked.kind, "note");
+  assert.match(blocked.text, /Saved workflow changed since preview/);
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+});
+
+test("bar entry point: preview and Escape dismissal preserve paused and busy jobs", async (t) => {
+  const h = loadMainHarness(t, "advance");
+  const tasksFile = path.join(h.directory, "tasks.json");
+  await h.command('save workflow go ["click Next"]');
+
+  // Seed a paused task and persist it.
+  h.seedPaused("Finish quarterly report");
+  assert.ok(fs.existsSync(tasksFile), "tasks.json should be persisted");
+  const beforeUnderway = h.getUnderway();
+  const beforeTasks = fs.readFileSync(tasksFile, "utf8");
+  assert.equal(beforeUnderway?.text, "Finish quarterly report");
+
+  // Preview and dismiss via Escape ("dismiss") leaves the paused job intact.
+  const shown = await h.command("preview workflow go");
+  assert.equal(shown.kind, "notice");
+  h.emitNext("dismiss");
+  assert.equal(h.getUnderway()?.text, "Finish quarterly report");
+  assert.equal(fs.readFileSync(tasksFile, "utf8"), beforeTasks);
+
+  // Preview while another job is busy is ignored without disturbing it.
+  h.setBusy(true);
+  const prevCalls = h.events.clickCalls;
+  h.emitCommand("preview workflow go");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(h.getBusy(), true);
+  assert.equal(h.events.clickCalls, prevCalls);
+  assert.equal(h.getUnderway()?.text, "Finish quarterly report");
 });

@@ -404,14 +404,20 @@ class Guard {
   }
   // A local name search must be able to rule out a second match. Only the
   // kind of search, never the requested words, goes to the desktop helper.
-  map({ at = this.backgroundAnchor, named = false, readOnly = false } = {}) {
+  map({
+    at = this.backgroundAnchor,
+    named = false,
+    readOnly = false,
+    signal: customSignal,
+  } = {}) {
     const bounds = this.bounds();
     const { signal } = this;
+    const aborted = () => signal.aborted || !!customSignal?.aborted;
     const snapshot = (async () => {
       if (!bounds) return null;
       if (!at && this.multiple()) {
         const away = await this.otherScreen();
-        if (signal.aborted || away == null) return null;
+        if (aborted() || away == null) return null;
         if (away)
           at = {
             x: Math.floor(bounds.x + bounds.width / 2),
@@ -422,14 +428,15 @@ class Guard {
         if (at) return null;
         await this.scope.verify();
         signal.throwIfAborted();
+        customSignal?.throwIfAborted();
       }
       const found = await this.access.run("snapshot", { at, named });
       if (
-        signal.aborted ||
+        aborted() ||
         (this.scope?.active && !(await this.scope.snapshot(found)))
       )
         return null;
-      if (signal.aborted) return null;
+      if (aborted()) return null;
       if (at && found?.window && !readOnly) {
         this.backgroundWindow ??= found.window;
         if (this.backgroundWindow !== found.window) return null;
@@ -437,10 +444,11 @@ class Guard {
       }
       return found;
     })();
-    this.looked = snapshot.then(
-      (s) => s?.window || "",
-      () => "",
-    );
+    if (!readOnly)
+      this.looked = snapshot.then(
+        (s) => s?.window || "",
+        () => "",
+      );
     return snapshot.then((s) => {
       const truncated = !!(
         s &&

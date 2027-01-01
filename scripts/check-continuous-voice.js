@@ -585,6 +585,44 @@ async function verify() {
     async () => (await controlState()).persistentOpen,
     "reopen for idle check",
   );
+  // 13. Typing preview workflow and dismissing it preserves persistent capture,
+  // while speaking preview workflow stays typed-only.
+  fs.writeFileSync(
+    path.join(dir, "workflows.json"),
+    JSON.stringify({ demo: ["scroll down"] }),
+  );
+  const opensBeforePreview = (await controlState()).opens;
+  ended.length = 0;
+  await run(
+    'input.value = "preview workflow demo"; input.oninput(); $("command").requestSubmit(); 0',
+  );
+  await until(() => ended.length >= 1, "typed preview workflow notice");
+  assert.equal(ended.at(-1).kind, "notice");
+  assert.equal(
+    (await controlState()).persistentOpen,
+    true,
+    "Workflow preview must keep persistent mic open",
+  );
+  assert.equal((await controlState()).goIsSquare, true);
+  assert.equal((await controlState()).opens, opensBeforePreview);
+  await run('document.onkeydown({ key: "Escape", isComposing: false }); 0');
+  assert.equal(
+    (await controlState()).persistentOpen,
+    true,
+    "Dismissing workflow preview must keep persistent mic open",
+  );
+  assert.equal((await controlState()).opens, opensBeforePreview);
+  notes.length = 0;
+  await speak("TB, preview workflow demo");
+  await until(
+    () => notes.some((n) => /Type this command in the bar/i.test(String(n))),
+    "spoken preview workflow blocked as typed-only",
+  );
+  assert.equal(
+    (await controlState()).persistentOpen,
+    true,
+    "Blocked spoken preview workflow leaves persistent mic open",
+  );
   assert.equal((await controlState()).mode, "idle");
   await run('$("go").click()');
   await until(

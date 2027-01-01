@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -269,6 +270,26 @@ async function replay(steps, { guard, run }) {
     : "Workflow complete";
 }
 
+function workflowTemplateDigest(directory, name) {
+  try {
+    const file = path.join(directory, "workflows.json");
+    if (!fs.existsSync(file)) return null;
+    const workflows = json(fs.readFileSync(file, "utf8"));
+    if (
+      !workflows ||
+      typeof workflows !== "object" ||
+      Array.isArray(workflows) ||
+      !Object.hasOwn(workflows, name)
+    )
+      return null;
+    return createHash("sha256")
+      .update(JSON.stringify(workflows[name]))
+      .digest("hex");
+  } catch {
+    return null;
+  }
+}
+
 async function workflow(text, options) {
   const { directory, voice } = options;
   if (learningCommand(text))
@@ -332,6 +353,9 @@ async function workflow(text, options) {
     saved?.version === 2 ? compile(saved.steps, true) : compile(saved, false);
   if (verb === "preview") {
     const bound = bind(template, argument, single, { keepField: true });
+    const templateDigest = createHash("sha256")
+      .update(JSON.stringify(saved))
+      .digest("hex");
     const runCommand =
       "run workflow " +
       name +
@@ -341,15 +365,22 @@ async function workflow(text, options) {
       steps: bound,
       guard: options.guard,
       signal: options.signal ?? options.guard?.signal,
+      version: options.version,
       readWindow: options.readWindow,
       appInfo: options.appInfo,
       platform: options.platform,
       tr: options.tr,
       onPrepared: (prepared) =>
-        options.onPrepared?.({ ...prepared, runCommand }),
+        options.onPrepared?.({ ...prepared, name, runCommand, templateDigest }),
     });
   }
   return replay(bind(template, argument, single), options);
 }
 
-module.exports = { isWorkflow, managesWorkflows, previewsWorkflow, workflow };
+module.exports = {
+  isWorkflow,
+  managesWorkflows,
+  previewsWorkflow,
+  workflow,
+  workflowTemplateDigest,
+};

@@ -214,13 +214,17 @@ function formatStepTag(step, tr) {
   return tags.join(" · ");
 }
 
-function formatPreviewNotice(preview, tr) {
+function formatPreviewNotice(preview, tr, version) {
+  const act = (kind) =>
+    version != null
+      ? `workflow-preview:${kind}:${version}`
+      : `workflow-preview:${kind}`;
   const title = tr("Preview · {workflow}", { workflow: preview.workflow });
   if (preview.cancelled) {
     return {
       title,
       text: preview.summary,
-      right: { label: tr("Close"), act: "workflow-preview:cancel" },
+      right: { label: tr("Close"), act: act("cancel") },
     };
   }
   const bits = [tr("Window: {window}", { window: preview.window.label })];
@@ -252,16 +256,16 @@ function formatPreviewNotice(preview, tr) {
       title,
       text,
       body: lines.join("\n"),
-      left: { label: tr("Cancel"), act: "workflow-preview:cancel" },
-      right: { label: tr("Run"), act: "workflow-preview:run" },
+      left: { label: tr("Cancel"), act: act("cancel") },
+      right: { label: tr("Run"), act: act("run") },
     };
   }
   return {
     title,
     text,
     body: lines.join("\n"),
-    left: { label: tr("Preview again"), act: "workflow-preview:refresh" },
-    right: { label: tr("Close"), act: "workflow-preview:cancel" },
+    left: { label: tr("Preview again"), act: act("refresh") },
+    right: { label: tr("Close"), act: act("cancel") },
   };
 }
 
@@ -273,6 +277,7 @@ async function previewSteps({
   steps,
   guard,
   signal = guard?.signal,
+  version,
   readWindow,
   appInfo,
   platform = process.platform,
@@ -302,6 +307,7 @@ async function previewSteps({
     const mapArgs = {
       named: true,
       readOnly: true,
+      signal,
       ...(beforeWindow?.at && { at: beforeWindow.at }),
     };
     const rawItems = await guard.map(mapArgs);
@@ -315,12 +321,10 @@ async function previewSteps({
 
   const snapshotWindow = mapInfo?.window || items[0]?.target?.window || "";
   const windowChanged =
-    (!!beforeWindow?.id &&
-      !!afterWindow?.id &&
-      beforeWindow.id !== afterWindow.id) ||
+    (!!beforeWindow?.id && afterWindow?.id !== beforeWindow.id) ||
+    Boolean(beforeWindow?.pinned) !== Boolean(afterWindow?.pinned) ||
     (!!beforeWindow?.snapshotWindow &&
-      !!snapshotWindow &&
-      beforeWindow.snapshotWindow !== snapshotWindow);
+      snapshotWindow !== beforeWindow.snapshotWindow);
 
   const windowSummary = {
     ...sanitizeWindow(afterWindow || beforeWindow, tr),
@@ -353,7 +357,7 @@ async function previewSteps({
       steps: [],
       summary,
     };
-    cancelled.notice = formatPreviewNotice(cancelled, tr);
+    cancelled.notice = formatPreviewNotice(cancelled, tr, version);
     cancelled.export = () => exportPreview(cancelled);
     cancelled.toJSON = cancelled.export;
     return cancelled;
@@ -560,7 +564,7 @@ async function previewSteps({
     steps: analyzed,
     summary: summaryParts.join(" · "),
   };
-  preview.notice = formatPreviewNotice(preview, tr);
+  preview.notice = formatPreviewNotice(preview, tr, version);
   preview.export = () => exportPreview(preview);
   preview.toJSON = preview.export;
 
