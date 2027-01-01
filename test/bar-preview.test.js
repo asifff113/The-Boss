@@ -647,6 +647,51 @@ test("a screen reader hears a reply without its marks, and its name", async () =
   assert.equal(reply["aria-label"], "Answer");
 });
 
+test("the task list shows beside running work and keeps Stop", async () => {
+  const { ui, get, text, sent } = loadBar();
+  await ui("busy", true);
+  await ui("status", "Working");
+  await ui("tasks", { text: "- **Open Notes** · Working" });
+  assert.match(text("sheet"), /Open Notes · Working/);
+  assert.equal(get("stop").hidden, false);
+  assert.equal(get("close-reply").hidden, true);
+  // Progress from the work doesn't take the list away.
+  await ui("status", "Looking at your screen");
+  assert.match(text("sheet"), /Open Notes/);
+  assert.match(text("words"), /Looking at your screen/);
+  // Its own answer replaces the list, and later progress closes that as before.
+  await ui("answering", "The note says");
+  await ui("status", "Working");
+  assert.equal(get("sheet").hidden, true);
+  await ui("tasks", { text: "- **Open Notes** · Working" });
+  await ui("end", { kind: "done", text: "Done" });
+  assert.equal(get("sheet").hidden, true);
+  assert.deepEqual(sent, []);
+});
+
+test("Stop closes a task list that no longer holds", async () => {
+  const { ui, get } = loadBar();
+  await ui("tasks", { text: "- **Open Notes** · Paused" });
+  await ui("reset");
+  assert.equal(get("sheet").hidden, true);
+});
+
+test("closing a list of saved tasks brings their question back", async () => {
+  const { ui, get, text, key, read } = loadBar();
+  const offer = {
+    title: "Carry on with your last task?",
+    text: "Saved before TB closed.",
+    right: { label: "Carry on", act: "recover:carry" },
+  };
+  // The bar offers things only once it's ready.
+  read("settled = true");
+  await ui("tasks", { text: "- **Rows** · Saved", offer });
+  assert.equal(get("sheet").dataset.kind, "reply");
+  key({ key: "Escape", target: get("prompt") });
+  assert.match(text("sheet"), /Carry on with your last task\?/);
+  assert.equal(get("sheet").dataset.kind, "offer");
+});
+
 test("download progress doesn't cover a reply or come back after it is closed", async () => {
   const { get, ui, text } = loadBar();
   const update = (percent) =>

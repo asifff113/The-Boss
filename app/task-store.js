@@ -190,11 +190,12 @@ function sanitizeTask(raw, { strict = false } = {}) {
   };
 }
 
-function sanitizeQueueItem(raw, { strict = false } = {}) {
+function sanitizeQueueItem(raw) {
   if (!isPlainObject(raw)) return null;
   const text = boundString(raw.text, LIMITS.text, { allowEmpty: false });
   if (!text) return null;
-  const id = boundString(raw.id ?? (strict ? null : randomUUID()), LIMITS.id, {
+  // Queued tasks saved without an ID get one.
+  const id = boundString(raw.id ?? randomUUID(), LIMITS.id, {
     allowEmpty: false,
   });
   if (!id) return null;
@@ -230,7 +231,7 @@ function sanitizeState(raw, { strict = false } = {}) {
   }
   const next = [];
   for (const item of rawNext.slice(0, LIMITS.queue)) {
-    const clean = sanitizeQueueItem(item, { strict });
+    const clean = sanitizeQueueItem(item);
     if (!clean) {
       if (strict) return null;
       continue;

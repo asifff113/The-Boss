@@ -96,6 +96,10 @@ async function runWorkerMain(dir, mode) {
   let warmCount = 0;
   const requests = [];
   const offers = [];
+  const listings = [];
+  const ends = [];
+  const notes = [];
+  let captures = 0;
   const openedEvents = [];
   const ipcMain = new EventEmitter();
   ipcMain.handle = () => {};
@@ -245,6 +249,10 @@ async function runWorkerMain(dir, mode) {
     send(_channel, name, data) {
       if (name === "offer") offers.push(data);
       if (name === "opened") openedEvents.push(data);
+      if (name === "tasks") listings.push(data);
+      if (name === "end") ends.push(data);
+      if (name === "listening-note") notes.push(data);
+      if (name === "media") captures++;
     },
   };
   const fakeBar = {
@@ -271,6 +279,21 @@ async function runWorkerMain(dir, mode) {
       loadRecovery();
       return {
         submit: (text) => submitRequest(text),
+        tasks: () => ({
+          underway,
+          paused: agenda.paused,
+          next: agenda.next,
+          busy,
+          request,
+          recovery,
+        }),
+        connect: () => connect(),
+        // What opening the microphone does to work under way.
+        takeOver: () => finish("Paused. You took over.", "paused"),
+        hear: (text) => {
+          if (!persistentMic.open) persistentMic.start(epoch);
+          hearPersistent({ text, session: persistentMic.id });
+        },
         next: (act) => ipcMain.emit("next", { sender: bar.webContents }, act),
         show: () => show({ listen: true }),
         stop: (msg = "") => stop(msg),
@@ -478,6 +501,147 @@ async function runWorkerMain(dir, mode) {
       targetPromptTitle: targetPrompt?.title ?? null,
       pickedWindow: String(activeWin),
       resumedAfterPick: requests.length === 1,
+    });
+    return;
+  }
+
+  const checkpoint = () => {
+    const file = path.join(dir, "tasks.json");
+    return fs.existsSync(file) ? fs.readFileSync(file, "base64") : null;
+  };
+  // Everything that asking for the list must leave alone. A saved file that
+  // was written again would differ, because every encryption is new.
+  const state = () => {
+    const { underway, paused, next, busy, request, recovery } = harness.tasks();
+    return {
+      underway: underway?.toJSON(0),
+      paused: paused.map((task) => task.toJSON(0)),
+      next,
+      busy,
+      request: request?.text,
+      recovery: recovery?.mode,
+      checkpoint: checkpoint(),
+      requests: requests.length,
+      driverInputs,
+      warmCount,
+      windowSwitches,
+      captures,
+      offers: offers.length,
+    };
+  };
+  const finishRequest = async (index, message) => {
+    requests[index].client.done(message);
+    requests[index].completion.resolve();
+    await settle();
+  };
+
+  if (mode === "list-running") {
+    void harness.submit("Draft the monthly budget");
+    await settle();
+    harness.recordRows(1, 2);
+    void harness.submit("Tidy the meeting notes");
+    await settle();
+    void harness.submit("After that, open Calculator");
+    await settle();
+    const task = harness.tasks().underway;
+    const { client } = requests.at(-1);
+    let interrupted = 0;
+    client.interrupt = client.close = () => interrupted++;
+
+    const before = state();
+    await harness.submit("Show tasks");
+    await settle();
+    assert.deepStrictEqual(state(), before, "typed");
+    assert.equal(harness.tasks().underway, task);
+    assert.equal(interrupted, 0);
+    const typed = listings.at(-1);
+
+    // Wake-free speech during work is confirmed out loud first.
+    harness.hear("show tasks");
+    assert.match(String(notes.at(-1)), /show tasks/);
+    harness.hear("yes");
+    await settle();
+    assert.deepStrictEqual(state(), before, "persistent");
+    assert.equal(interrupted, 0);
+    const heard = listings.length;
+
+    // The microphone button pauses the work before any words arrive.
+    harness.takeOver();
+    const paused = state();
+    const answer = client.workflow("Hey TB, show my tasks.");
+    assert.equal(typeof answer, "string");
+    client.done(answer);
+    await settle();
+    assert.equal(harness.tasks().underway, task);
+    for (const key of [
+      "underway",
+      "paused",
+      "next",
+      "checkpoint",
+      "requests",
+      "driverInputs",
+      "captures",
+    ])
+      assert.deepStrictEqual(state()[key], paused[key], key);
+    emit({
+      typed: typed.text,
+      offer: typed.offer ?? null,
+      heard,
+      spoken: ends.at(-1),
+      sinceNotes: [task, ...harness.tasks().paused].flatMap((t) => t.since),
+    });
+    return;
+  }
+
+  if (mode === "list-empty") {
+    const before = state();
+    await harness.submit("what tasks are waiting?");
+    await settle();
+    assert.deepStrictEqual(state(), before);
+    emit({ text: listings.at(-1).text });
+    return;
+  }
+
+  if (mode === "list-seed") {
+    void harness.submit("Complete rows 1-20");
+    await settle();
+    harness.recordRows(1, 3);
+    await harness.submit("After that, send summary report");
+    await settle();
+    const { underway, next } = harness.tasks();
+    const ids = [underway.id, next[0].id];
+    harness.quit();
+    emit({ ids });
+    return;
+  }
+
+  if (mode === "list-recovery") {
+    const saved = harness.tasks().recovery;
+    const ids = [saved.active.id, saved.next[0].id];
+    const before = state();
+    await harness.submit("show my tasks");
+    await settle();
+    assert.deepStrictEqual(state(), before);
+    const listing = listings.at(-1);
+    // The microphone reads the words here, and they end without a request.
+    const client = harness.connect();
+    const answer = client.workflow("What tasks are waiting?");
+    client.done(answer);
+    await settle();
+    assert.equal(ends.at(-1).kind, "reply");
+    assert.deepStrictEqual(state(), before, "spoken");
+    // Carrying on afterwards works as before, and the queued task keeps its ID.
+    harness.next("recover:carry");
+    await settle();
+    await finishRequest(0, "Rows finished");
+    assert.equal(requests[1]?.text, "send summary report");
+    emit({
+      ids: [...ids, harness.tasks().underway.id],
+      startupRequests,
+      offerShown: initialOffer,
+      offerListed: listing.offer,
+      text: listing.text,
+      spoken: answer,
     });
     return;
   }
@@ -724,6 +888,58 @@ if (process.argv[2] === "--worker") {
     assert.equal(result.requestsAfterCarry, 0);
     assert.equal(result.offerTitle, "Connection changed");
     assert.equal(result.stillSaved, true);
+  });
+
+  test("show tasks lists running work without touching it, typed or spoken", async (t) => {
+    const dir = makeDir(t);
+    const run = await runWorker(dir, "list-running");
+    assert.equal(run.code, 0, run.stderr);
+    const result = run.lines.at(-1);
+    assert.match(result.typed, /Tidy the meeting notes\*\* · Working/);
+    assert.match(result.typed, /Draft the monthly budget\*\* · Paused/);
+    assert.match(result.typed, /open Calculator/i);
+    assert.match(result.typed, /1 of 20/);
+    assert.equal(result.offer, null);
+    assert.equal(result.heard, 2);
+    assert.equal(result.spoken.kind, "reply");
+    assert.match(result.spoken.text, /Tidy the meeting notes\*\* · Paused/);
+    assert(!result.sinceNotes.some((note) => /tasks/i.test(note)));
+  });
+
+  test("show tasks with nothing to do contacts nothing", async (t) => {
+    const dir = makeDir(t);
+    const run = await runWorker(dir, "list-empty");
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines.at(-1).text, /no unfinished tasks/);
+    assert.equal(fs.existsSync(path.join(dir, "tasks.json")), false);
+  });
+
+  test("show tasks leaves an unreadable checkpoint where it is", async (t) => {
+    const dir = makeDir(t);
+    const file = path.join(dir, "tasks.json");
+    fs.writeFileSync(file, "{corrupt");
+    const run = await runWorker(dir, "list-empty");
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.lines.at(-1).text, /couldn’t read the saved tasks/);
+    assert.equal(fs.readFileSync(file, "utf8"), "{corrupt");
+  });
+
+  test("show tasks during a recovery offer leaves it and the checkpoint alone", async (t) => {
+    const dir = makeDir(t);
+    const first = await runWorker(dir, "list-seed");
+    assert.equal(first.code, 0, first.stderr);
+    const [active, queued] = first.lines.at(-1).ids;
+
+    const second = await runWorker(dir, "list-recovery");
+    assert.equal(second.code, 0, second.stderr);
+    const result = second.lines.at(-1);
+    assert.equal(result.startupRequests, 0);
+    assert.deepEqual(result.ids, [active, queued, queued]);
+    assert.deepEqual(result.offerListed, result.offerShown);
+    assert.match(result.text, /Saved before TB closed/);
+    assert.match(result.text, /Complete rows 1-20/);
+    assert.match(result.text, /send summary report/i);
+    assert.equal(result.spoken, result.text);
   });
 
   test("unreadable checkpoint warns safely, takes zero input, and clears on Dismiss", async (t) => {

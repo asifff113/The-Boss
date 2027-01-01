@@ -206,13 +206,17 @@ function answerUpdate(action = "dismiss") {
   sky.send("next", action, updateRequest);
   updateRequest = undefined;
 }
+// Set while the sheet holds the task list, which the work under way leaves up.
+let listed;
 function closeSheet() {
+  listed = undefined;
   answerUpdate();
   $("sheet").hidden = true;
   $("sheet").dataset.kind = "";
   $("sheet").replaceChildren();
 }
 function openSheet(kind, ...nodes) {
+  listed = undefined;
   // A replacement can arrive without first closing the old sheet.
   answerUpdate();
   if (!$("settings").hidden) closeSettings();
@@ -380,6 +384,7 @@ function finish({ kind, text, notice: problem }) {
     return refresh();
   }
   if (kind === "reply") {
+    listed = undefined;
     show(voice ? "listening" : "idle");
     showReply(text);
     return announce(withoutMarks(text));
@@ -869,8 +874,11 @@ document.onkeydown = (e) => {
     if (kind === "notice" && updateRequest === undefined)
       sky.send("next", "dismiss");
     if (kind === "offer" && closing) sky.send("next", closing);
+    // A saved task’s question comes back once the list is out of its way.
+    const question = listed?.offer;
     closeSheet();
     refresh();
+    if (question) offer(question);
   } else sky.send("hide");
 };
 const screenCancelled = Error("Cancelled");
@@ -1146,7 +1154,15 @@ sky.on("ui", async (name, data) => {
       clearTimeout(startErrorTimer);
       if (mode === "waiting" || mode === "recording") break;
       if (voice) waiting = false;
-      show("working", data);
+      // show() would close the sheet.
+      if (listed) {
+        clearTimeout(doneTimer);
+        hint = "";
+        mode = "working";
+        said = data;
+        announce(data);
+        refresh();
+      } else show("working", data);
       break;
     case "listening":
       if (voice) show("listening");
@@ -1250,6 +1266,7 @@ sky.on("ui", async (name, data) => {
       // A reply that is still being written.
       mode = "working";
       said = tr("Answering");
+      listed = undefined;
       showReply(data);
       break;
     }
@@ -1266,6 +1283,14 @@ sky.on("ui", async (name, data) => {
       break;
     case "record":
       record(data);
+      break;
+    case "tasks":
+      // Opened anew, so that it starts at the top.
+      closeSheet();
+      showReply(data.text);
+      listed = data;
+      announce(withoutMarks(data.text));
+      refresh();
       break;
     case "end":
       finish(data);
@@ -1309,6 +1334,8 @@ sky.on("ui", async (name, data) => {
       }
       break;
     case "reset":
+      // A stop or a pause changes the tasks, so a list of them no longer holds.
+      if (listed) closeSheet();
       reset(data);
       break;
     case "release":

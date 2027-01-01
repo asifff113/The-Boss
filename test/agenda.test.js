@@ -215,3 +215,200 @@ test("rollbackDispatch removes an unsent pending record cleanly", () => {
   assert.equal(task.unverified, 0);
   assert.equal(task.steps.length, 0);
 });
+
+const { listTasks, taskTitle } = require("../app/agenda");
+const { translate } = require("../app/i18n");
+
+const listed = (agenda, options = {}) =>
+  listTasks(
+    { paused: agenda.paused, next: agenda.next, ...options },
+    translate,
+  );
+// The titles in the order the list shows them.
+const titles = (list) =>
+  [...list.matchAll(/^- \*\*(.+?)\*\* · /gm)].map((match) => match[1]);
+
+test("asking for the task list is a whole sentence of its own", () => {
+  for (const text of [
+    "show tasks",
+    "Show my tasks.",
+    "show me my tasks",
+    "Show all my tasks",
+    "show the task list",
+    "list tasks",
+    "List my tasks, please",
+    "what tasks are waiting",
+    "What tasks are waiting?",
+    "which tasks are paused?",
+    "what tasks are queued, please?",
+    "Okay, show tasks",
+    "Hey TB, show my tasks",
+    "Hey TB. What tasks are waiting?",
+    "can you show my tasks",
+    "After that, show tasks",
+  ])
+    assert.deepEqual(taskCommand(text), { kind: "list" }, text);
+  for (const text of [
+    "Show tasks in Jira",
+    "show my tasks in the planner",
+    "show all tasks",
+    "show the tasks panel",
+    "show task manager",
+    "list tasks for Monday",
+    "what tasks are waiting for review on GitHub",
+    "what are my tasks",
+    "open tasks",
+    "tasks",
+    "show tasks and close the window",
+  ])
+    assert.equal(taskCommand(text), undefined, text);
+});
+
+test("a task title is short, one line and taken from the request", () => {
+  assert.equal(taskTitle("send the report."), "Send the report");
+  assert.equal(taskTitle("open https://example.org/a"), "Open example.org/a");
+  assert.equal(
+    taskTitle("Hey TB, can you open\n- the **budget** file?"),
+    "Open - the budget file",
+  );
+  const long = taskTitle(
+    "Go through every invoice in the folder and add the totals to the sheet",
+  );
+  assert.equal(long, "Go through every invoice in the folder and add…");
+  assert(taskTitle("x".repeat(500)).length <= 48);
+  assert.equal(taskTitle("📁".repeat(60)), "📁".repeat(47) + "…");
+});
+
+test("queued work has an ID of its own", () => {
+  const agenda = new Agenda();
+  agenda.queue("one");
+  agenda.queue("one");
+  const [first, second] = agenda.next.map((item) => item.id);
+  assert.match(first, /^[0-9a-f-]{36}$/);
+  assert.notEqual(first, second);
+  assert.equal(agenda.following(agenda.upcoming).id, first);
+});
+
+test("the list has the current task, then paused latest first, then the queue", () => {
+  const agenda = new Agenda();
+  agenda.pause(new Task("Draw a house"));
+  agenda.pause(new Task("Write a letter"));
+  agenda.queue("open Calculator");
+  agenda.queue("play music");
+  const active = new Task("Sort the photos");
+  active.verify("click");
+  active.verify("type");
+  const list = listed(agenda, { active, running: true });
+  assert.deepEqual(titles(list), [
+    "Sort the photos",
+    "Write a letter",
+    "Draw a house",
+    "Open Calculator",
+    "Play music",
+  ]);
+  assert.match(list, /Sort the photos\*\* · Working · 2 visible changes/);
+  assert.match(list, /Write a letter\*\* · Paused · No visible changes yet/);
+  assert.match(list, /Open Calculator\*\* · Queued · Not started/);
+  assert.match(list, /Paused\*\* · 2 of 20/);
+  assert.match(list, /Queued\*\* · 2 of 20/);
+  // The queue runs before anything paused comes back.
+  assert.match(list, /Write a letter.*after the queued tasks/);
+  assert.match(list, /Draw a house.*after “Write a letter”/);
+  assert.match(list, /Open Calculator.*when the current task is done/);
+  assert.match(list, /Play music.*after “Open Calculator”/);
+  assert.doesNotMatch(list, /confirm/i);
+});
+
+test("what happens next says when TB waits for the person", () => {
+  const agenda = new Agenda();
+  const send = new Task("Send the draft", "one");
+  send.dispatch("click", "send");
+  agenda.pause(send);
+  assert.match(
+    listed(agenda, { connection: "one" }),
+    /A sensitive action needs checking.*asks before going back/,
+  );
+  assert.match(
+    listed(agenda, { connection: "two" }),
+    /Switch back to the AI or model it started with/,
+  );
+  const current = new Task("Organize files", "one");
+  const idle = listed(agenda, { active: current, connection: "one" });
+  assert.match(idle, /Organize files\*\* · Paused/);
+  assert.match(idle, /Organize files.*Say “carry on”/);
+  agenda.queue("open Calculator");
+  assert.match(
+    listed(new Agenda(), { next: agenda.next }),
+    /after the next request TB finishes/,
+  );
+});
+
+test("saved tasks are listed as waiting for an answer", () => {
+  const agenda = new Agenda();
+  agenda.pause(new Task("Draw a house"));
+  agenda.queue("play music");
+  const list = listed(agenda, {
+    active: new Task("Sort the photos"),
+    saved: true,
+  });
+  assert.match(list, /Saved before TB closed/);
+  assert.match(list, /Sort the photos\*\* · Saved.*“Carry on” starts here/);
+  assert.match(list, /Draw a house\*\* · Saved/);
+  assert.match(list, /play music/i);
+  assert.match(
+    listed(new Agenda(), {
+      active: new Task("Sort the photos", "one"),
+      saved: true,
+      connection: "two",
+    }),
+    /Switch back to the AI or model it started with/,
+  );
+});
+
+test("two tasks with one title are told apart", () => {
+  const agenda = new Agenda();
+  agenda.pause(new Task("Send the report"));
+  agenda.pause(new Task("send the report."));
+  agenda.queue("Send the report");
+  assert.deepEqual(titles(listed(agenda)), [
+    "Send the report (1)",
+    "Send the report (2)",
+    "Send the report (3)",
+  ]);
+});
+
+test("an empty list and a full one both show the room there is", () => {
+  const agenda = new Agenda();
+  assert.equal(
+    listed(agenda),
+    "TB has no unfinished tasks. It can keep 20 paused and 20 queued.",
+  );
+  for (let i = 1; i <= 20; i++) {
+    agenda.pause(new Task("Paused " + i));
+    agenda.queue("Queued " + i);
+  }
+  const list = listed(agenda);
+  assert.match(list, /Paused\*\* · 20 of 20/);
+  assert.match(list, /Queued\*\* · 20 of 20/);
+  assert.equal(titles(list).length, 40);
+  assert.equal(titles(list)[0], "Paused 20");
+  assert.equal(titles(list)[20], "Queued 1");
+});
+
+test("listing changes nothing", () => {
+  const agenda = new Agenda();
+  const task = new Task("Draw a house");
+  agenda.pause(task);
+  agenda.queue("play music");
+  const active = new Task("Sort the photos");
+  const snapshot = () =>
+    JSON.stringify([
+      agenda.paused.map((item) => item.toJSON(0)),
+      agenda.next,
+      active.toJSON(0),
+    ]);
+  const before = snapshot();
+  listed(agenda, { active, running: true });
+  assert.equal(snapshot(), before);
+  assert.equal(agenda.offer(), task);
+});
