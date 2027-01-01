@@ -31,6 +31,10 @@ What a passing run shows:
   prompt, a wrong mode and a skipped row that is sent all fail validation;
 - a stale or missing plan revision, an outdated or duplicate answer filename
   and a missing or duplicate skip record all fail validation;
+- each record may only carry the plan revision it was approved under: rows 1 to
+  4 stay on plan revision 1, and the skip record and the revised bot
+  submissions must use plan revision 2, with any other or missing value
+  rejected;
 - the ambiguous brief stops at review with zero submissions.
 
 What a passing run does not show: that TB can read a PDF, plan a run, send

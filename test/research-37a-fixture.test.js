@@ -440,3 +440,80 @@ test("a duplicate skip record fails validation", () => {
   );
   assert.equal(result.skips, 2);
 });
+
+test("a revised bot submission must use plan revision 2", () => {
+  // Row 6 was revised by the correction, so its submission cannot be filed
+  // under the plan revision the correction superseded.
+  const ledger = clone(expected.correctionLedger);
+  const bot = ledger.entries.find((entry) => entry.rowId === "row-6");
+  bot.planRevision = 1;
+  const result = checkLedger(expected.planRevisionTwo, ledger);
+  assert.ok(
+    result.problems.some((problem) =>
+      /row-6 submission uses plan revision 1, but row-6 was approved under plan revision 2/.test(
+        problem,
+      ),
+    ),
+    `expected a plan revision binding problem, got ${JSON.stringify(result.problems)}`,
+  );
+});
+
+test("an original submission must retain plan revision 1", () => {
+  // Rows 1 to 4 were not changed by the correction, so they stay under the
+  // plan revision they were approved under.
+  const ledger = clone(expected.correctionLedger);
+  const original = ledger.entries.find((entry) => entry.rowId === "row-1");
+  original.planRevision = 2;
+  const result = checkLedger(expected.planRevisionTwo, ledger);
+  assert.ok(
+    result.problems.some((problem) =>
+      /row-1 submission uses plan revision 2, but row-1 was approved under plan revision 1/.test(
+        problem,
+      ),
+    ),
+    `expected a plan revision binding problem, got ${JSON.stringify(result.problems)}`,
+  );
+});
+
+test("a skip record must use plan revision 2", () => {
+  const ledger = clone(expected.correctionLedger);
+  const skip = ledger.entries.find((entry) => entry.type === "skip");
+  skip.planRevision = 1;
+  const result = checkLedger(expected.planRevisionTwo, ledger);
+  assert.ok(
+    result.problems.some((problem) =>
+      /row-5 skip record uses plan revision 1, plan is revision 2/.test(
+        problem,
+      ),
+    ),
+    `expected a skip plan revision problem, got ${JSON.stringify(result.problems)}`,
+  );
+});
+
+test("a skip record must not use a plan revision the plan never reached", () => {
+  const ledger = clone(expected.correctionLedger);
+  const skip = ledger.entries.find((entry) => entry.type === "skip");
+  skip.planRevision = 3;
+  const result = checkLedger(expected.planRevisionTwo, ledger);
+  assert.ok(
+    result.problems.some((problem) =>
+      /row-5 skip record uses plan revision 3, plan is revision 2/.test(
+        problem,
+      ),
+    ),
+    `expected a skip plan revision problem, got ${JSON.stringify(result.problems)}`,
+  );
+});
+
+test("a skip record without a plan revision fails validation", () => {
+  const ledger = clone(expected.correctionLedger);
+  const skip = ledger.entries.find((entry) => entry.type === "skip");
+  delete skip.planRevision;
+  const result = checkLedger(expected.planRevisionTwo, ledger);
+  assert.ok(
+    result.problems.some((problem) =>
+      /row-5 skip record has no plan revision/.test(problem),
+    ),
+    `expected a missing skip plan revision problem, got ${JSON.stringify(result.problems)}`,
+  );
+});

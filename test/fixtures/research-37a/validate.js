@@ -33,6 +33,15 @@ const fail = (list, message) => list.push(message);
 // Anything missing, null or not a number is not a revision at all.
 const hasPlanRevision = (value) => Number.isInteger(value) && value >= 1;
 
+// The plan revision a submission may be filed under is fixed by the row
+// revision the plan approved. A row revision introduced by this plan revision
+// is filed under this plan revision; a row the correction left unchanged stays
+// under the earlier plan revision it was approved under. For the correction
+// fixture this binds rows 1 to 4 to plan revision 1 and the revised bot rows
+// to plan revision 2.
+const approvedPlanRevision = (plan, row) =>
+  row.revision === plan.revision ? plan.revision : row.revision;
+
 const tableRows = (brief, page) =>
   pageBody(brief, page)
     .split("\n")
@@ -159,6 +168,15 @@ function checkLedger(plan, ledger) {
       skipped.add(entry.rowId);
       if (row.status !== "skipped")
         fail(found, `${entry.rowId} is skipped without a skipped plan row`);
+      // A skip is recorded under the plan revision that asked for it, so it
+      // must name that revision and nothing else.
+      if (!hasPlanRevision(entry.planRevision))
+        fail(found, `${entry.rowId} skip record has no plan revision`);
+      else if (entry.planRevision !== plan.revision)
+        fail(
+          found,
+          `${entry.rowId} skip record uses plan revision ${entry.planRevision}, plan is revision ${plan.revision}`,
+        );
       continue;
     }
     if (entry.type !== "submission") {
@@ -175,10 +193,13 @@ function checkLedger(plan, ledger) {
 
     if (!hasPlanRevision(entry.planRevision))
       fail(found, `${entry.rowId} submission has no plan revision`);
-    else if (entry.planRevision > plan.revision)
+    else if (
+      hasPlanRevision(plan.revision) &&
+      entry.planRevision !== approvedPlanRevision(plan, row)
+    )
       fail(
         found,
-        `${entry.rowId} submission uses plan revision ${entry.planRevision}`,
+        `${entry.rowId} submission uses plan revision ${entry.planRevision}, but ${entry.rowId} was approved under plan revision ${approvedPlanRevision(plan, row)}`,
       );
     if (entry.rowRevision !== row.revision)
       fail(
