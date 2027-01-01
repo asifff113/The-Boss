@@ -68,14 +68,18 @@ const aliases = {
   "web browser": "browser",
   "default browser": "browser",
   "google chrome": "chrome",
+  "brave browser": "brave",
+  "mozilla firefox": "firefox",
   "microsoft edge": "edge",
   "microsoft word": "word",
   "microsoft excel": "excel",
   "microsoft teams": "teams",
   "visual studio code": "vscode",
   "vs code": "vscode",
+  calc: "calculator",
   finder: "files",
   "file explorer": "files",
+  "windows explorer": "files",
   "system settings": "settings",
   "system preferences": "settings",
   "photo booth": "camera",
@@ -255,9 +259,12 @@ function local(input, platform = process.platform) {
     const window = wanted && findAppWindow(wanted, { exact: true, appName });
     if (window) return { action: "open", text: window.text };
   }
-  // "Open up Safari", "open the calculator app" and "open my pictures folder".
+  // "Open up Safari", "launch Google Chrome", "switch to Chrome",
+  // "open the calculator app" and "open my pictures folder".
   const open =
-    /^open (?:up )?(?:(?:my|the) )?([a-z ]+?)(?: (app|folder))?$/.exec(text);
+    /^(?:open|launch|start) (?:up )?(?:(?:my|the) )?([a-z ]+?)(?: (app|folder))?$/.exec(
+      text,
+    );
   if (open) {
     const name = appName(open[1]);
     const kind = open[2];
@@ -269,6 +276,31 @@ function local(input, platform = process.platform) {
     )
       return { action: "open", text: name };
   }
+  // “switch to Chrome”, “go to the settings app”. Without “app”, “go to” (and
+  // generic names like “settings”) can mean a page or section in the window in front.
+  const inAppAmbiguous = new Set([
+    "settings",
+    "notes",
+    "mail",
+    "calendar",
+    "files",
+    "music",
+  ]);
+  const switchTo =
+    /^(?:(switch)|go) (?:back |over )?to (?:(?:the|my) )?([a-z ]+?)( (?:desktop )?app)?$/.exec(
+      text,
+    );
+  if (switchTo) {
+    const isSwitch = Boolean(switchTo[1]);
+    const hasAppWord = Boolean(switchTo[3]);
+    const known = appName(switchTo[2]);
+    if (
+      (hasAppWord || (isSwitch && !inAppAmbiguous.has(known))) &&
+      (Object.hasOwn(programs, known) ||
+        (platform === "win32" && windowsApps.includes(known)))
+    )
+      return { action: "open", text: known };
+  }
   // “Open Claude”, “go to the Claude desktop app”. Without “app”, “go to” can
   // mean something inside the window in front.
   const [, opened, visited] =
@@ -276,16 +308,6 @@ function local(input, platform = process.platform) {
       text,
     ) ?? [];
   if (platform === "win32" && (opened || visited)) {
-    const known = appName(
-      (opened ?? visited)
-        .replace(/^(?:the|my) /, "")
-        .replace(/ (?:desktop )?app$/, ""),
-    );
-    if (
-      visited &&
-      (Object.hasOwn(programs, known) || windowsApps.includes(known))
-    )
-      return { action: "open", text: known };
     const app = findStartApp(opened ?? visited, { exact: true });
     if (app) return { action: "open", text: app.name };
   }
@@ -347,13 +369,13 @@ class LocalCommands {
   reset() {
     this.previous = null;
   }
-  match(input) {
-    const step = this.peek(input);
+  match(input, platform) {
+    const step = this.peek(input, platform);
     this.reset();
     return step;
   }
   // The same answer, without using up the follow-up.
-  peek(input) {
+  peek(input, platform) {
     const { previous } = this;
     if (
       previous &&
@@ -364,7 +386,7 @@ class LocalCommands {
     // A person who says "Press Next" means a button. These names for Page Down
     // and Page Up are only for a model's shortcuts and saved workflow steps.
     if (/^press (?:next|prior)$/.test(spoken(input))) return;
-    return local(input);
+    return local(input, platform);
   }
   // “Keep scrolling up”, or “keep going” and “faster” soon after a scroll.
   keeps(input) {
