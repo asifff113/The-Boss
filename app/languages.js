@@ -21,6 +21,22 @@ function quickCommand(text) {
     "scroll down": { action: "scroll", dy: 600 },
     "open calculator": { action: "open", text: "calculator" },
     "open browser": { action: "open", text: "browser" },
+    "chrome kholo": { action: "open", text: "chrome" },
+    "ক্রোম খোলো": { action: "open", text: "chrome" },
+    "calculator kholo": { action: "open", text: "calculator" },
+    "ক্যালকুলেটর খোলো": { action: "open", text: "calculator" },
+    "browser kholo": { action: "open", text: "browser" },
+    "ব্রাউজার খোলো": { action: "open", text: "browser" },
+    "notes kholo": { action: "open", text: "notes" },
+    "notepad kholo": { action: "open", text: "notes" },
+    "niche scroll koro": { action: "scroll", dy: 600 },
+    "নিচে স্ক্রোল করো": { action: "scroll", dy: 600 },
+    "upore scroll koro": { action: "scroll", dy: -600 },
+    "উপরে স্ক্রোল করো": { action: "scroll", dy: -600 },
+    "notun tab kholo": { action: "press", text: "primary+t" },
+    "tab bondho koro": { action: "press", text: "primary+w" },
+    "porer tab e jao": { action: "press", text: "ctrl+tab" },
+    "ager tab e jao": { action: "press", text: "ctrl+shift+tab" },
   }[sentence(text)];
 }
 module.exports = {
