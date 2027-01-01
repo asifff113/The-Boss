@@ -29,6 +29,10 @@ const quotedExample = (brief) => {
 
 const fail = (list, message) => list.push(message);
 
+// A plan revision is only usable when it is a whole number from 1 upwards.
+// Anything missing, null or not a number is not a revision at all.
+const hasPlanRevision = (value) => Number.isInteger(value) && value >= 1;
+
 const tableRows = (brief, page) =>
   pageBody(brief, page)
     .split("\n")
@@ -117,15 +121,25 @@ function checkLedger(plan, ledger) {
   let submissions = 0;
   let skips = 0;
 
+  if (!hasPlanRevision(plan.revision)) fail(found, "plan has no plan revision");
   if (ledger.planId !== plan.planId)
     fail(found, "ledger belongs to another plan");
-  if (ledger.planRevision !== plan.revision)
+  if (!hasPlanRevision(ledger.planRevision))
+    fail(found, "ledger has no plan revision");
+  else if (ledger.planRevision < plan.revision)
     fail(
       found,
-      `ledger is for revision ${ledger.planRevision}, plan is revision ${plan.revision}`,
+      `ledger is for stale revision ${ledger.planRevision}, plan is revision ${plan.revision}`,
+    );
+  else if (ledger.planRevision > plan.revision)
+    fail(
+      found,
+      `ledger uses plan revision ${ledger.planRevision}, plan is revision ${plan.revision}`,
     );
 
   let previousOrder = 0;
+  const skipped = new Set();
+  const answerFiles = new Set();
   for (const entry of ledger.entries) {
     const row = rowsById.get(entry.rowId);
     if (!row) {
@@ -140,6 +154,9 @@ function checkLedger(plan, ledger) {
 
     if (entry.type === "skip") {
       skips += 1;
+      if (skipped.has(entry.rowId))
+        fail(found, `${entry.rowId} is skipped more than once`);
+      skipped.add(entry.rowId);
       if (row.status !== "skipped")
         fail(found, `${entry.rowId} is skipped without a skipped plan row`);
       continue;
@@ -156,6 +173,13 @@ function checkLedger(plan, ledger) {
     if (seen.has(key)) fail(found, `${key} is submitted more than once`);
     seen.add(key);
 
+    if (!hasPlanRevision(entry.planRevision))
+      fail(found, `${entry.rowId} submission has no plan revision`);
+    else if (entry.planRevision > plan.revision)
+      fail(
+        found,
+        `${entry.rowId} submission uses plan revision ${entry.planRevision}`,
+      );
     if (entry.rowRevision !== row.revision)
       fail(
         found,
@@ -163,13 +187,6 @@ function checkLedger(plan, ledger) {
       );
     // A row that the correction did not change keeps the plan revision it was
     // approved under. A revision the plan has not reached cannot exist.
-    if (entry.planRevision > plan.revision)
-      fail(
-        found,
-        `${entry.rowId} submission uses plan revision ${entry.planRevision}`,
-      );
-    if (entry.planRevision < 1)
-      fail(found, `${entry.rowId} submission has no plan revision`);
     if (entry.identifier !== row.identifier)
       fail(found, `${entry.rowId} was sent to ${entry.identifier}`);
     if (entry.prompt !== row.prompt)
@@ -178,10 +195,33 @@ function checkLedger(plan, ledger) {
       fail(found, `${entry.rowId} was sent prompt ${entry.promptId}`);
     if (entry.mode !== row.mode)
       fail(found, `${entry.rowId} was sent in mode ${entry.mode}`);
+
+    // The answer file must name the row that produced it and the revision it
+    // was produced under, so a stale answer cannot overwrite a revised one and
+    // two rows cannot write over each other.
+    const expectedFile = `${String(row.order).padStart(2, "0")}-${row.identifier}-r${entry.rowRevision}.docx`;
+    if (entry.answerFile !== expectedFile)
+      fail(
+        found,
+        `${entry.rowId} answer file ${entry.answerFile} is not ${expectedFile}`,
+      );
+    if (answerFiles.has(entry.answerFile))
+      fail(
+        found,
+        `${entry.rowId} answer file ${entry.answerFile} is used more than once`,
+      );
+    answerFiles.add(entry.answerFile);
   }
 
   for (const row of plan.rows) {
-    if (row.status === "skipped") continue;
+    if (row.status === "skipped") {
+      if (!skipped.has(row.rowId))
+        fail(
+          found,
+          `${row.rowId} is skipped in the plan but has no skip record`,
+        );
+      continue;
+    }
     if (!seen.has(`${row.rowId}@${row.revision}`))
       fail(found, `${row.rowId} has no submission`);
   }

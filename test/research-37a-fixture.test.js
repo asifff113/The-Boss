@@ -350,3 +350,93 @@ test("the fixture uses no provider, account or app module", () => {
   for (const forbidden of ["api_key", "Bearer", "@gmail", "password", "token"])
     assert.ok(!text.includes(forbidden), `fixture mentions ${forbidden}`);
 });
+
+test("a stale plan revision fails validation", () => {
+  // The ledger still names revision 1 while the plan is at revision 2.
+  const ledger = clone(expected.correctionLedger);
+  ledger.planRevision = 1;
+  const result = checkLedger(expected.planRevisionTwo, ledger);
+  assert.ok(
+    result.problems.some((problem) =>
+      /ledger is for stale revision 1/.test(problem),
+    ),
+  );
+});
+
+test("a missing plan revision fails validation", () => {
+  const ledger = clone(expected.cleanLedger);
+  delete ledger.planRevision;
+  assert.ok(
+    checkLedger(expected.planRevisionOne, ledger).problems.some((problem) =>
+      /ledger has no plan revision/.test(problem),
+    ),
+  );
+
+  const entry = clone(expected.cleanLedger);
+  delete entry.entries[0].planRevision;
+  assert.ok(
+    checkLedger(expected.planRevisionOne, entry).problems.some((problem) =>
+      /row-1 submission has no plan revision/.test(problem),
+    ),
+  );
+
+  const plan = clone(expected.planRevisionOne);
+  delete plan.revision;
+  assert.ok(
+    checkLedger(plan, expected.cleanLedger).problems.some((problem) =>
+      /plan has no plan revision/.test(problem),
+    ),
+  );
+});
+
+test("an outdated answer filename fails validation", () => {
+  // A revised bot row whose answer file still carries the revision 1 name.
+  const ledger = clone(expected.correctionLedger);
+  const bot = ledger.entries.find((entry) => entry.rowId === "row-6");
+  bot.answerFile = expected.fileName(expected.planRevisionOne.rows[5], 1);
+  const result = checkLedger(expected.planRevisionTwo, ledger);
+  assert.ok(
+    result.problems.some((problem) =>
+      /row-6 answer file 06-bot-northwind-r1\.docx is not 06-bot-northwind-r2\.docx/.test(
+        problem,
+      ),
+    ),
+  );
+});
+
+test("a duplicate answer filename fails validation", () => {
+  const ledger = clone(expected.cleanLedger);
+  ledger.entries[1].answerFile = ledger.entries[0].answerFile;
+  const result = checkLedger(expected.planRevisionOne, ledger);
+  assert.ok(
+    result.problems.some((problem) =>
+      /row-2 answer file 01-qwen-r1\.docx is used more than once/.test(problem),
+    ),
+  );
+});
+
+test("a missing skip record fails validation", () => {
+  // The plan skips row-5 but the ledger records nothing for it.
+  const ledger = clone(expected.correctionLedger);
+  const index = ledger.entries.findIndex((entry) => entry.type === "skip");
+  ledger.entries.splice(index, 1);
+  const result = checkLedger(expected.planRevisionTwo, ledger);
+  assert.ok(
+    result.problems.some((problem) =>
+      /row-5 is skipped in the plan but has no skip record/.test(problem),
+    ),
+  );
+});
+
+test("a duplicate skip record fails validation", () => {
+  const ledger = clone(expected.correctionLedger);
+  const skip = clone(ledger.entries.find((entry) => entry.type === "skip"));
+  ledger.entries.push(skip);
+  const result = checkLedger(expected.planRevisionTwo, ledger);
+  assert.ok(
+    result.problems.some((problem) =>
+      /row-5 is skipped more than once/.test(problem),
+    ),
+  );
+  assert.equal(result.skips, 2);
+});

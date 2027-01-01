@@ -29,6 +29,8 @@ What a passing run shows:
   the fifth destination, three revised bot prompts and seven answer files;
 - a swapped bot prompt, a duplicate submission, a stale revision, a reworded
   prompt, a wrong mode and a skipped row that is sent all fail validation;
+- a stale or missing plan revision, an outdated or duplicate answer filename
+  and a missing or duplicate skip record all fail validation;
 - the ambiguous brief stops at review with zero submissions.
 
 What a passing run does not show: that TB can read a PDF, plan a run, send
