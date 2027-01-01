@@ -7,10 +7,6 @@
 [Community discussions](https://github.com/asifff113/The-Boss/discussions) · [Roadmap](ROADMAP.md) · [Product guide](PRODUCT.md) · [Contributing](CONTRIBUTING.md) · [Security and privacy](SECURITY.md)
 
 <p align="center">
-  <a href="#see-tb-in-action"><img src="docs/social.png" width="800" alt="The TB command bar above a sample monthly budget, with the question Where did I go over budget?"></a>
-</p>
-
-<p align="center">
   <a href="https://github.com/asifff113/The-Boss/actions/workflows/ci.yml"><img alt="Build and test" src="https://github.com/asifff113/The-Boss/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/asifff113/The-Boss/releases"><img alt="GitHub release" src="https://img.shields.io/github/v/release/asifff113/The-Boss?color=2768ed&amp;label=download"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1767d6"></a>
