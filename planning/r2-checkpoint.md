@@ -2,7 +2,7 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 03:45 UTC
+- Updated — 2027-01-02 04:11 UTC
 - Merge in progress — none. No R2 merges made.
 - Last observed [main](https://github.com/asifff113/The-Boss/tree/30771ef2f21d28e58d5e7457e6113aa3baf1e702) — `30771ef2f21d28e58d5e7457e6113aa3baf1e702`
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
@@ -15,7 +15,7 @@
 - [Run at `49e7350f`](https://github.com/asifff113/The-Boss/actions/runs/53228099260). Two screens passed. macOS and Windows failed in the voice check, this time because the script reads a count too early. Ubuntu failed too. R2 had passed this script change too soon.
 - [Run at `b5c4f2b8`](https://github.com/asifff113/The-Boss/actions/runs/53229030818). macOS, Windows and two screens passed in full. Ubuntu failed in the Electron smoke test, because Settings closed by itself. That step passed in the two earlier runs. The next revision waits for the bar’s focus.
 - [Run at `c47cec58`](https://github.com/asifff113/The-Boss/actions/runs/53231904782). All four jobs passed on attempts 1 and 2. The step 10 wait was missing at this revision, so these passes don’t count for the next one.
-- [Run at `e353ee27`](https://github.com/asifff113/The-Boss/actions/runs/53243800507). Attempt 1 is running. If it passes, rerun all jobs once for the second pass.
+- [Run at `e353ee27`](https://github.com/asifff113/The-Boss/actions/runs/53243800507). All four jobs passed on attempt 1. R2 started attempt 2 on the same revision for the second pass. R1’s verdict hasn’t arrived yet.
 - The first two runs passed the four tests that fail on main.
 
 R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They fail only in the four tests that #51 is meant to fix. Their two-screen jobs fail or are skipped. After #51 lands, they need new runs on the new main. Then continue with [#15](https://github.com/asifff113/The-Boss/pull/15) (`d1ec7734`, includes #14) and [#20](https://github.com/asifff113/The-Boss/pull/20) (`d747deeb`). Both changed today. R1 covers them first. #15 needs changes. Asif decided that “Hey TB” keeps working in Keep listening when its setting is off. B owns [that and two smaller notes](TB-03-review-handoff.md). #20 hasn’t been reviewed by R2.
