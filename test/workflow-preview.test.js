@@ -1380,4 +1380,52 @@ test("TB-02 regressions: missing, reused-handle different-app, and disappearing 
   assert.equal(okRun.kind, "done", okRun.text);
   assert.equal(h2.events.clickCalls, 1);
   assert.equal(h2.events.approvals.length, 1);
+
+  // 5. R2 follow-up: app name alone with empty window ID and no snapshot window must NOT pass.
+  const appOnlyWindow = { id: "", app: "Notes", title: "", pinned: false };
+  const appOnlyPreview = await previewSteps({
+    name: "fill-notes",
+    steps: [{ action: "type", field: "note", text: "synthetic" }],
+    guard: {
+      map: async () => [],
+      lastMap: { window: "", truncated: false, available: false },
+    },
+    readWindow: async () => appOnlyWindow,
+  });
+  assert.equal(appOnlyPreview.canRun, false);
+  assert.equal(appOnlyPreview.counts.unavailable, 1);
+  assert.equal(
+    previewTargetMatches(
+      {
+        windowId: "",
+        snapshotWindow: "",
+        pinned: false,
+        app: "Notes",
+        requiresTarget: true,
+      },
+      appOnlyWindow,
+    ),
+    false,
+  );
+
+  // 6. R2 follow-up: "Open Notepad, then type" with no window in front must defer step 2 and allow run.
+  let openTypePrepared = null;
+  const openThenType = await previewSteps({
+    name: "open-and-type",
+    steps: [
+      { action: "open", text: "Notepad" },
+      { action: "type", field: "note", text: "hi" },
+    ],
+    guard: {
+      map: async () => [],
+      lastMap: { window: "", truncated: false, available: false },
+    },
+    readWindow: async () => ({ id: "", app: "", title: "", pinned: false }),
+    onPrepared: (info) => (openTypePrepared = info),
+  });
+  assert.equal(openThenType.canRun, true);
+  assert.equal(openThenType.steps[0].status, "ready");
+  assert.equal(openThenType.steps[1].status, "deferred");
+  assert.match(openThenType.steps[1].detail, /Target rechecked after step 1/);
+  assert.equal(openTypePrepared?.target?.requiresTarget, false);
 });

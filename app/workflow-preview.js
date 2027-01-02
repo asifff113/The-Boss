@@ -45,8 +45,9 @@ function hasPositiveTargetIdentity(info, snapshotWindow = "") {
   const winId = String(info.windowId || info.id || "").trim();
   if (info.pinned) return winId.length > 0;
   const snapWin = String(snapshotWindow || info.snapshotWindow || "").trim();
-  const app = normalizedApp(info);
-  return winId.length > 0 || snapWin.length > 0 || app.length > 0;
+  // An app name alone cannot distinguish two windows of the same app.
+  // Require a positive window ID or a matching control snapshot window.
+  return winId.length > 0 || snapWin.length > 0;
 }
 
 // Strict identity check used before confirmation and again immediately before
@@ -391,7 +392,6 @@ async function previewSteps({
     Boolean(beforeWindow?.pinned) !== Boolean(afterWindow?.pinned) ||
     (!!beforeWindow?.snapshotWindow &&
       snapshotWindow !== beforeWindow.snapshotWindow);
-  const requiresTarget = steps.some(needsTargetWindow);
   const hasTarget = hasPositiveTargetIdentity(
     afterWindow || beforeWindow,
     snapshotWindow,
@@ -572,17 +572,17 @@ async function previewSteps({
             : tr("Unique {role} found", { role: matchedItem.role });
         }
       }
-    } else if (requiresTarget && !hasTarget && needsTargetWindow(step)) {
-      status = "unavailable";
-      counts.unavailable++;
-      hasBlockers = true;
-      detail = tr("Target window could not be identified");
     } else if (dependsOnEarlierStep) {
       status = "deferred";
       counts.deferred++;
       detail = tr("Target rechecked after step {step}", {
         step: dependsOnStep,
       });
+    } else if (!hasTarget && needsTargetWindow(step)) {
+      status = "unavailable";
+      counts.unavailable++;
+      hasBlockers = true;
+      detail = tr("Target window could not be identified");
     } else {
       status = "ready";
       counts.ready++;
@@ -643,6 +643,10 @@ async function previewSteps({
   preview.notice = formatPreviewNotice(preview, tr, version);
   preview.export = () => exportPreview(preview);
   preview.toJSON = preview.export;
+
+  const requiresTarget = analyzed.some(
+    (step, idx) => !step.dependsOnEarlierStep && needsTargetWindow(steps[idx]),
+  );
 
   onPrepared?.({
     canRun,

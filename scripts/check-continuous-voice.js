@@ -598,6 +598,10 @@ async function verify() {
   );
   await until(() => ended.length >= 1, "typed preview workflow notice");
   assert.equal(ended.at(-1).kind, "notice");
+  await until(
+    async () => (await controlState()).mode === "notice",
+    "bar displays preview workflow notice",
+  );
   assert.equal(
     (await controlState()).persistentOpen,
     true,
