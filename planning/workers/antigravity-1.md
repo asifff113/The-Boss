@@ -2,6 +2,15 @@
 
 **Role A** · [Current assignments](../README.md) · [PR inventory](../status.md) · [Merge rules](../merge.md)
 
+## New · 2 January 2027
+
+#51 is merged, so TB-01 below is done. Two PRs wait for you:
+
+1. [#43](https://github.com/asifff113/The-Boss/pull/43) · [One finding](../TB-15-review-handoff.md). An old record can count as new.
+2. [#48](https://github.com/asifff113/The-Boss/pull/48) · [Three findings](../TB-33-review-handoff.md). It can say that no check failed when one did.
+
+Update both branches from main first, so that their tests run with the fixes from #51.
+
 ## Current priority · [TB-01](../01.md)
 
 The combined candidate now exists as [#51](https://github.com/asifff113/The-Boss/pull/51). R2 fixed [the step 12 failure](../TB-01-review-handoff.md) at `b967a569`, and R1 passed it. **Nothing is left for A on #51. Please don’t push to its branch.** A new commit restarts both runs and the review. Follow [R2’s checkpoint](../r2-checkpoint.md). Continue with [R1’s outcome verification cases](../TB-15-review-handoff.md) in #43.

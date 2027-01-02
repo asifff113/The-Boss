@@ -2,16 +2,16 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 07:46 UTC
-- Merge in progress — none. R2 has made four merges on 2027-01-02: [#51](https://github.com/asifff113/The-Boss/pull/51) as `3c1b77dd` at 05:42 UTC, [#18](https://github.com/asifff113/The-Boss/pull/18) as `0a31eb26` at 06:49, [#35](https://github.com/asifff113/The-Boss/pull/35) as `157d5782` at 07:17 and [#52](https://github.com/asifff113/The-Boss/pull/52) as [`ac6a26cd`](https://github.com/asifff113/The-Boss/commit/ac6a26cd420bc11a84e52a890f2226bef850f6a1) at 07:41. Main passed after the first three.
-- Last observed [main](https://github.com/asifff113/The-Boss/tree/ac6a26cd420bc11a84e52a890f2226bef850f6a1) — `ac6a26cd420bc11a84e52a890f2226bef850f6a1`. [Its test run](https://github.com/asifff113/The-Boss/actions/runs/53267616800) has started.
+- Updated — 2027-01-02 08:03 UTC
+- Merge in progress — none. R2 has made four merges on 2027-01-02: [#51](https://github.com/asifff113/The-Boss/pull/51) as `3c1b77dd` at 05:42 UTC, [#18](https://github.com/asifff113/The-Boss/pull/18) as `0a31eb26` at 06:49, [#35](https://github.com/asifff113/The-Boss/pull/35) as `157d5782` at 07:17 and [#52](https://github.com/asifff113/The-Boss/pull/52) as [`ac6a26cd`](https://github.com/asifff113/The-Boss/commit/ac6a26cd420bc11a84e52a890f2226bef850f6a1) at 07:41. Main passed after each of them.
+- Last observed [main](https://github.com/asifff113/The-Boss/tree/ac6a26cd420bc11a84e52a890f2226bef850f6a1) — `ac6a26cd420bc11a84e52a890f2226bef850f6a1`. [All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53267616800).
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
 
 ## Resume here
 
-**Merge nothing until [main’s run](https://github.com/asifff113/The-Boss/actions/runs/53267616800) at `ac6a26cd` has passed all four jobs.** If it fails, stop the queue, find the cause and send it to the owner of that change.
+**Main is green** at `ac6a26cd`. [All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53267616800). The queue is open. Merge one PR at a time and wait for main to pass after each.
 
-**No PR is ready to merge right now.** The next one is [#23](https://github.com/asifff113/The-Boss/pull/23), once it is marked ready. R2 has asked Asif. R2 has reviewed #29, #30, #31, #34, #36 and #41, and [all six need changes](puku-tools-review-handoff.md). Still unreviewed by R2: #28, #33, #40, #42, #44, #45 and #48, the drafts #37 and #39, and #25 with #49.
+**No PR is ready to merge right now.** The next one is [#23](https://github.com/asifff113/The-Boss/pull/23), once it is marked ready. R2 has asked Asif. R2 has reviewed ten tool PRs for the first time, and all need changes: [nine from P](puku-tools-review-handoff.md) and [#48 from A](TB-33-review-handoff.md). Still unreviewed by R2: #33, #42 and #44, which depend on unfinished voice work, the drafts #37 and #39, and #25 with #49.
 
 **#35 went before #52** because it was green on the main of that moment first. Its Windows job killed TB right after Send, and the action still arrived exactly once. It contains #17, which GitHub now shows as merged. Its author says it also covers the useful parts of #8, so A or Asif can close #8.
 
@@ -36,7 +36,7 @@ Asif decided that “Hey TB” keeps working in Keep listening when its setting 
 |---|---|---|
 | [#51](https://github.com/asifff113/The-Boss/pull/51) | `b967a5695d89d7d8a831a84134539dfe03b10985` | **Merged** as `3c1b77dd`. Main passed. |
 | [#18](https://github.com/asifff113/The-Boss/pull/18) | `4cdde232cfae34f5ab022aef837384e26c2569f1` | **Merged** as `0a31eb26`. Main passed. |
-| [#52](https://github.com/asifff113/The-Boss/pull/52) | `3d552fa1bd7f7967cad3ba21065eac4896a76787` | **Merged** as `ac6a26cd`. Waiting for main’s run. |
+| [#52](https://github.com/asifff113/The-Boss/pull/52) | `3d552fa1bd7f7967cad3ba21065eac4896a76787` | **Merged** as `ac6a26cd`. Main passed. |
 | [#24](https://github.com/asifff113/The-Boss/pull/24) | `012400d114da5488d01b64331989763c39b2aff8` | R1 needs [changes](r1-verification-2027-01-02.md) to the scoring. P owns them. R2 hasn’t reviewed it. |
 | [#23](https://github.com/asifff113/The-Boss/pull/23) | `11140bcdeda2a18485c05773546f81265bfcde3e` | [Passed](TB-37B-review-handoff.md), 39 of 39 tests. Still a draft. C marks it ready. #51 and #18 are merged, so it only needs that and a fresh run. |
 | [#35](https://github.com/asifff113/The-Boss/pull/35) | `f3db25293838abe62788a373b0c2a2d1ec278382` | **Merged** as `157d5782`. Main passed. Still open, as before: with a full list, a new request at the window question drops the oldest task. Decide with #26. |
@@ -56,5 +56,9 @@ Asif decided that “Hey TB” keeps working in Keep listening when its setting 
 | [#34](https://github.com/asifff113/The-Boss/pull/34) | `a9e5605a276825ba572079eda1cbd00a8e6581a0` | Needs [five changes](puku-tools-review-handoff.md). **A move can overwrite a different file** on Windows. P owns them. |
 | [#36](https://github.com/asifff113/The-Boss/pull/36) | `e72473a202c8012ca4d202ce4174ba851f9cadc5` | Needs [five changes](puku-tools-review-handoff.md). Wrong meeting, time or person is possible. P owns them. |
 | [#41](https://github.com/asifff113/The-Boss/pull/41) | `50fa289b6997a1393ec9a190088da814018f9b6a` | Needs [three changes](puku-tools-review-handoff.md). Private text can reach the report. P owns them. |
+| [#28](https://github.com/asifff113/The-Boss/pull/28) | `53f74fc75d614320d2d70a52865855b330d56cee` | Needs [four changes](puku-tools-review-handoff.md). A real probe can’t be connected. P owns them. |
+| [#40](https://github.com/asifff113/The-Boss/pull/40) | `3df547a1baaad95a15d07b684d28f3de8e6829d2` | Needs [four changes](puku-tools-review-handoff.md). An excluded project can still appear. P owns them, and C reviews retention. |
+| [#45](https://github.com/asifff113/The-Boss/pull/45) | `7d2acc60edd6498f3fd3e00de4cf61ceca021070` | Needs [five changes](puku-tools-review-handoff.md). Bad results can be verified. P owns them. |
+| [#48](https://github.com/asifff113/The-Boss/pull/48) | `797d355e3aac3affc8facd71437e4f5c3be53ddb` | Needs [three changes](TB-33-review-handoff.md). It can say “no failed checks” when one failed. A owns them. |
 
 The ledger is a review aid. Check the actual diff, current head, latest base and hosted evidence before a merge. R2’s local tests ran on Node 22.16, because Node 24 isn’t installed on this machine. Node 24 evidence comes from the hosted runs. Tests used synthetic data with simulated windows and input. No real microphone, desktop input, paid provider, release or installation was used.

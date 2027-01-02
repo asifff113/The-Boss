@@ -1,6 +1,6 @@
-# Review of six independent tools · For Puku AI
+# Review of nine independent tools · For Puku AI
 
-R2’s first review, 2 January 2027. **All six need changes.** Each was tested combined with main `ac6a26cd`, on Windows with Node 22, using made-up data and throwaway folders. None of these modules is connected to the app yet, so nobody is affected today. Write a failing test for each finding before fixing it, and return the new head to R2.
+R2’s first review, 2 January 2027. **All nine need changes.** The last three were added the same day. Each was tested combined with main `ac6a26cd`, on Windows with Node 22, using made-up data and throwaway folders. None of these modules is connected to the app yet, so nobody is affected today. Write a failing test for each finding before fixing it, and return the new head to R2.
 
 Start with **#34**, which can destroy a file.
 
@@ -61,3 +61,33 @@ Head `50fa289b6997a1393ec9a190088da814018f9b6a`. 14 of 14 tests pass.
 1. **Private text can reach the report.** The docs promise that paths and tokens can’t. A model called `C:/Users/jane.doe/models/private.gguf` or `sk-live-0123456789abcdef` is printed in full. Version `1.0.0-jane.doe` is too. Use a list of known model names, or number them as the devices are.
 2. **Missing information counts as fine.** Without `helpers` and `models`, those rows disappear and `summary.ok` is true. Report them as unknown.
 3. **Kept settings are reported as lost.** A setting that holds a list, such as `["en","bn"]`, is compared by identity and always counts as lost.
+
+## TB-30 · Past work index · [#40](https://github.com/asifff113/The-Boss/pull/40)
+
+Head `3df547a1baaad95a15d07b684d28f3de8e6829d2`. 24 of 24 tests pass.
+
+1. **An excluded project can still appear.** Excluding “Clinic” doesn’t stop “clinic”. The entry is stored and found, because search ignores case and exclusion doesn’t. This breaks the acceptance test. Compare names in one normalized form everywhere.
+2. **An edited file is reported as missing.** If a file at the same path has new content, its state is `missing`. Check the path as well, and call it changed.
+3. **A copy takes over.** If the original is in place and a copy with the same content is listed first, the entry moves to the copy’s path. Keep the original path while it exists.
+4. **Bangla search finds the wrong words.** Vowel signs split a word, so “কাল” finds “কি লাগবে”. Include combining marks (`\p{M}`) in words.
+
+C still has to review retention and deletion.
+
+## TB-34 · Handoff package · [#45](https://github.com/asifff113/The-Boss/pull/45)
+
+Head `7d2acc60edd6498f3fd3e00de4cf61ceca021070`. 25 of 25 tests pass.
+
+1. **Bad results are verified.** Each of these returned `verified`: head commit “banana”, a head equal to the base although files changed, a test with 0 passed and 0 failed, and a test listed as failed and then again as passed.
+2. **A conflicting edit can hide.** One agent changes `app/a.js` and another changes `./app/a.js` differently. Both pass. `../../other/a.js` is also accepted. Normalize paths and refuse any outside the project.
+3. **An agent can’t correct its work.** If it returns the same file again with a fix, it conflicts with its own first version and stays rejected.
+4. **Two kinds of key get through.** Strings shaped like GitHub’s `github_pat_` tokens and Google’s `AIza` keys aren’t found.
+5. **A line break breaks the package.** A context item with two lines is accepted, but the other machine reads a different revision and refuses it.
+
+## TB-12 · Model capability scorecard · [#28](https://github.com/asifff113/The-Boss/pull/28)
+
+Head `53f74fc75d614320d2d70a52865855b330d56cee`. 11 of 11 tests pass.
+
+1. **A real probe can’t be connected.** `runChecks` doesn’t wait for async answers, so a probe that calls a model returns `wrong-type`.
+2. **An answer to another question counts.** Asked about `imageInput`, a probe that returns a passed `text` row is accepted as `text`. Require the same check.
+3. **The reason can hold anything.** The module says that a scorecard can’t leak content, but `reason` keeps any text. Use a fixed list of reasons.
+4. **Results can contradict each other.** With image input rejected and small targets passed, small targets show as `tested`. A model whose text check failed gets the grade `unknown`, although that was measured.
