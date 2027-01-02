@@ -97,6 +97,15 @@ const advice = (state, rowId, revision) =>
       item.rowId === rowId &&
       item.revision === (revision ?? row(state, rowId).revisions.length),
   );
+// A Resume names the Pause that the person was looking at.
+const pause = (at = 2) => ({ type: "pause", projectId, at, ...runner });
+const resume = (state, at = 2) => ({
+  type: "resume",
+  projectId,
+  at,
+  ...person,
+  pause: state.pauses,
+});
 const shaOf = (state, rowId, revision) =>
   rev(state, rowId, revision).content.prompt.sha256;
 
@@ -752,6 +761,95 @@ test("repeated receipts and answers change nothing, and a different one is a con
   );
 });
 
+test("one proof can't confirm two submissions, live or in a saved file", () => {
+  const first = "row-1-1-a1";
+  const second = "row-2-1-a1";
+  const confirm = (r, attemptId, kind, id) =>
+    event("confirm", r, 1, { attemptId, proof: { kind, id } });
+  const pair = (one, two) => {
+    const state = project([one, two], { maxUnresolved: 2 });
+    const both = approved(approved(state, "row-1"), "row-2");
+    return sent(sent(both, "row-1"), "row-2");
+  };
+  const same = content("Same");
+  const mine = { ...same, account: "A" };
+  for (const kind of ["providerReceipt", "messageIdentity"]) {
+    // The same destination and account: refused both ways.
+    for (const shared of [same, mine]) {
+      const waiting = must(
+        pair(shared, shared),
+        confirm("row-1", first, kind, "proof-1"),
+      );
+      refuses(
+        waiting,
+        confirm("row-2", second, kind, "proof-1"),
+        "proof_in_use",
+      );
+      const good = must(waiting, confirm("row-2", second, kind, "proof-2"));
+      assert.deepEqual(reload(good), good);
+      const copy = JSON.parse(serialize(good));
+      copy.rows[1].revisions[0].attempts[0][kind] = "proof-1";
+      const { ok, reason, where, state } = load(JSON.stringify(copy));
+      assert.deepEqual(
+        { ok, reason, where, state },
+        { ok: false, reason: "proof_in_use", where: "row-2", state: null },
+      );
+      assert.throws(() => serialize(copy), /proof_in_use/);
+    }
+    // Another account or destination numbers its own jobs, so both are true.
+    for (const [one, two] of [
+      [mine, { ...same, account: "B" }],
+      [mine, same],
+      [{ ...same, account: "null" }, same],
+      [same, content("Other")],
+    ]) {
+      const good = must(
+        pair(one, two),
+        confirm("row-1", first, kind, "proof-1"),
+        confirm("row-2", second, kind, "proof-1"),
+      );
+      assert.deepEqual(reload(good), good);
+      for (const r of ["row-1", "row-2"])
+        assert.equal(advice(good, r).effect, "confirmed");
+    }
+  }
+  // A receipt and a message ID are different things, even when they look alike.
+  const mixed = must(
+    pair(same, same),
+    confirm("row-1", first, "providerReceipt", "7"),
+    confirm("row-1", first, "messageIdentity", "7"),
+    confirm("row-2", second, "messageIdentity", "8"),
+  );
+  assert.deepEqual(reload(mixed), mixed);
+});
+
+test("one proof can't confirm two attempts or revisions of one row", () => {
+  const r = "row-1";
+  const [a1, a2] = ["row-1-1-a1", "row-1-1-a2"];
+  // Settled as not sent, sent again, and then the first receipt turned up.
+  let state = must(
+    sent(approved(project(), r), r),
+    steps.check(r),
+    steps.settle(r, "not_sent"),
+  );
+  state = must(submitted(state, r, 1, a2), steps.confirm(r, 1, a1));
+  state = must(
+    state,
+    event("cancel", r, 1, person),
+    event("revise", r, 1, { ...person, content: content("One") }),
+  );
+  state = submitted(approved(state, r, 2), r, 2);
+  assert.deepEqual(reload(state), state);
+  for (const [n, index] of [
+    [1, 1],
+    [2, 0],
+  ]) {
+    const copy = JSON.parse(serialize(state));
+    rev(copy, r, n).attempts[index].providerReceipt = `job-${a1}`;
+    assert.equal(load(JSON.stringify(copy)).reason, "proof_in_use");
+  }
+});
+
 test("events for another project, row, revision or attempt are refused", () => {
   const r = "row-1";
   const state = sent(approved(project(), r), r);
@@ -857,12 +955,7 @@ test("cancel, skip, a correction and pause each win a race with dispatch", () =>
     ),
     dispatch,
   );
-  const paused = must(state, {
-    type: "pause",
-    projectId,
-    at: 3,
-    ...runner,
-  });
+  const paused = must(state, pause(3));
   refuses(paused, dispatch, "paused");
   // Nothing went out, so the row can wait for the person to resume.
   const waiting = must(
@@ -873,13 +966,60 @@ test("cancel, skip, a correction and pause each win a race with dispatch", () =>
     [advice(waiting, r).action, advice(waiting, r).reason],
     ["nothing", "paused"],
   );
-  refuses(
-    waiting,
-    { type: "resume", projectId, at: 4, ...runner },
-    "person_required",
-  );
-  const going = must(waiting, { type: "resume", projectId, at: 4, ...person });
+  refuses(waiting, { ...resume(waiting, 4), ...runner }, "person_required");
+  const going = must(waiting, resume(waiting, 4));
   assert.equal(advice(going, r).action, "send");
+});
+
+test("an old Resume never ends a later Pause, even after a reload or at the same time", () => {
+  const r = "row-1";
+  const told = (state) => [advice(state, r).action, advice(state, r).reason];
+  for (const [first, second, third] of [
+    [3, 4, 5],
+    [4, 4, 4],
+  ])
+    for (const back of [reload, (state) => state]) {
+      const paused = must(approved(project(), r), pause(first));
+      const old = resume(paused, second);
+      const going = back(must(paused, old));
+      assert.deepEqual(told(going), ["send", "ready"]);
+      refuses(going, old, "duplicate");
+      const again = back(must(going, pause(third)));
+      refuses(again, old, "stale_pause");
+      // A later clock doesn't make it a new decision.
+      refuses(again, { ...old, at: 99 }, "stale_pause");
+      assert.deepEqual(told(again), ["nothing", "paused"]);
+      // The person still can, by answering the Pause that is in force.
+      const fresh = resume(again, third);
+      const on = back(must(again, fresh));
+      assert.deepEqual(told(on), ["send", "ready"]);
+      refuses(on, fresh, "duplicate");
+      refuses(on, old, "stale_pause");
+    }
+});
+
+test("a Resume must name the Pause it answers", () => {
+  const paused = must(project(), pause());
+  for (const bad of [undefined, null, "1", 1.5, -1, true])
+    refuses(paused, { ...resume(paused), pause: bad }, "invalid_event");
+  refuses(paused, { ...resume(paused), pause: 0 }, "stale_pause");
+  refuses(paused, { ...resume(paused), pause: 2 }, "stale_pause");
+  // Nothing was ever paused.
+  refuses(project(), { ...resume(project()), pause: 0 }, "duplicate");
+});
+
+test("Pause pressed again wins over a Resume that was on its way", () => {
+  const first = must(approved(project(), "row-1"), pause());
+  const late = resume(first);
+  const second = must(reload(first), pause());
+  refuses(second, late, "stale_pause");
+  assert.equal(advice(second, "row-1").reason, "paused");
+  // A Pause is never refused. An old one that arrives late only stops TB, and
+  // no Resume from before it can undo that.
+  const going = must(second, resume(second));
+  const stopped = must(going, pause());
+  refuses(stopped, resume(second), "stale_pause");
+  assert.equal(advice(must(stopped, resume(stopped)), "row-1").reason, "ready");
 });
 
 test("cancelling after dispatch keeps the fact that it may have been sent", () => {
@@ -1199,6 +1339,12 @@ test("the loader refuses unknown versions, oversized input and anything altered"
     "unknown_version",
   );
   assert.equal(altered((s) => delete s.version).reason, "unknown_version");
+  // Version 1 didn't say which Pause was in force, so it can't be continued.
+  const older = (s) => {
+    s.version = 1;
+    delete s.pauses;
+  };
+  assert.equal(altered(older).reason, "unknown_version");
   assert.equal(load("{").reason, "not_json");
   for (const text of ["", "null", "[]", "3"])
     assert.equal(load(text).ok, false);
@@ -1242,6 +1388,9 @@ test("the loader refuses unknown versions, oversized input and anything altered"
     "resume outside blocked": (s, one) => (one.resume = "approved"),
     "control character": (s, one) => (one.content.label = "a\u0000b"),
     "limit raised": (s) => (s.maxUnresolved = 99),
+    "paused without a Pause": (s) => (s.paused = true),
+    "Pause not counted": (s) => delete s.pauses,
+    "Pause count below zero": (s) => (s.pauses = -1),
     "path as reference": (s, one) => (one.result.ref = "../../x"),
   };
   for (const [name, edit] of Object.entries(broken)) {
