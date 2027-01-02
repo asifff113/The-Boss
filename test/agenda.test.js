@@ -726,3 +726,14 @@ test("a number is the place in the list TB showed", () => {
     assert.deepEqual(pick(third), [third]);
   }
 });
+
+test("a restored send that nobody confirmed is listed as needing a check", () => {
+  const agenda = new Agenda();
+  const task = new Task("Send the invoice");
+  const sent = task.dispatch("click", "send");
+  task.verify("click", sent);
+  assert.equal(task.unverified, 0);
+  agenda.pause(Task.fromJSON(task.toJSON()));
+  assert.equal(agenda.last.needsCheck, true);
+  assert.match(listed(agenda), /A sensitive action needs checking/);
+});
