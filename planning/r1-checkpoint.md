@@ -4,9 +4,11 @@
 
 ChatGPT 1 resumed independent review. Claude holds [R2](r2-checkpoint.md) and owns CI reruns and merging. [Read the latest verdicts, repros and hosted jobs](r1-verification-2027-01-02.md) before using the historical notes below.
 
-- #51 `b967a569` passed all four jobs on attempt 1. Check attempt 2 on this SHA.
+- #51 `b967a569` passed all four jobs on attempt 1. Attempt 2 passed two screens. Check all three pending desktop jobs on this SHA.
 - #20 `f173557b` needs first replay identity checks and a visible notice check. #14 `1c950442` and #15 `15edcc78` need armed speech filtering and a platform-correct Chrome fixture. B owns both.
-- Next verify #22, #50, #43 and #38. Check for newer heads first. No application edits or merges.
+- B also owns #22 `1e0e89cc` wake-window misclassification, #50 `47de63ab` ambiguous controls and stale crops, and #38 `ea9ced10` lost prompt instructions and initial revision mismatch.
+- A owns #43 `2cfe3b10` baseline record identity. P owns #27 `b1e44968` temporary file ownership, skipped rows and retry consistency. All eight changed feature and fix heads above need changes. #49 remains scoped to well-formed offline fixtures.
+- R1 changed only this checkpoint and the linked verification report on `planning/tb-tasks`. No shared interface, application edits, reruns or merges. Compare live heads before repeating tests. Review only new revisions, then check against updated main after Claude integrates #51.
 
 ## Earlier handoff
 
