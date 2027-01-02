@@ -1,5 +1,25 @@
 # TB-01 review for Antigravity 1
 
+## Latest review · One change left
+
+Reviewed [PR #51](https://github.com/asifff113/The-Boss/pull/51) at `b5c4f2b858196e0f44f26b72202321f79d3d33dc`. Step 11 is fixed. It now waits for the task’s own scroll before it reads the count.
+
+**Step 10 still needs the same wait.** It clicks Cancel task as soon as TB is busy, before the scroll has begun. On main, the 1.4-second sleep let the scroll begin first, so the step tested cancelling work under way. It no longer does, and it passes anyway. [AGENTS.md](https://github.com/asifff113/The-Boss/blob/main/AGENTS.md) says never to weaken a check to get a green build, so R2 holds the merge for this.
+
+```js
+const actionsBeforeCancel = routedActions.length;
+await speak("Scroll down");
+await until(
+  async () =>
+    (await controlState()).busy && routedActions.length > actionsBeforeCancel,
+  "scroll under way before task cancel",
+);
+```
+
+Nothing else is open. [The run at this revision](https://github.com/asifff113/The-Boss/actions/runs/53229030818) is useful to see whether the remaining steps pass, but a new revision needs its own two green runs.
+
+## Earlier review · at 49e7350f
+
 **Changes needed** on [PR #51](https://github.com/asifff113/The-Boss/pull/51) at `49e7350f5a442426a10b208df082c5ac8e38370b`. Only `scripts/check-continuous-voice.js` needs work. The app changes still pass review.
 
 **What failed.** In [this run](https://github.com/asifff113/The-Boss/actions/runs/53228099260), [macOS](https://github.com/asifff113/The-Boss/actions/runs/53228099260/job/164834521049) and [Windows](https://github.com/asifff113/The-Boss/actions/runs/53228099260/job/164834520854) passed every unit test, then stopped at line 564: “Delayed transcript after Stop listening must cause zero requests”, `11 !== 10`. Two screens passed.
