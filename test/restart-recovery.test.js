@@ -23,8 +23,9 @@ async function runWorkerMain(dir, mode) {
         fs.writeFileSync(keyFile, next);
         return next;
       })();
+  let encEnabled = mode !== "dispatch-save-fails";
   const safeStorage = {
-    isEncryptionAvailable: () => mode !== "dispatch-save-fails",
+    isEncryptionAvailable: () => encEnabled,
     getSelectedStorageBackend: () => "dpapi",
     encryptString(plaintext) {
       const iv = crypto.randomBytes(12);
@@ -309,8 +310,15 @@ async function runWorkerMain(dir, mode) {
           next: agenda.next.map((item) => item.text),
           taskFileExists: require("node:fs").existsSync(taskFile),
           request,
+          loaded: taskStore.load(),
         }),
         runBatch,
+        // Stands for any wait before the AI is asked, such as a slow handover.
+        duringRelease: (wait) => {
+          release = async () => {
+            await wait();
+          };
+        },
         dispatchSensitive: (action, effect, fire) => {
           const task = underway;
           rememberTaskWindow(task);
@@ -824,6 +832,125 @@ async function runWorkerMain(dir, mode) {
       driverInputs,
       message: listings.at(-1)?.text,
       unchanged: JSON.stringify(view()) === JSON.stringify(before),
+    });
+    return;
+  }
+
+  // Invoices wait, reports are under way, and the email waits for invoices.
+  const ready = async (event, data) => {
+    emit({ ...data, event });
+    await wait(20_000);
+    throw Error("Process was not terminated");
+  };
+  const waitsOnInvoices = async () => {
+    await say("Send the invoices");
+    harness.recordRows(1, 3);
+    await say("Draft the quarterly report");
+    harness.recordRows(4, 5);
+    await say("Queue email Sam after invoices");
+    harness.duringRelease(() => new Promise(() => {}));
+  };
+  if (mode === "named-switch-crash" || mode === "named-switch-quit") {
+    await waitsOnInvoices();
+    const before = everything();
+    const count = requests.length;
+    await say("Resume invoices");
+    assert.equal(requests.length, count, "The switch is still under way");
+    if (mode === "named-switch-crash")
+      return ready("crash-ready-switch", { before });
+    leave({ before });
+    return;
+  }
+  if (mode === "named-switch-save-fails") {
+    await waitsOnInvoices();
+    const before = everything();
+    encEnabled = false;
+    await say("Resume invoices");
+    return ready("crash-ready-switch", { before });
+  }
+  if (mode === "named-switch-full") {
+    for (let i = 1; i <= 21; i++) await say("Check shelf " + i);
+    const before = everything();
+    harness.duringRelease(() => new Promise(() => {}));
+    await say("Resume shelf 3");
+    return ready("crash-ready-switch", { before });
+  }
+  if (mode === "named-switch-again") {
+    const before = everything();
+    harness.duringRelease(() => new Promise(() => {}));
+    await say("Resume the quarterly report");
+    return ready("crash-ready-switch", { before });
+  }
+  if (mode === "named-loaded") {
+    emit({ startupRequests, ...everything() });
+    return;
+  }
+
+  if (mode === "named-invoices-seed") {
+    await say("Send the invoices");
+    harness.recordRows(1, 3);
+    leave({ saved: everything() });
+    return;
+  }
+  if (mode === "named-reopen-unrelated") {
+    liveWindows = [
+      { ...secondWin, file: "other.exe", exePath: "C:\\other\\other.exe" },
+    ];
+    activeWin = secondWin.window;
+    await say("Queue draft summary after invoices");
+    await say("Resume invoices");
+    await settle();
+    emit({
+      requests: requests.length,
+      driverInputs,
+      title: offers.at(-1)?.title ?? null,
+      saved: harness.state().loaded.state,
+      after: everything(),
+    });
+    return;
+  }
+
+  if (mode === "named-position" || mode === "named-position-queue") {
+    await say("Prepare June invoices");
+    await say("Tidy the photo folder");
+    await say("Prepare June invoices");
+    await say("Prepare May invoices");
+    await say("Plan the week");
+    const ids = harness.tasks().paused.map((task) => task.id);
+    const queue = mode === "named-position-queue";
+    const asked = await untouched(
+      queue ? "Queue email Sam after invoices" : "Resume invoices",
+    );
+    const missing = await untouched("the fourth one");
+    await say("the second one");
+    emit({ ids, asked, missing, after: everything() });
+    return;
+  }
+
+  if (mode === "named-missing") {
+    const words = [
+      "Queue email Sam after reports",
+      "Queue email Sam after the reports task",
+      "Queue this after reports",
+    ];
+    const idle = [];
+    for (const text of words) idle.push(await untouched(text));
+    await say("Tidy the photo folder");
+    const current = harness.tasks().underway.id;
+    const busy = [];
+    for (const text of words) busy.push(await untouched(text));
+    await say("Queue email Sam after that");
+    const { next } = harness.tasks();
+    const queued = next.map(({ text, after }) => ({ text, after }));
+    const before = requests.length;
+    await say("Resume the video");
+    emit({
+      idle,
+      busy,
+      current,
+      queued,
+      requestsBefore: before,
+      ordinary: lastRequest(),
     });
     return;
   }
@@ -1376,6 +1503,110 @@ if (process.argv[2] === "--worker") {
     ]);
     assert.match(run.spoken, /Send the invoices \(1\)/);
     assert.equal(run.spokenRequests, 1);
+  });
+
+  const switched = async (dir, before, chosen, held) => {
+    const after = await result(dir, "named-loaded");
+    assert.equal(after.startupRequests, 0);
+    const all = [before.current, ...before.paused];
+    const one = (text) => all.find((task) => task.text === text);
+    assert.deepEqual(after.current, one(chosen));
+    assert.deepEqual(after.paused, held.map(one));
+    assert.deepEqual(after.queued, before.queued);
+  };
+  for (const end of ["crash", "quit"])
+    test(`a ${end} while TB switches to a named task keeps each task once`, async (t) => {
+      const dir = makeDir(t);
+      const mode = "named-switch-" + end;
+      const { before } =
+        end === "quit"
+          ? await result(dir, mode)
+          : (await runAndKill(dir, mode, "crash-ready-switch")).lines.at(-1);
+      assert.equal(before.current.completed, 2);
+      assert.equal(before.paused[0].completed, 3);
+      assert.equal(before.queued[0].after, before.paused[0].id);
+      await switched(dir, before, "Send the invoices", [
+        "Draft the quarterly report",
+      ]);
+      if (end === "quit") return;
+      // The same after a restart, back to the other one.
+      await runAndKill(dir, "named-switch-again", "crash-ready-switch");
+      await switched(dir, before, "Draft the quarterly report", [
+        "Send the invoices",
+      ]);
+    });
+
+  test("a switch to a named task that can’t be saved leaves the last record", async (t) => {
+    const dir = makeDir(t);
+    const { lines } = await runAndKill(
+      dir,
+      "named-switch-save-fails",
+      "crash-ready-switch",
+    );
+    await switched(dir, lines.at(-1).before, "Draft the quarterly report", [
+      "Send the invoices",
+    ]);
+  });
+
+  test("a crash while TB switches with a full paused list keeps all 21", async (t) => {
+    const dir = makeDir(t);
+    const { lines } = await runAndKill(
+      dir,
+      "named-switch-full",
+      "crash-ready-switch",
+    );
+    await switched(dir, lines.at(-1).before, "Check shelf 3", [
+      ...to(2),
+      ...to(21, 4),
+    ]);
+  });
+
+  test("a saved task resumed by name after another command still finds its own window", async (t) => {
+    const dir = makeDir(t);
+    const { saved } = await result(dir, "named-invoices-seed");
+    const run = await result(dir, "named-reopen-unrelated");
+    assert.equal(run.requests, 0, "No AI may be asked about another window");
+    assert.equal(run.driverInputs, 0);
+    assert.equal(run.title, "Target window not found");
+    const kept = [run.saved.active, ...run.saved.paused].filter(Boolean);
+    assert.deepEqual(
+      kept.map((task) => [task.id, task.completed, task.target.handle]),
+      [[saved.current.id, 3, "901"]],
+    );
+    assert.deepEqual(
+      run.saved.next.map(({ text, after }) => [text, after]),
+      [["draft summary", saved.current.id]],
+    );
+  });
+
+  test("“the second one” is the second in the list, whatever the names", async (t) => {
+    for (const mode of ["named-position", "named-position-queue"]) {
+      const run = await result(makeDir(t), mode);
+      const rows = run.asked.match(/\*\*.+?\*\*/g);
+      assert.deepEqual(rows, [
+        "**Prepare May invoices**",
+        "**Prepare June invoices (1)**",
+        "**Prepare June invoices (2)**",
+      ]);
+      assert.match(run.missing, /Prepare June invoices \(2\)/);
+      const newerJune = run.ids[2];
+      if (mode === "named-position")
+        assert.equal(run.after.current.id, newerJune);
+      else
+        assert.deepEqual(
+          run.after.queued.map(({ text, after }) => [text, after]),
+          [["email Sam", newerJune]],
+        );
+    }
+  });
+
+  test("queueing after a task that isn’t there stays with TB", async (t) => {
+    const run = await result(makeDir(t), "named-missing");
+    for (const said of [...run.idle, ...run.busy])
+      assert.match(said, /No unfinished task matches “reports”/);
+    assert.deepEqual(run.queued, [{ text: "email Sam", after: run.current }]);
+    assert.equal(run.requestsBefore, 1);
+    assert.equal(run.ordinary, "Resume the video");
   });
 
   test("a choice that no longer holds is refused, and a question keeps its answer", async (t) => {

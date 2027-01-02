@@ -621,3 +621,32 @@ test("work queued behind a queued task comes right after it", () => {
   agenda.pause(new Task("first", "local", { id: first.id }));
   assert.equal(agenda.upcoming.text, "last");
 });
+
+test("a number is the place in the list TB showed", () => {
+  for (const [texts, second, third] of [
+    [
+      [
+        "Prepare June invoices",
+        "Prepare June invoices",
+        "Prepare May invoices",
+      ],
+      "Prepare June invoices (1)",
+      "Prepare June invoices (2)",
+    ],
+    [
+      ["Check invoices", "Send the invoices", "Prepare May invoices"],
+      "Send the invoices",
+      "Check invoices",
+    ],
+  ]) {
+    const choices = findTasks(titledTasks(held(...texts)), "invoices");
+    const pick = (answer) =>
+      pickTask(answer, choices).map((entry) => entry.title);
+    for (const answer of ["2", "number 2", "the second one"])
+      assert.deepEqual(pick(answer), [second], answer);
+    assert.deepEqual(pick("resume the third one"), [third]);
+    assert.deepEqual(pick("the fourth one"), []);
+    // A name that TB showed still means that task.
+    assert.deepEqual(pick(third), [third]);
+  }
+});
