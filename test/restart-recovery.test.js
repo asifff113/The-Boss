@@ -318,6 +318,21 @@ async function runWorkerMain(dir, mode) {
           loaded: taskStore.load(),
         }),
         runBatch,
+        // Stands for any wait before the AI is asked, such as a slow handover.
+        duringRelease: (wait) => {
+          release = async () => {
+            await wait();
+          };
+        },
+        duringPoint: (wait) => {
+          guard.point = async () => {
+            await wait();
+            return false;
+          };
+        },
+        capture: (take) => {
+          guard.takeFrame = () => ({ frame: take(), hands: {} });
+        },
         withGuard: (fn) => fn(guard),
         dispatchSensitive: (action, effect, fire) => {
           const task = underway;
@@ -812,6 +827,233 @@ async function runWorkerMain(dir, mode) {
     return;
   }
 
+  const switchToSecond = () => {
+    liveWindows = [originalWin, secondWin];
+    activeWin = secondWin.window;
+  };
+  const saved = () => {
+    const { state } = harness.state().loaded;
+    const tasks = [state?.active, ...(state?.paused ?? [])].filter(Boolean);
+    return {
+      targets: tasks.map((task) => task.target?.handle ?? null),
+      tasks: [...tasks, ...(state?.next ?? [])].map(({ text }) => text),
+    };
+  };
+  const notice = () =>
+    endedEvents.at(-1)?.notice?.title ?? offers.at(-1)?.title ?? null;
+
+  if (mode.startsWith("switch-")) {
+    const pictures = [];
+    let captured = 0;
+    harness.capture(() => {
+      captured++;
+      if (mode === "switch-during-picture") switchToSecond();
+      return "picture of " + activeWin;
+    });
+    const switchOnce = async () => {
+      if (requests.length || activeWin !== originalWin.window) return;
+      await tick();
+      switchToSecond();
+    };
+    if (mode === "switch-during-release") harness.duringRelease(switchOnce);
+    if (mode === "switch-during-point") harness.duringPoint(switchOnce);
+    harness.next("recover:carry");
+    await settle();
+    await settle();
+    if (mode.endsWith("-picture")) {
+      assert.equal(requests.length, 1);
+      if (mode === "switch-before-picture") switchToSecond();
+      pictures.push(await requests[0].client.frame());
+    }
+    const asked = requests.length;
+    const title = notice();
+    const kept = saved();
+    // Only a choice of window may go on. “Carry on” by itself asks again.
+    void harness.submit("carry on");
+    await settle();
+    await settle();
+    const askedAgain = requests.length;
+    harness.duringRelease(async () => {});
+    harness.duringPoint(async () => {});
+    harness.next("recover:pick:0");
+    await settle();
+    await settle();
+    emit({
+      asked,
+      pictures,
+      captured,
+      title,
+      kept,
+      askedAgain,
+      askedAfterPick: requests.length,
+      prompt: requests.at(-1)?.text,
+      window: String(activeWin),
+      savedAfterPick: saved(),
+      driverInputs,
+    });
+    return;
+  }
+
+  if (mode === "wait-in-other-window") {
+    harness.next("recover:carry");
+    await settle();
+    switchToSecond();
+    // A step that touches nothing must not adopt the window in front.
+    await harness.runBatch([{ action: "wait", seconds: 0 }]);
+    let error = "";
+    await harness
+      .runBatch([{ action: "click", x: 100, y: 100, effect: "none" }])
+      .catch((e) => (error = e.message));
+    emit({ error, driverInputs, kept: saved(), title: notice() });
+    return;
+  }
+
+  if (mode === "approve-while-switching") {
+    harness.next("recover:carry");
+    await settle();
+    harness.withGuard((guard) => {
+      guard.before = async (_step, _check, { onDispatch }) => {
+        // The person answers a question, and another window comes forward.
+        switchToSecond();
+        return { dispatch: () => onDispatch?.("send") };
+      };
+    });
+    let error = "";
+    await harness
+      .runBatch(
+        [{ action: "click", x: 100, y: 100, effect: "send" }],
+        false,
+        undefined,
+        () => {},
+      )
+      .catch((e) => (error = e.message));
+    emit({ error, driverInputs, kept: saved(), title: notice() });
+    return;
+  }
+
+  if (mode === "finished-then-switch") {
+    harness.capture(() => "picture of " + activeWin);
+    harness.next("recover:carry");
+    await settle();
+    const { client } = requests[0];
+    client.done("Rows finished");
+    await settle();
+    switchToSecond();
+    const before = endedEvents.length;
+    await client.frame();
+    emit({
+      asked: endedEvents.length - before,
+      recovery: !!harness.state().recovery,
+    });
+    return;
+  }
+
+  if (mode.startsWith("seed-queue-")) {
+    void harness.submit("Complete rows 1-20");
+    await settle();
+    const queued = {
+      "seed-queue-one": ["send summary report"],
+      "seed-queue-two": ["send summary report", "archive the sheet"],
+      "seed-queue-local": ["press enter"],
+    }[mode];
+    for (const text of queued) {
+      void harness.submit("After that, " + text);
+      await settle();
+    }
+    requests.at(-1).client.done("Rows finished");
+    // Gone between finishing one task and starting the next.
+    process.exit(0);
+  }
+
+  const never = () => new Promise(() => {});
+  if (mode === "carry-queue-crash") {
+    harness.duringRelease(never);
+    harness.next("recover:carry");
+    await settle();
+    assert.equal(requests.length, 0);
+    emit({ event: "crash-ready-queue" });
+    await wait(20_000);
+    throw Error("Process was not terminated");
+  }
+
+  if (mode === "advance-queue-crash") {
+    void harness.submit("Complete rows 1-20");
+    await settle();
+    void harness.submit("After that, send summary report");
+    await settle();
+    void harness.submit("After that, archive the sheet");
+    await settle();
+    const before = requests.length;
+    harness.duringRelease(never);
+    requests.at(-1).client.done("Rows finished");
+    await settle();
+    await settle();
+    assert.equal(requests.length, before);
+    emit({ event: "crash-ready-queue" });
+    await wait(20_000);
+    throw Error("Process was not terminated");
+  }
+
+  if (mode === "local-step-crash") {
+    require("../app/native").press = async (keyName) => {
+      recordFixture({ kind: "press", keyName });
+      emit({ event: "crash-ready-local", requests: requests.length });
+      await never();
+    };
+    harness.next("recover:carry");
+    await wait(20_000);
+    throw Error("Process was not terminated");
+  }
+
+  if (mode === "read-saved") {
+    emit({ ...saved(), offerTitle: initialOffer?.title ?? null });
+    return;
+  }
+
+  if (mode === "run-queue") {
+    harness.next("recover:carry");
+    for (let i = 0; i < 5; i++) {
+      await settle();
+      const request = requests[i];
+      if (!request) break;
+      request.client.done("Finished");
+      request.completion.resolve();
+    }
+    await settle();
+    emit({
+      prompts: requests.map(({ text }) => text),
+      taskFileExists: harness.state().taskFileExists,
+    });
+    return;
+  }
+
+  if (mode === "carry-queue-save-fails") {
+    const file = path.join(dir, "tasks.json");
+    const before = fs.readFileSync(file, "utf8");
+    encEnabled = false;
+    harness.next("recover:carry");
+    await settle();
+    await settle();
+    const asked = requests.length;
+    const ended = JSON.stringify(endedEvents.at(-1) ?? null);
+    const preserved = fs.readFileSync(file, "utf8") === before;
+    encEnabled = true;
+    const kept = saved();
+    harness.next("carry");
+    await settle();
+    await settle();
+    emit({
+      asked,
+      ended,
+      preserved,
+      kept,
+      askedAfterCarry: requests.length,
+      prompt: requests.at(-1)?.text,
+      savedAfterCarry: saved(),
+    });
+    return;
+  }
+
   if (mode === "revalidate-target-before-input") {
     harness.next("recover:carry");
     await settle();
@@ -827,7 +1069,13 @@ async function runWorkerMain(dir, mode) {
     } catch (err) {
       error = err.message;
     }
-    emit({ error, driverInputs, activeWin: String(activeWin) });
+    emit({
+      error,
+      driverInputs,
+      activeWin: String(activeWin),
+      kept: saved(),
+      title: notice(),
+    });
     return;
   }
 
@@ -1229,6 +1477,160 @@ if (process.argv[2] === "--worker") {
     const result = run.lines.at(-1);
     assert.match(result.error, /The target changed/);
     assert.equal(result.driverInputs, 0);
+    assert.deepEqual(result.kept.targets, ["901"]);
+    assert.equal(result.title, "Confirm the target window");
+  });
+
+  // Ordinary recovery, and the read-only check of an uncertain action.
+  for (const [kind, seed, ready, words] of [
+    [
+      "an ordinary task",
+      "seed-crash-confirmed",
+      "crash-ready-confirmed",
+      /^Carry on with this request/,
+    ],
+    [
+      "a read-only check",
+      "seed-crash-dispatched",
+      "crash-ready-dispatched",
+      /without taking any action/i,
+    ],
+  ])
+    for (const [when, mode, asked] of [
+      ["while the bar hands over", "switch-during-release", 0],
+      ["while TB looks for a label", "switch-during-point", 0],
+      ["before the first picture", "switch-before-picture", 1],
+      ["while the first picture is taken", "switch-during-picture", 1],
+    ])
+      test(`a window switch ${when} pauses ${kind} and keeps the approved window`, async (t) => {
+        const dir = makeDir(t);
+        await runAndKill(dir, seed, ready);
+        const run = await runWorker(dir, mode);
+        assert.equal(run.code, 0, run.stderr);
+        const result = run.lines.at(-1);
+        assert.equal(result.asked, asked, "No AI may be asked about B");
+        assert.deepEqual(result.pictures, asked ? [""] : []);
+        assert.equal(result.captured, mode === "switch-during-picture" ? 1 : 0);
+        assert.deepEqual(result.kept.targets, ["901"]);
+        assert.equal(result.title, "Confirm the target window");
+        assert.equal(result.askedAgain, asked, "“Carry on” isn’t a choice");
+        assert.equal(result.askedAfterPick, asked + 1);
+        assert.match(result.prompt, words);
+        assert.equal(result.window, "901");
+        assert.deepEqual(result.savedAfterPick.targets, ["901"]);
+        assert.equal(result.driverInputs, 0);
+      });
+
+  test("a step without input never moves a recovered task to another window", async (t) => {
+    const dir = makeDir(t);
+    await runAndKill(dir, "seed-crash-confirmed", "crash-ready-confirmed");
+    const run = await runWorker(dir, "wait-in-other-window");
+    assert.equal(run.code, 0, run.stderr);
+    const result = run.lines.at(-1);
+    assert.match(result.error, /The target changed/);
+    assert.equal(result.driverInputs, 0);
+    assert.deepEqual(result.kept.targets, ["901"]);
+  });
+
+  test("a window switch during an approval stops the first input", async (t) => {
+    const dir = makeDir(t);
+    await runAndKill(dir, "seed-crash-confirmed", "crash-ready-confirmed");
+    const run = await runWorker(dir, "approve-while-switching");
+    assert.equal(run.code, 0, run.stderr);
+    const result = run.lines.at(-1);
+    assert.match(result.error, /The target changed/);
+    assert.equal(result.driverInputs, 0);
+    assert.deepEqual(result.kept.targets, ["901"]);
+    assert.equal(result.title, "Confirm the target window");
+  });
+
+  test("a recovered task that has finished never asks for its window again", async (t) => {
+    const dir = makeDir(t);
+    await runAndKill(dir, "seed-crash-confirmed", "crash-ready-confirmed");
+    const run = await runWorker(dir, "finished-then-switch");
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(run.lines.at(-1), { asked: 0, recovery: false });
+  });
+
+  const savedTasks = async (dir) => {
+    const run = await runWorker(dir, "read-saved");
+    assert.equal(run.code, 0, run.stderr);
+    return run.lines.at(-1);
+  };
+  const rest = {
+    "seed-queue-one": ["send summary report"],
+    "seed-queue-two": ["send summary report", "archive the sheet"],
+  };
+  for (const [seed, tasks] of Object.entries(rest))
+    test(`a crash while ${tasks.length} queued after a restart start keeps each once`, async (t) => {
+      const dir = makeDir(t);
+      assert.equal((await runWorker(dir, seed)).code, 0);
+      assert.deepEqual((await savedTasks(dir)).tasks, tasks);
+
+      // It can go wrong more than once.
+      for (let i = 0; i < 2; i++) {
+        await runAndKill(dir, "carry-queue-crash", "crash-ready-queue");
+        const kept = await savedTasks(dir);
+        assert.deepEqual(kept.tasks, tasks);
+        assert.equal(kept.offerTitle, "Carry on with queued work?");
+      }
+
+      const run = await runWorker(dir, "run-queue");
+      assert.equal(run.code, 0, run.stderr);
+      assert.deepEqual(run.lines.at(-1).prompts, tasks);
+      assert.equal(run.lines.at(-1).taskFileExists, false);
+    });
+
+  test("a crash while the next queued task starts keeps each once", async (t) => {
+    const dir = makeDir(t);
+    await runAndKill(dir, "advance-queue-crash", "crash-ready-queue");
+    assert.deepEqual((await savedTasks(dir)).tasks, rest["seed-queue-two"]);
+    const run = await runWorker(dir, "run-queue");
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(run.lines.at(-1).prompts, rest["seed-queue-two"]);
+  });
+
+  test("queued work that was starting never moves to another AI by itself", async (t) => {
+    const dir = makeDir(t);
+    assert.equal((await runWorker(dir, "seed-queue-one")).code, 0);
+    await runAndKill(dir, "carry-queue-crash", "crash-ready-queue");
+    const run = await runWorker(dir, "resume-changed-connection");
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(run.lines.at(-1).requestsAfterCarry, 0);
+    assert.equal(run.lines.at(-1).offerTitle, "Connection changed");
+    assert.deepEqual((await savedTasks(dir)).tasks, rest["seed-queue-one"]);
+  });
+
+  test("a queued built-in command stays local after a crash and never runs twice", async (t) => {
+    const dir = makeDir(t);
+    assert.equal((await runWorker(dir, "seed-queue-local")).code, 0);
+    await runAndKill(dir, "carry-queue-crash", "crash-ready-queue");
+    assert.deepEqual((await savedTasks(dir)).tasks, ["press enter"]);
+
+    const { lines } = await runAndKill(
+      dir,
+      "local-step-crash",
+      "crash-ready-local",
+    );
+    assert.equal(lines.at(-1).requests, 0, "Built-in commands stay local");
+    assert.equal(readFixture(dir).filter((e) => e.kind === "press").length, 1);
+    assert.deepEqual((await savedTasks(dir)).tasks, []);
+  });
+
+  test("queued work doesn’t start when its checkpoint can’t be saved", async (t) => {
+    const dir = makeDir(t);
+    assert.equal((await runWorker(dir, "seed-queue-two")).code, 0);
+    const run = await runWorker(dir, "carry-queue-save-fails");
+    assert.equal(run.code, 0, run.stderr);
+    const result = run.lines.at(-1);
+    assert.equal(result.asked, 0);
+    assert.match(result.ended, /Couldn’t save the task checkpoint/);
+    assert.equal(result.preserved, true);
+    assert.deepEqual(result.kept.tasks, rest["seed-queue-two"]);
+    // The task is still there once saving works again.
+    assert.equal(result.askedAfterCarry, 1);
+    assert.match(result.prompt, /send summary report/);
+    assert.deepEqual(result.savedAfterCarry.tasks, rest["seed-queue-two"]);
   });
 
   test("quit ordering never lets late client close callbacks wipe the saved checkpoint", async (t) => {
