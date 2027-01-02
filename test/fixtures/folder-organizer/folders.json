@@ -1,0 +1,108 @@
+{
+  "note": "Fictional file names for TB-25. No real folder, no real person and no real document. `content` is the exact text the test writes and `day` is the modification date the test sets. `kind`, `to` and `holder` are written by hand from the naming rule in docs/folder-organizer.md (clean the name, lower-case the stem and the extension, one file per target, never a move onto a name another file holds). They are not produced by app/folder-organizer.js.",
+  "insensitive": true,
+  "folders": {
+    "unicode": [
+      {
+        "name": "Rechnung 2024 ÄÖÜ.txt",
+        "content": "rechnung-aou",
+        "day": "2024-03-04",
+        "kind": "planned",
+        "to": "rechnung 2024 äöü.txt"
+      },
+      {
+        "name": "রিপোর্ট খসড়া.txt",
+        "content": "bangla-draft",
+        "day": "2024-03-05",
+        "kind": "unchanged"
+      },
+      {
+        "name": "naïve café notes.txt",
+        "content": "cafe-notes",
+        "day": "2024-03-06",
+        "kind": "unchanged"
+      },
+      {
+        "name": "メモ 日本語.txt",
+        "content": "japanese-memo",
+        "day": "2024-03-07",
+        "kind": "unchanged"
+      },
+      {
+        "name": "Ελληνικά σημειώσεις.txt",
+        "content": "greek-notes",
+        "day": "2024-03-08",
+        "kind": "planned",
+        "to": "ελληνικά σημειώσεις.txt"
+      },
+      {
+        "name": "emoji 🎉 party.txt",
+        "content": "emoji-party",
+        "day": "2024-03-09",
+        "kind": "unchanged"
+      },
+      {
+        "name": "  spaced   out  .txt",
+        "content": "spaced",
+        "day": "2024-03-10",
+        "kind": "planned",
+        "to": "spaced out .txt"
+      }
+    ],
+    "collisions": [
+      {
+        "name": "Report A.txt",
+        "content": "same",
+        "day": "2024-04-01",
+        "kind": "planned",
+        "to": "report a.txt"
+      },
+      {
+        "name": "Report  A.txt",
+        "content": "same",
+        "day": "2024-04-02",
+        "kind": "collision",
+        "to": "report a.txt",
+        "holder": "Report A.txt",
+        "duplicateOf": "Report A.txt"
+      },
+      {
+        "name": "Report   A.Txt",
+        "content": "different",
+        "day": "2024-04-03",
+        "kind": "collision",
+        "to": "report a.txt",
+        "holder": "Report A.txt"
+      },
+      {
+        "name": "kept.txt",
+        "content": "kept",
+        "day": "2024-04-04",
+        "kind": "unchanged"
+      }
+    ],
+    "blocked": [
+      {
+        "name": "con.txt",
+        "content": "device",
+        "day": "2024-05-01",
+        "kind": "blocked",
+        "code": "EReservedName"
+      },
+      {
+        "name": "LPT1.log",
+        "content": "device",
+        "day": "2024-05-02",
+        "kind": "blocked",
+        "code": "EReservedName"
+      },
+      {
+        "name": "fine.txt",
+        "content": "fine",
+        "day": "2024-05-03",
+        "kind": "unchanged"
+      }
+    ]
+  },
+  "counts": { "unicode": 7, "collisions": 4, "blocked": 3 }
+}
