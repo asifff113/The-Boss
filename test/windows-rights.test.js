@@ -6,14 +6,18 @@ const assert = require("node:assert/strict");
 Object.defineProperty(process, "platform", { value: "win32" });
 const normal = 0x2000,
   administrator = 0x3000;
-// Windows by handle: the program each belongs to, and what that may do.
-const owners = { 11: 501, 12: 502, 13: 503, 14: 504 };
+// Windows by handle: the program each belongs to, and what that may do. The
+// numbers are higher than any real process ID, so none can be this test’s own.
+const [standard, elevated, keyboard, closed] = [1, 2, 3, 4].map(
+  (n) => 0xf0000000 + n,
+);
+const owners = { 11: standard, 12: elevated, 13: keyboard, 14: closed };
 const levels = {
   [process.pid]: normal,
-  501: normal,
-  502: administrator,
+  [standard]: normal,
+  [elevated]: administrator,
   // On-screen keyboards and screen readers have a little more than normal.
-  503: normal + 0x10,
+  [keyboard]: normal + 0x10,
 };
 let front, below, moves, sent, wheels, asked, swapped;
 const open = new Set();
@@ -53,7 +57,7 @@ const calls = {
   mouse_event: (...event) => wheels.push(event),
   OpenProcess(access, inherit, pid) {
     assert.equal(access, 0x1000);
-    if (pid === 504) return null;
+    if (pid === closed) return null;
     open.add("p" + pid);
     return "p" + pid;
   },
