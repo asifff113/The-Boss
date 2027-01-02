@@ -217,6 +217,56 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
         for (const action of actions) underway.verify(action);
         if (pending) underway.dispatch("press", "send");
       };
+      if (fakeBar.options.persistentHarness) {
+        const submitted = [];
+        const realSubmit = submitRequest;
+        submitRequest = (text) => {
+          submitted.push(text);
+        };
+        fakeBar.persistent = {
+          reset({
+            wakeEnabled = false,
+            wakeFree = true,
+            active = false,
+            armedUntil = 0,
+            wakeUntil = 0,
+          } = {}) {
+            clearWakeWindow();
+            clearPersistentConfirm(true);
+            config = {
+              ...config,
+              wakeVoice: wakeEnabled,
+              wakeFree,
+            };
+            busy = active;
+            persistentQuestion = null;
+            persistentConfirm = null;
+            persistentSession = freshPersistentSession();
+            persistentFailures = 0;
+            const id = persistentMic.start(epoch);
+            persistentArmed = armedUntil;
+            persistentWakeUntil = wakeUntil;
+            submitted.length = 0;
+            return id;
+          },
+          hear(text, session = persistentMic.id) {
+            return hearPersistent({ text, session });
+          },
+          state() {
+            return {
+              submitted: [...submitted],
+              wakeUntil: persistentWakeUntil,
+              armedUntil: persistentArmed,
+              micOpen: persistentMic.open,
+              busy,
+            };
+          },
+          end() {
+            submitRequest = realSubmit;
+            endPersistent();
+          },
+        };
+      }
       fakeBar.uncertain = () => {
         guard.unverified = true;
         guard.reason = "scroll";
@@ -2277,4 +2327,132 @@ test("spoken words manage the work like typed ones", async (t) => {
   asked.at(-1).finish("Drawn");
   await soon();
   assert.equal(asked.at(-1).text, "tell me a joke");
+});
+
+test("hearPersistent keeps Hey TB and Hey TV working when wakeVoice is false, rejects TV talk and wake+noise while busy, and keeps task running when stopping listening", (t) => {
+  const realNow = Date.now;
+  let clock = 1000;
+  Date.now = () => clock;
+  t.after(() => {
+    Date.now = realNow;
+  });
+
+  const { Client } = assistant();
+  const command = loadCommand(t, Client, {}, () => ({ x: 0, y: 0 }), {
+    config: { wakeVoice: false, wakeFree: true },
+    persistentHarness: true,
+  });
+  const p = command.bar.persistent;
+  t.after(() => p.end());
+
+  // 1. Per owner decision: Keep listening accepts both Hey TB and Hey TV even when wakeVoice is false.
+  for (const bare of ["Hey TB", "Hey TV", "Hey TB, Hey TV"]) {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: false,
+      armedUntil: 21000,
+    });
+    p.hear(bare, id);
+    const armed = p.state();
+    assert.deepEqual(armed.submitted, [], `bare wake submits nothing: ${bare}`);
+    assert.equal(armed.wakeUntil, clock + 8000, bare);
+    assert.equal(armed.armedUntil, 0, bare);
+    p.hear("Open Calculator", id);
+    const after = p.state();
+    assert.deepEqual(after.submitted, ["Open Calculator"], bare);
+    assert.equal(after.armedUntil, 0, bare);
+    assert.equal(after.wakeUntil, 0, bare);
+  }
+
+  for (const [input, expected] of [
+    ["Hey TB, open Chrome", "open Chrome"],
+    ["Hey TV, open TV settings", "open TV settings"],
+  ]) {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: false,
+      armedUntil: 0,
+    });
+    p.hear(input, id);
+    const st = p.state();
+    assert.deepEqual(st.submitted, [expected], `wakeVoice=false: ${input}`);
+    assert.equal(st.micOpen, true);
+  }
+
+  // 2. Clicked mic accepts requests with embedded or quoted wake phrases.
+  for (const request of [
+    "write an email that says hey TV fans welcome",
+    'write an email that says "Hey TB, welcome"',
+  ]) {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: false,
+      armedUntil: clock + 20000,
+    });
+    p.hear(request, id);
+    assert.deepEqual(p.state().submitted, [request], `armed: ${request}`);
+  }
+
+  // 3. Rejects TV conversation, noise/filler after wake prefix, reported speech, and pure noise
+  // while busy, without interrupting the active task or losing a following command.
+  {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: true,
+      armedUntil: 0,
+    });
+    for (const ignored of [
+      "Hey TV show was great last night",
+      "Hey TB [noise]",
+      "Hey TV um",
+      "Hey TB, uh...",
+      "Hey TV (cough)",
+      "I told him Hey TV open calculator",
+      "She said 'Hey TV'",
+      "um",
+      "[BLANK_AUDIO]",
+    ]) {
+      p.hear(ignored, id);
+      assert.deepEqual(p.state().submitted, [], `busy ignored: ${ignored}`);
+      assert.equal(p.state().busy, true, `task stays busy after: ${ignored}`);
+      assert.equal(p.state().micOpen, true, `mic stays open after: ${ignored}`);
+    }
+    p.hear("Hey TV, open TV settings", id);
+    assert.deepEqual(p.state().submitted, ["open TV settings"]);
+    assert.equal(p.state().micOpen, true);
+  }
+
+  // 4. Extended idle (> 5 min): inline Hey TB and Hey TV commands still route cleanly.
+  {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: false,
+      armedUntil: 0,
+    });
+    clock += 6 * 60 * 1000;
+    p.hear("Hey TB, open Chrome", id);
+    p.hear("Hey TV, open TV settings", id);
+    assert.deepEqual(p.state().submitted, ["open Chrome", "open TV settings"]);
+    assert.equal(p.state().micOpen, true);
+  }
+
+  // 5. Stopping listening by either wake spelling closes capture without cancelling the running task.
+  for (const stopCmd of ["Hey TB, stop listening", "Hey TV, stop listening"]) {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: true,
+      armedUntil: 0,
+    });
+    p.hear(stopCmd, id);
+    const st = p.state();
+    assert.equal(st.micOpen, false, `${stopCmd} closes mic`);
+    assert.equal(st.busy, true, `${stopCmd} keeps running task alive`);
+    assert.deepEqual(st.submitted, []);
+  }
 });

@@ -434,6 +434,235 @@ test("Hey TV alias works when wake listening is enabled and is inactive when dis
   }
 });
 
+test("leading wake phrase runs before explicit arming on the first utterance", () => {
+  const firstTurn = { wakeEnabled: true, armedUntil: now + 20000 };
+  for (const bare of [
+    "Hey TB",
+    "Hey TV",
+    "HeyTB",
+    "HeyTV",
+    "Hey, T.B.",
+    "Hey, T.V.",
+    "Hey TB, Hey TV",
+    "Hey TV, Hey TB",
+  ]) {
+    assert.deepEqual(
+      run(bare, firstTurn),
+      { accept: false, reason: "wake-armed", wake: true },
+      bare,
+    );
+  }
+
+  for (const [input, expected] of [
+    ["Hey TV, open TV settings", "open TV settings"],
+    ["Hey, T.V., open TV settings", "open TV settings"],
+    ["Hey TB, scroll down", "scroll down"],
+    ["Hey TB, Hey TV, open TV settings", "open TV settings"],
+  ]) {
+    assert.deepEqual(
+      run(input, firstTurn),
+      { accept: true, method: "wake", text: expected, reason: "wake" },
+      input,
+    );
+  }
+
+  // Plain first utterance still routes via explicit arming.
+  assert.deepEqual(run("Open Calculator", firstTurn), {
+    accept: true,
+    method: "explicit",
+    text: "Open Calculator",
+    reason: "armed",
+  });
+
+  // Quoted wake phrases stay disqualified even while explicitly armed.
+  for (const quotedText of [
+    "She said 'Hey TV'",
+    '"Hey TV, open TV settings"',
+    "She said ‘Hey TV’",
+  ]) {
+    assert.deepEqual(
+      run(quotedText, firstTurn),
+      { accept: false, reason: "quoted" },
+      quotedText,
+    );
+  }
+
+  // Disabled wake never arms or submits bare/repeated/inline wakes or incidental mentions,
+  // even when explicitly armed or in an established session; manual commands still route.
+  const wakeOffArmed = {
+    wakeEnabled: false,
+    armedUntil: now + 20000,
+    wakeFree: true,
+    active: false,
+  };
+  for (const text of [
+    "Hey TV",
+    "Hey TB",
+    "HeyTB",
+    "HeyTV",
+    "Hey, T.B.",
+    "Hey, T.V.",
+    "Hey TB, Hey TV",
+    "Hey TV, Hey TB",
+    "Hey TV, open TV settings",
+    "Hey TB, open Calculator",
+    "I told him Hey TV open calculator",
+    "She said 'Hey TV'",
+    "um",
+    "",
+    "...",
+    "[BLANK_AUDIO]",
+    "(background noise)",
+    "♪",
+  ]) {
+    const verdict = run(text, wakeOffArmed);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+    assert.notEqual(verdict.confirm, true, text);
+  }
+  assert.deepEqual(run("Open Calculator", wakeOffArmed), {
+    accept: true,
+    method: "explicit",
+    text: "Open Calculator",
+    reason: "armed",
+  });
+
+  // Incidental wake mentions and recognizer noise tokens are rejected even while explicitly armed.
+  for (const text of [
+    "I told him Hey TV open calculator",
+    "I told him HeyTB open calculator",
+    "I told him hey TB open calculator",
+    "[BLANK_AUDIO]",
+    "(background noise)",
+    "♪",
+    "um",
+    "",
+    "...",
+  ]) {
+    const verdict = run(text, firstTurn);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+    assert.notEqual(verdict.confirm, true, text);
+  }
+
+  const wakeOffEstablished = {
+    wakeEnabled: false,
+    wakeFree: true,
+    active: false,
+    lastAt: now - 1000,
+    armedUntil: 0,
+    session: {
+      acceptedCount: 2,
+      lastAcceptedAt: now - 1000,
+      lastCompletedAt: now - 500,
+      lastRejectedAt: undefined,
+      sideTalkCount: 0,
+      lastCommand: "Scroll down",
+    },
+  };
+  for (const text of [
+    "Hey TB",
+    "Hey TB, open Calculator",
+    "Hey TV",
+    "Hey TV, open TV settings",
+    "Hey TB, Hey TV",
+  ]) {
+    const verdict = run(text, wakeOffEstablished);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+    assert.notEqual(verdict.confirm, true, text);
+  }
+});
+
+test("Hey TV handles busy, idle after five minutes, and wake-addressed stop listening", () => {
+  const busyWake = { wakeEnabled: true, active: true };
+  assert.deepEqual(run("Hey TV", busyWake), {
+    accept: false,
+    reason: "wake-armed",
+    wake: true,
+  });
+  assert.deepEqual(run("Hey TB", busyWake), {
+    accept: false,
+    reason: "wake-armed",
+    wake: true,
+  });
+  assert.deepEqual(run("Hey TV, open TV settings", busyWake), {
+    accept: true,
+    method: "wake",
+    text: "open TV settings",
+    reason: "wake",
+  });
+  for (const text of [
+    "The TV is on",
+    "Open the other tab",
+    "She said 'Hey TV'",
+    "Stop",
+  ]) {
+    const verdict = run(text, busyWake);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+  }
+
+  // Idle for more than five minutes: session is stale.
+  const staleNow = now + 5 * 60 * 1000 + 1000;
+  const idleStale = {
+    now: staleNow,
+    active: false,
+    lastAt: now,
+    wakeEnabled: true,
+    wakeFree: true,
+    session: {
+      acceptedCount: 2,
+      lastAcceptedAt: now - 1000,
+      lastCompletedAt: now,
+      lastRejectedAt: undefined,
+      sideTalkCount: 0,
+      lastCommand: "Scroll down",
+    },
+  };
+  const unaddressed = run("Open Calculator", idleStale);
+  assert.equal(unaddressed.accept, false);
+  assert.equal(unaddressed.confirm, true);
+  for (const text of ["The TV is on", "Open the other tab"]) {
+    const verdict = run(text, idleStale);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.confirm, true, text);
+  }
+  assert.deepEqual(run("Hey TV", idleStale), {
+    accept: false,
+    reason: "wake-armed",
+    wake: true,
+  });
+  assert.deepEqual(
+    run("Open Calculator", { ...idleStale, wakeUntil: staleNow + 8000 }),
+    {
+      accept: true,
+      method: "wake",
+      text: "Open Calculator",
+      reason: "wake-window",
+    },
+  );
+  assert.deepEqual(run("Hey TV, open TV settings", idleStale), {
+    accept: true,
+    method: "wake",
+    text: "open TV settings",
+    reason: "wake",
+  });
+
+  // Wake-addressed "Stop listening" closes capture cleanly.
+  const stopVerdict = run("Hey TV, stop listening", { wakeEnabled: true });
+  assert.deepEqual(stopVerdict, {
+    accept: true,
+    method: "wake",
+    text: "stop listening",
+    reason: "wake",
+  });
+  assert.equal(
+    stopListening({ text: stopVerdict.text, method: stopVerdict.method }),
+    true,
+  );
+});
+
 test("TB-03 regressions: TV conversation, wake+noise/filler, and clicked mic embedded/quoted wake phrases", () => {
   const states = {
     idle: {

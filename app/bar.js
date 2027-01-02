@@ -1230,7 +1230,10 @@ sky.on("ui", async (name, data) => {
       if (typeof data.wake === "boolean") persistent.wake = data.wake;
       if (typeof data.wakeFree === "boolean")
         persistent.wakeFree = data.wakeFree;
-      if (typeof data.armed === "boolean") persistent.armed = data.armed;
+      if (typeof data.armed === "boolean") {
+        persistent.armed = data.armed;
+        if (!data.armed && hint === tr("Listening for a command")) hint = "";
+      }
       refresh();
       break;
     case "listening-unavailable":

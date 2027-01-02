@@ -695,12 +695,9 @@ function hearPersistent({ text, session }) {
     return;
   }
   clearPersistentConfirm(true);
-  // One explicit utterance, then the arming is spent. The microphone stays on.
-  if (verdict.method === "explicit") {
+  // One explicit or wake utterance, then arming is spent. The microphone stays on.
+  if (verdict.method === "explicit" || verdict.method === "wake") {
     persistentArmed = 0;
-    ui("listening-armed", false);
-  }
-  if (verdict.method === "wake") {
     clearWakeWindow();
     ui("listening-armed", false);
   }
