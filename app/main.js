@@ -214,7 +214,17 @@ const { commandBox, readCommand } = require("./controls/runs");
 const { platformAccess } = require("./controls/platform");
 const { clickPatch, pointTarget } = require("./controls/map");
 const { closeLabelWorker } = require("./pointing");
-const { isWorkflow, managesWorkflows, workflow } = require("./workflows");
+const {
+  hasPositiveTargetIdentity,
+  previewTargetMatches,
+} = require("./workflow-preview");
+const {
+  isWorkflow,
+  managesWorkflows,
+  previewsWorkflow,
+  workflow,
+  workflowTemplateDigest,
+} = require("./workflows");
 const { learningCommand, WorkflowLesson } = require("./workflow-learning");
 const pauses = require("./pauses");
 const { RequestTimings } = require("./request-timings");
@@ -719,7 +729,8 @@ function hearPersistent({ text, session }) {
   if (
     desktopCommand(verdict.text) ||
     browserCommand(verdict.text) ||
-    learningCommand(verdict.text)
+    learningCommand(verdict.text) ||
+    previewsWorkflow(verdict.text)
   ) {
     ui("listening-note", tr("Type this command in the bar."));
     return;
@@ -2739,6 +2750,7 @@ const lastApp =
   });
 // Without this, the keyboard stays with TB after somebody clicked the bar.
 function hideBar() {
+  invalidatePreview();
   closeWakeCapture();
   // Its button to clear a drawing goes with it.
   drawing.clear();
@@ -3188,6 +3200,7 @@ function stop(message = "") {
   const blocked = message && guard.blocked && guard.reason;
   windowOnly.clear();
   candidate = undefined;
+  invalidatePreview();
   forgetLesson();
   setup?.stopTrial();
   numbers.clear();
@@ -5625,7 +5638,8 @@ ipcMain.handle("wakeVoice", async (event) => {
         if (
           desktopCommand(text) ||
           browserCommand(text) ||
-          learningCommand(text)
+          learningCommand(text) ||
+          previewsWorkflow(text)
         )
           return;
         void submitRequest(text);
@@ -5831,7 +5845,217 @@ ipcMain.on("warm", () => {
   guard.access.warm?.();
   warmUp();
 });
-function runWorkflow(input, voice, failed) {
+let pendingPreview = null;
+let previewVersion = 0;
+let previewController = null;
+function invalidatePreview() {
+  previewVersion++;
+  pendingPreview = null;
+  previewController?.abort();
+  previewController = null;
+}
+async function readPreviewWindow(signal) {
+  if (windowOnly.active && windowOnly.pin) {
+    const pin = windowOnly.pin;
+    const appInfo = guard.front?.();
+    return {
+      id: String(pin.token || pin.id || ""),
+      app: appInfo?.name || appInfo?.id || "",
+      title: "",
+      pinned: true,
+    };
+  }
+  const focused = bar && !bar.isDestroyed() && bar.isFocused();
+  let handle = !focused ? frontNow() || driver.active?.() : origin();
+  if (!handle && !focused && mac) handle = frontWindow();
+  if (!handle && !focused && linux && driver.keyboardTarget)
+    handle = await driver
+      .keyboardTarget(signal ?? guard.signal)
+      .catch(() => null);
+  const info = handle && windows ? describeTaskWindow(handle) : null;
+  const appInfo = !focused ? guard.front?.() : null;
+  let at;
+  if (windows && focused && handle && driver.frameOf) {
+    const frame = driver.frameOf(handle);
+    if (
+      frame &&
+      Number.isFinite(frame.x) &&
+      Number.isFinite(frame.y) &&
+      frame.width > 0 &&
+      frame.height > 0
+    ) {
+      at = {
+        x: Math.floor(frame.x + frame.width / 2),
+        y: Math.floor(frame.y + frame.height * 0.6),
+      };
+    }
+  }
+  return {
+    id: info?.handle || (handle ? safeWindowHandle(handle) : ""),
+    app: info?.file || appInfo?.name || appInfo?.id || "",
+    title: info?.title || "",
+    pinned: false,
+    ...(at && { at }),
+  };
+}
+async function runWorkflowPreview(input) {
+  if (busy || reviewing() || lesson) return;
+  invalidatePreview();
+  if (windowOnly.active && !windowOnly.pin) return end("note", tr(lostWindow));
+  const version = ++previewVersion;
+  const controller = new AbortController();
+  previewController = controller;
+  const token = epoch;
+  const aborted = () =>
+    version !== previewVersion ||
+    controller.signal.aborted ||
+    token !== epoch ||
+    busy ||
+    !!reviewing() ||
+    !!lesson;
+  let prepared = null;
+  try {
+    if (windowOnly.active) {
+      await windowOnly.verify();
+      if (aborted()) return;
+    }
+    const result = await workflow(input, {
+      directory: app.getPath("userData"),
+      tr,
+      guard,
+      signal: controller.signal,
+      version,
+      readWindow: () => readPreviewWindow(controller.signal),
+      onPrepared: (info) => (prepared = info),
+    });
+    if (aborted()) return;
+    if (result.cancelled) {
+      pendingPreview = null;
+      return end("note", result.summary);
+    }
+    pendingPreview = {
+      version,
+      previewInput: input,
+      workflowName: prepared?.name || "",
+      templateDigest: prepared?.templateDigest || "",
+      runInput: prepared?.runCommand || "",
+      canRun: !!result.canRun,
+      target: prepared?.target || null,
+    };
+    return end("notice", result.notice);
+  } catch (error) {
+    if (aborted()) return;
+    pendingPreview = null;
+    return end("reply", tr(error.message));
+  } finally {
+    if (previewController === controller) previewController = null;
+  }
+}
+async function confirmPreviewRun(chosen) {
+  const { version, target, runInput, workflowName, templateDigest } = chosen;
+  const token = epoch;
+  previewController?.abort();
+  const controller = new AbortController();
+  previewController = controller;
+  const aborted = () =>
+    version !== previewVersion ||
+    controller.signal.aborted ||
+    token !== epoch ||
+    busy ||
+    !!lesson ||
+    !!reviewing();
+  if (!runInput || aborted()) {
+    if (previewController === controller) previewController = null;
+    return;
+  }
+  if (
+    !chosen.canRun ||
+    (target?.requiresTarget !== false && !hasPositiveTargetIdentity(target))
+  ) {
+    if (previewController === controller) previewController = null;
+    return end(
+      "note",
+      tr("Target window changed since preview. Workflow not run."),
+    );
+  }
+  try {
+    if (windowOnly.active) {
+      if (!windowOnly.pin) return end("note", tr(lostWindow));
+      await windowOnly.verify();
+      if (aborted()) return;
+    }
+    const current = await readPreviewWindow(controller.signal);
+    if (aborted()) return;
+    if (!previewTargetMatches(target, current))
+      return end(
+        "note",
+        tr("Target window changed since preview. Workflow not run."),
+      );
+    if (target?.snapshotWindow) {
+      if (!guard.map)
+        return end(
+          "note",
+          tr("Target window changed since preview. Workflow not run."),
+        );
+      const items = await guard.map({
+        named: true,
+        readOnly: true,
+        signal: controller.signal,
+        ...(current?.at && { at: current.at }),
+      });
+      if (aborted()) return;
+      const liveWindow =
+        guard.lastMap?.window || items?.[0]?.target?.window || "";
+      if (
+        !guard.lastMap?.available ||
+        !liveWindow ||
+        liveWindow !== target.snapshotWindow
+      )
+        return end(
+          "note",
+          tr("Target window changed since preview. Workflow not run."),
+        );
+    }
+    if (windowOnly.active) {
+      if (!windowOnly.pin) return end("note", tr(lostWindow));
+      await windowOnly.verify();
+      if (aborted()) return;
+    }
+    const afterScan = await readPreviewWindow(controller.signal);
+    if (aborted()) return;
+    if (!previewTargetMatches(target, afterScan))
+      return end(
+        "note",
+        tr("Target window changed since preview. Workflow not run."),
+      );
+    if (
+      !workflowName ||
+      !templateDigest ||
+      workflowTemplateDigest(app.getPath("userData"), workflowName) !==
+        templateDigest
+    )
+      return end(
+        "note",
+        tr("Saved workflow changed since preview. Preview again."),
+      );
+  } catch {
+    if (aborted()) return;
+    return end(
+      "note",
+      tr("Target window changed since preview. Workflow not run."),
+    );
+  } finally {
+    if (previewController === controller) previewController = null;
+  }
+  if (aborted()) return;
+  previewVersion++;
+  rememberRequest(runInput);
+  return run(runInput, request.number, {
+    expectedTemplateDigest: templateDigest,
+    expectedTarget: target,
+  });
+}
+function runWorkflow(input, voice, failed, options = {}) {
   shortcuts.reset();
   numbers.clear();
   return workflow(input, {
@@ -5839,6 +6063,9 @@ function runWorkflow(input, voice, failed) {
     tr,
     voice,
     guard,
+    ...(options.expectedTemplateDigest && {
+      expectedTemplateDigest: options.expectedTemplateDigest,
+    }),
     run: (steps, resolveStep) => {
       // The bar can retain focus on Windows when no other window is open.
       // Pure labels use the same validated path as a direct overlay command.
@@ -5847,7 +6074,7 @@ function runWorkflow(input, voice, failed) {
       return runBatch(steps, false, resolveStep);
     },
   }).catch((error) => {
-    failed?.();
+    failed?.(error);
     return error.message;
   });
 }
@@ -6133,8 +6360,10 @@ function clearDrawing() {
   if (!busy) end("done", tr("Cleared"));
 }
 function submitRequest(input, editor) {
+  invalidatePreview();
   const handled = manageLearning(input, editor);
   if (handled) return handled;
+  if (previewsWorkflow(input)) return runWorkflowPreview(input);
   const task = desktopCommand(input);
   if (task) return computerCommand(task);
   const command = browserCommand(input);
@@ -6171,6 +6400,10 @@ ipcMain.on("next", (event, act, updateRequest) => {
   if (event.sender !== bar?.webContents || typeof act !== "string") return;
   // “Stop” below a pause ends that work.
   if (act === "dismiss" && updateRequest === undefined) {
+    if (pendingPreview || previewController) {
+      invalidatePreview();
+      return;
+    }
     underway = null;
     if (!recovery) persistTasks({ active: null });
   }
@@ -6181,6 +6414,27 @@ ipcMain.on("next", (event, act, updateRequest) => {
     return answer?.(act === "update");
   }
   if (waylandOnly) return;
+  const previewAct = /^workflow-preview:(cancel|refresh|run):(\d+)$/.exec(act);
+  if (previewAct) {
+    const [, kind, ver] = previewAct;
+    if (!pendingPreview || Number(ver) !== pendingPreview.version) return;
+    if (kind === "cancel") {
+      invalidatePreview();
+      return;
+    }
+    if (kind === "refresh") {
+      if (lesson || busy || reviewing()) return;
+      const { previewInput } = pendingPreview;
+      invalidatePreview();
+      return void runWorkflowPreview(previewInput);
+    }
+    if (kind === "run") {
+      if (lesson || busy || reviewing() || !pendingPreview.canRun) return;
+      const chosen = pendingPreview;
+      pendingPreview = null;
+      return void confirmPreviewRun(chosen);
+    }
+  }
   if (act === "recover:dismiss") return dismissRecovery();
   if (act === "recover:defer") return;
   if (act === "recover:carry") return void carryOnRecovery();
@@ -6261,7 +6515,8 @@ ipcMain.on("next", (event, act, updateRequest) => {
     return goBack(task);
   return run(act === "retry" || local ? text : goBackTo(text), number);
 });
-async function run(input, command) {
+async function run(input, command, options = {}) {
+  invalidatePreview();
   if (commandMic.id !== undefined) {
     discardMicrophone();
     voice = false;
@@ -6354,9 +6609,35 @@ async function run(input, command) {
     } else if (saved) {
       await delay(35);
       if (token !== epoch) return;
+      if (options.expectedTarget) {
+        if (windowOnly.active) {
+          if (!windowOnly.pin) {
+            finish(tr(lostWindow), "note");
+            return;
+          }
+          await windowOnly.verify();
+          if (token !== epoch) return;
+        }
+        const liveTarget = await readPreviewWindow(guard.signal);
+        if (token !== epoch || guard.signal.aborted) return;
+        if (!previewTargetMatches(options.expectedTarget, liveTarget)) {
+          finish(
+            tr("Target window changed since preview. Workflow not run."),
+            "note",
+          );
+          return;
+        }
+      }
       const { signal } = guard;
       let kind = "done";
-      const result = await runWorkflow(input, false, () => (kind = "reply"));
+      const result = await runWorkflow(
+        input,
+        false,
+        (error) => {
+          kind = error?.code === "preview-changed" ? "note" : "reply";
+        },
+        options,
+      );
       if (token !== epoch || signal.aborted) return;
       // Taking over pauses a workflow like any other request.
       if (result.startsWith("Paused · ")) stop(result);

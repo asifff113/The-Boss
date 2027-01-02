@@ -1601,3 +1601,82 @@ test("keep-listening mode uses one control that becomes a square Stop listening 
   assert.equal(get("stop").title, "Stop");
   assert.equal(get("stop").firstChild.id, "stop");
 });
+
+test("workflow preview notice renders steps and sends only action names on Cancel or Run", async () => {
+  let opens = 0;
+  let stoppedTracks = 0;
+  const { get, ui, sent, read } = loadBar({
+    getUserMedia: async () => {
+      opens++;
+      return {
+        getAudioTracks: () => [{ onended: null, readyState: "live" }],
+        getTracks: () => [{ stop: () => stoppedTracks++ }],
+      };
+    },
+    invoke: async (name) => {
+      if (name === "listening")
+        return {
+          id: 9,
+          rate: 16000,
+          persistent: true,
+          armed: false,
+          wake: true,
+          wakeFree: true,
+        };
+    },
+  });
+  read(`settled = true; prefs = {
+    onboarded: true,
+    configured: true,
+    voice: true,
+    voiceMode: "keep",
+    wakeVoice: true,
+    wakeFree: true,
+    autoListen: false,
+    permissions: { mic: "ready" },
+  };`);
+  await get("command").onsubmit({ preventDefault() {} });
+  assert.equal(opens, 1);
+  assert.equal(get("go").title, "Stop listening");
+
+  const previewNotice = {
+    title: "Preview · advance",
+    text: "Window: FixtureApp\nRead-only preview. Nothing was clicked or typed.",
+    body: "1. Check selected “Page 1” (passes)\n2. Click “Next” (passes · needs review)",
+    left: { label: "Cancel", act: "workflow-preview:cancel:1" },
+    right: { label: "Run", act: "workflow-preview:run:1" },
+  };
+  await ui("end", { kind: "notice", notice: previewNotice });
+  const sheet = get("sheet");
+  assert.equal(sheet.hidden, false);
+  assert.equal(sheet.dataset.kind, "notice");
+  const listNode = sheet.children.find((c) => c.id === ".reply");
+  assert.ok(listNode, "expected structured step list inside preview notice");
+  const buttons = sheet.children.at(-1).children;
+  assert.equal(buttons.length, 2);
+
+  // Cancel keeps persistent capture open.
+  buttons[0].onclick();
+  assert.equal(sheet.hidden, true);
+  assert.deepEqual(sent.at(-1), ["next", "workflow-preview:cancel:1"]);
+  assert.equal(stoppedTracks, 0);
+  assert.equal(opens, 1);
+  assert.equal(get("go").title, "Stop listening");
+
+  // Escape dismissal also keeps persistent capture open.
+  await ui("end", { kind: "notice", notice: previewNotice });
+  assert.equal(sheet.hidden, false);
+  read('document.onkeydown({ key: "Escape", isComposing: false })');
+  assert.equal(sheet.hidden, true);
+  assert.deepEqual(sent.at(-1), ["next", "dismiss"]);
+  assert.equal(stoppedTracks, 0);
+  assert.equal(opens, 1);
+  assert.equal(get("go").title, "Stop listening");
+
+  await ui("end", { kind: "notice", notice: previewNotice });
+  sheet.children.at(-1).children[1].onclick();
+  assert.equal(sheet.hidden, true);
+  assert.deepEqual(sent.at(-1), ["next", "workflow-preview:run:1"]);
+  assert.equal(stoppedTracks, 0);
+  assert.equal(opens, 1);
+});

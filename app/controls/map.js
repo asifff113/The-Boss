@@ -177,14 +177,19 @@ function pointTarget(text, limit = 96) {
   if (label && !another.test(label))
     return label.length <= limit ? { label } : undefined;
 }
-function findLabel(items, { label }) {
+function matchLabel(items, { label }) {
   const query = label.toLowerCase().trim();
-  return only(
-    items.filter(({ name, role }) => {
-      const fullName = name.toLowerCase();
-      return fullName === query || fullName + " " + role === query;
-    }),
-  );
+  const raw = items.filter(({ name, role }) => {
+    const fullName = name.toLowerCase();
+    return fullName === query || fullName + " " + role === query;
+  });
+  if (raw.length <= 1) return raw;
+  const nonList = raw.filter((c) => c.role !== "listitem");
+  return nonList.length ? nonList : raw;
+}
+function findLabel(items, query) {
+  const matches = matchLabel(items, query);
+  return matches.length === 1 ? matches[0] : null;
 }
 module.exports = {
   clickPatch,
@@ -195,6 +200,7 @@ module.exports = {
   hit,
   pressable,
   pointTarget,
+  matchLabel,
   findLabel,
   cleanName,
 };
