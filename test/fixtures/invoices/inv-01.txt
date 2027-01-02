@@ -1,0 +1,4 @@
+Invoice Number: INV-1001
+Vendor: Northwind Paper
+Date: 2026-01-05
+Total: $1,200.50

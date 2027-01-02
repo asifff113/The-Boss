@@ -1,0 +1,4 @@
+Invoice Number: INV-1014
+Vendor: Juniper, Ltd
+Date: 2026-05-02
+Total: $1,000.00

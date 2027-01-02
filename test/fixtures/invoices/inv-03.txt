@@ -1,0 +1,7 @@
+Invoice Number: INV-1003
+Vendor: Blue Harbor
+Date: 2026-02-01
+
+=== page ===
+Continued from page 1
+Total: $310.00

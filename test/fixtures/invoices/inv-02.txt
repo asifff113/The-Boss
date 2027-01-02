@@ -1,0 +1,4 @@
+Invoice Number: INV-1002
+Vendor: Aurora Labs
+Date: 12 Jan 2026
+Total: 980.00 EUR
