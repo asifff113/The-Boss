@@ -167,16 +167,17 @@ test("if its window can’t come forward, the app is started", async () => {
 });
 
 test("an AI may leave out the effect of a step that causes nothing", () => {
-  assert.deepEqual(validateModel([{ action: "open", text: "Claude" }]), [
-    { action: "open", text: "Claude", effect: "none" },
-  ]);
+  assert.deepEqual(
+    validateModel([{ action: "open", text: "Claude" }], "win32"),
+    [{ action: "open", text: "Claude", effect: "none" }],
+  );
   for (const step of [
     { action: "click", x: 1, y: 1 },
     { action: "type", text: "hi" },
     { action: "press", text: "enter" },
     { action: "open", text: "Claude", effect: "free" },
   ])
-    assert.throws(() => validateModel([step]), /invalid response/);
+    assert.throws(() => validateModel([step], "win32"), /invalid response/);
 });
 
 test("the list is read once at a time, and a failure keeps the built-in names", async () => {
@@ -224,12 +225,12 @@ test("“open Claude” and “go to the Claude app” need no AI", () => {
 
 test("an AI can open an installed app, and hears what to do about others", () => {
   const steps = [{ action: "open", text: "Claude Desktop", effect: "none" }];
-  assert.equal(validate(steps)[0].text, "Claude");
+  assert.equal(validate(steps, "win32")[0].text, "Claude");
   // Built-in names still win.
   const chrome = [{ action: "open", text: "Google Chrome" }];
-  assert.equal(validate(chrome)[0].text, "chrome");
+  assert.equal(validate(chrome, "win32")[0].text, "chrome");
   assert.throws(
-    () => validate([{ action: "open", text: "Command Prompt" }]),
+    () => validate([{ action: "open", text: "Command Prompt" }], "win32"),
     /Unsupported app/,
   );
 });
