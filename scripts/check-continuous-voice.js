@@ -255,6 +255,7 @@ async function verify() {
       goAria: $("go").getAttribute("aria-label"),
       goIsSquare: !!$("go").querySelector("rect[width='10'][height='10']"),
       goIsMic: !!$("go").querySelector("rect[width='6'][height='12']"),
+      goArmed: $("go").classList.contains("armed"),
       stopHidden: $("stop").hidden,
       stopTitle: $("stop").title,
       mode,
@@ -472,7 +473,8 @@ async function verify() {
     "Voice 'Yes' must route the command",
   );
 
-  // 9. "Hey TB" optional explicit address: inline, TinyASR variant, and two-turn.
+  // 9. "Hey TB" and "Hey TV" alias: inline, TinyASR variants, two-turn,
+  // repeated arming, 8-second expiry, negative cases, and disabled wakeVoice.
   ended.length = 0;
   await speak("Hey TB, scroll down");
   await until(() => ended.length >= 1, "Hey TB inline command");
@@ -485,15 +487,116 @@ async function verify() {
 
   ended.length = 0;
   await speak("Hey TB");
+  await until(
+    async () => (await controlState()).goArmed,
+    "Hey TB visible acknowledgement",
+  );
+  assert.equal((await controlState()).hint, "Listening for a command");
   await speak("Scroll down");
   await until(() => ended.length >= 1, "Hey TB followed by one command");
   assert.equal(routedActions.at(-1).dy, 600);
+
+  // "Hey TV" alone shows identical visible acknowledgement, "Hey TB, Hey TV"
+  // re-arms without submitting a task, and mic stays open afterward.
+  const actionsBeforeTv = routedActions.length;
+  await speak("Hey TV");
+  await until(
+    async () => (await controlState()).goArmed,
+    "Hey TV visible acknowledgement",
+  );
+  assert.equal((await controlState()).hint, "Listening for a command");
+  assert.equal(routedActions.length, actionsBeforeTv);
+
+  await speak("Hey TB, Hey TV");
+  assert.equal((await controlState()).goArmed, true, "Hey TB, Hey TV re-arms");
+  assert.equal(
+    routedActions.length,
+    actionsBeforeTv,
+    "Repeated wake submits no task",
+  );
+
+  ended.length = 0;
+  await speak("Open Calculator");
+  await until(() => ended.length >= 1, "command after Hey TV");
+  assert.equal(
+    (await controlState()).persistentOpen,
+    true,
+    "Mic stays open after Hey TV",
+  );
+
+  // "Hey TV, open TV settings" keeps the rest of the transcript intact.
+  ended.length = 0;
+  await speak("Hey TV, open TV settings");
+  await until(() => ended.length >= 1, "Hey TV inline preserves remainder");
+  assert.equal(routedActions.at(-1).kind, "ai");
+  assert.equal(routedActions.at(-1).text, "open TV settings");
+
+  // "Hey TV" followed by >8 s expiry does not execute an unaddressed phrase.
+  await speak("Hey TV");
+  await until(
+    async () => (await controlState()).goArmed,
+    "Hey TV armed before expiry",
+  );
+  clockOffset += 9000;
+  const actionsBeforeExpired = routedActions.length;
+  await speak("Open the other tab");
+  assert.equal(
+    routedActions.length,
+    actionsBeforeExpired,
+    "Expired Hey TV window ignores unaddressed speech",
+  );
+
+  // Negative TV cases (including TV conversation and wake+noise/filler) never wake or submit.
+  const actionsBeforeNeg = routedActions.length;
+  for (const neg of [
+    "The TV is on",
+    "She said 'Hey TV'",
+    "Hey TVGuide",
+    "Hey TV show was great last night",
+    "Hey TB [noise]",
+    "Hey TV um",
+  ]) {
+    await speak(neg);
+  }
+  assert.equal(
+    routedActions.length,
+    actionsBeforeNeg,
+    "Negative TV mentions and wake+noise cause zero requests",
+  );
+
+  // Per owner decision, in Keep listening mode both "Hey TB" and "Hey TV" stay
+  // available as optional explicit addresses even when wakeVoice is false.
+  await run('sky.invoke("set", "wakeVoice", false)');
+  await wait(80);
+  const actionsBeforeWakeOff = routedActions.length;
+  await speak("Hey TV");
+  await until(
+    async () => (await controlState()).goArmed,
+    "Hey TV stays active in Keep listening when wakeVoice is false",
+  );
+  assert.equal(
+    routedActions.length,
+    actionsBeforeWakeOff,
+    "Bare Hey TV with wakeVoice false submits no task",
+  );
+  ended.length = 0;
+  await speak("Hey TB, open Chrome");
+  await until(() => ended.length >= 1, "Hey TB inline with wakeVoice false");
+  assert.equal(routedActions.at(-1).kind, "launch");
+  assert.equal(routedActions.at(-1).name, "Chrome");
+  ended.length = 0;
+  await speak("Hey TV, open TV settings");
+  await until(() => ended.length >= 1, "Hey TV inline with wakeVoice false");
+  assert.equal(routedActions.at(-1).kind, "ai");
+  assert.equal(routedActions.at(-1).text, "open TV settings");
+  await run('sky.invoke("set", "wakeVoice", true)');
+  await wait(80);
 
   // 10. Task-cancel button (#stop) cancels only the task and leaves mic open.
   slowActionGate = new Promise((resolve) => {
     releaseTask = resolve;
   });
-  await speak("Scroll down");
+  await speak("TB, scroll down");
   await until(
     async () => (await controlState()).busy,
     "busy before task cancel",

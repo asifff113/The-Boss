@@ -195,7 +195,8 @@ function show(next, text = "") {
   mode = next;
   said = text;
   if (["idle", "listening"].includes(next)) heard = "";
-  hint = "";
+  hint =
+    next === "idle" && persistent?.armed ? tr("Listening for a command") : "";
   if (!["idle", "listening"].includes(next)) closeSheet();
   announce(next === "listening" ? tr("Listening") : text);
   refresh();

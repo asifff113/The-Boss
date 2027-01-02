@@ -348,3 +348,264 @@ test("bare particles and unaddressed stop never count as corrections or commands
   }
   assert.equal(run("TB, stop", established).accept, true);
 });
+
+test("Hey TV alias works when wake listening is enabled and is inactive when disabled", () => {
+  const on = { wakeEnabled: true };
+  // Equivalent TV spellings arm or submit with remainder intact
+  assert.deepEqual(run("Hey TV", on), {
+    accept: false,
+    reason: "wake-armed",
+    wake: true,
+  });
+  assert.equal(run("HeyTV", on).wake, true);
+  assert.equal(run("Hey, T.V.", on).wake, true);
+  assert.equal(run("Hey TB, Hey TV", on).wake, true);
+  assert.equal(run("Hey TB, Hey TV", on).accept, false);
+  assert.equal(run("Hey TV, Hey TB", on).wake, true);
+
+  assert.deepEqual(run("Hey TV, open Calculator", on), {
+    accept: true,
+    method: "wake",
+    text: "open Calculator",
+    reason: "wake",
+  });
+  assert.equal(run("HeyTV, open Calculator", on).text, "open Calculator");
+  assert.equal(run("Hey, T.V., open TV settings", on).text, "open TV settings");
+  assert.equal(run("Hey TV, open TV settings", on).text, "open TV settings");
+
+  // 8-second window expiry
+  assert.equal(
+    run("Open Calculator", { ...on, wakeUntil: now + 8000 }).method,
+    "wake",
+  );
+  assert.equal(
+    run("Open Calculator", { ...on, wakeUntil: now - 1 }).accept,
+    false,
+  );
+
+  // Negative cases never wake TB, even with an open wake window
+  const armedWindow = { wakeEnabled: true, wakeUntil: now + 8000 };
+  for (const text of [
+    "She said 'Hey TV'",
+    'She said "Hey TV"',
+    "She said ‘Hey TV’",
+    "I told him hey TV open calculator",
+    "I told him HeyTV open calculator",
+  ]) {
+    const verdict = run(text, armedWindow);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+  }
+  for (const text of ["The TV is on", "Hey TVGuide", "Hey T.V.Guide"]) {
+    const verdict = run(text, on);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+  }
+
+  // When wake listening is disabled, the Hey TV alias must be completely inactive,
+  // even inside an established persistent session with wake-free enabled.
+  const wakeOffEstablished = {
+    wakeEnabled: false,
+    wakeFree: true,
+    active: false,
+    lastAt: now - 1000,
+    session: {
+      acceptedCount: 2,
+      lastAcceptedAt: now - 1000,
+      lastCompletedAt: now - 500,
+      lastRejectedAt: undefined,
+      sideTalkCount: 0,
+      lastCommand: "Scroll down",
+    },
+  };
+  for (const text of [
+    "Hey TV",
+    "HeyTV",
+    "Hey, T.V.",
+    "Hey TV, open Calculator",
+    "HeyTV, open Calculator",
+    "Hey, T.V., open TV settings",
+    "Hey TB, Hey TV",
+  ]) {
+    const verdict = run(text, wakeOffEstablished);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+    assert.notEqual(verdict.confirm, true, text);
+  }
+});
+
+test("TB-03 regressions: TV conversation, wake+noise/filler, and clicked mic embedded/quoted wake phrases", () => {
+  const states = {
+    idle: {
+      now,
+      armedUntil: 0,
+      wakeEnabled: true,
+      wakeUntil: 0,
+      wakeFree: true,
+      active: false,
+      lastAt: undefined,
+      session: null,
+    },
+    busy: {
+      now,
+      armedUntil: 0,
+      wakeEnabled: true,
+      wakeUntil: 0,
+      wakeFree: true,
+      active: true,
+      lastAt: now - 1500,
+      session: {
+        acceptedCount: 1,
+        lastAcceptedAt: now - 1500,
+        lastCompletedAt: undefined,
+        lastRejectedAt: undefined,
+        sideTalkCount: 0,
+        lastCommand: "Open Notepad",
+      },
+    },
+    completed: {
+      now,
+      armedUntil: 0,
+      wakeEnabled: true,
+      wakeUntil: 0,
+      wakeFree: true,
+      active: false,
+      lastAt: now - 1500,
+      session: {
+        acceptedCount: 1,
+        lastAcceptedAt: now - 4000,
+        lastCompletedAt: now - 1500,
+        lastRejectedAt: undefined,
+        sideTalkCount: 0,
+        lastCommand: "Open Notepad",
+      },
+    },
+    extendedIdle: {
+      now: now + 6 * 60 * 1000,
+      armedUntil: 0,
+      wakeEnabled: true,
+      wakeUntil: 0,
+      wakeFree: true,
+      active: false,
+      lastAt: now,
+      session: {
+        acceptedCount: 2,
+        lastAcceptedAt: now - 2000,
+        lastCompletedAt: now,
+        lastRejectedAt: undefined,
+        sideTalkCount: 0,
+        lastCommand: "Scroll down",
+      },
+    },
+  };
+
+  for (const [name, st] of Object.entries(states)) {
+    // 1. TV conversation must never wake or start a task.
+    for (const tvTalk of [
+      "Hey TV show was great last night",
+      "Hey, TV show was great last night",
+      "Hey TV channel 5 is on",
+      "Hey TV remote is missing",
+      "The TV is on",
+    ]) {
+      const verdict = run(tvTalk, st);
+      assert.equal(verdict.accept, false, `${name}: ${tvTalk}`);
+      assert.notEqual(verdict.wake, true, `${name}: ${tvTalk}`);
+      assert.notEqual(verdict.confirm, true, `${name}: ${tvTalk}`);
+    }
+
+    // 2. Noise or filler after removing wake prefix must be rejected.
+    for (const wakeNoise of [
+      "Hey TB [noise]",
+      "Hey TV um",
+      "Hey TB, uh...",
+      "Hey TV (cough)",
+      "Hey TB ♪",
+      "Hey TV, [noise] [cough]",
+      "Hey TB, um [noise]",
+    ]) {
+      const verdict = run(wakeNoise, st);
+      assert.equal(verdict.accept, false, `${name}: ${wakeNoise}`);
+      assert.notEqual(verdict.wake, true, `${name}: ${wakeNoise}`);
+      assert.notEqual(verdict.confirm, true, `${name}: ${wakeNoise}`);
+    }
+
+    // 3. Positive controls still work in every state.
+    assert.deepEqual(
+      run("Hey TV, open TV settings", st),
+      {
+        accept: true,
+        method: "wake",
+        text: "open TV settings",
+        reason: "wake",
+      },
+      `${name}: Hey TV, open TV settings`,
+    );
+    assert.deepEqual(
+      run("Hey TV open TV settings", st),
+      {
+        accept: true,
+        method: "wake",
+        text: "open TV settings",
+        reason: "wake",
+      },
+      `${name}: Hey TV open TV settings`,
+    );
+    assert.deepEqual(
+      run("Hey, T.V., open TV settings", st),
+      {
+        accept: true,
+        method: "wake",
+        text: "open TV settings",
+        reason: "wake",
+      },
+      `${name}: Hey, T.V., open TV settings`,
+    );
+    assert.deepEqual(
+      run("Hey TV, pause", st),
+      { accept: true, method: "wake", text: "pause", reason: "wake" },
+      `${name}: Hey TV, pause`,
+    );
+    assert.equal(run("Hey TV", st).wake, true, `${name}: bare Hey TV`);
+    assert.equal(run("Hey TB, Hey TV", st).wake, true, `${name}: repeated`);
+  }
+
+  // 4. Clicked mic (explicit arming) accepts requests with embedded/quoted wake phrases.
+  const armed = { ...states.idle, armedUntil: now + 20000 };
+  for (const request of [
+    "write an email that says hey TV fans welcome",
+    'write an email that says "Hey TV fans welcome"',
+    'write an email that says "Hey TB, welcome"',
+    "write an email that says 'Hey TV'",
+    'type "Hey TB"',
+  ]) {
+    assert.deepEqual(
+      run(request, armed),
+      { accept: true, method: "explicit", text: request, reason: "armed" },
+      `armed explicit: ${request}`,
+    );
+  }
+  // Pure reported speech / standalone quote stays rejected even when armed.
+  for (const bad of [
+    "She said 'Hey TV'",
+    '"Hey TV, open TV settings"',
+    "I told him Hey TV open calculator",
+  ]) {
+    assert.equal(run(bad, armed).accept, false, `armed reject: ${bad}`);
+  }
+  // Wake-addressed stop listening works for both spellings.
+  assert.equal(
+    stopListening({
+      text: run("Hey TB, stop listening", states.busy).text,
+      method: "wake",
+    }),
+    true,
+  );
+  assert.equal(
+    stopListening({
+      text: run("Hey TV, stop listening", states.busy).text,
+      method: "wake",
+    }),
+    true,
+  );
+});

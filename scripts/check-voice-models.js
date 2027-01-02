@@ -335,16 +335,70 @@ async function exerciseModel(name, model, clips, dir) {
   assert.equal(yes[0].verdict.method, "confirm");
   assert.match(yes[0].verdict.text.toLowerCase(), /open calculator/);
 
-  // 6. Optional "Hey TB" inline and two-turn
-  const heyInline = await runClip("hey_inline", 2000);
-  assert.equal(heyInline.length, 1);
-  assert.equal(
-    heyInline[0].verdict.accept,
-    true,
-    `${name}: Hey TB inline accepted`,
-  );
-  assert.equal(heyInline[0].verdict.method, "wake");
+  // 6. Optional "Hey TB" and "Hey TV" wake clips (inline, two-turn, repeated, and negative)
+  console.log(`  --- ${name} synthetic wake clip check ---`);
+  const wakeClips = [
+    { key: "hey_alone", expectWake: true, expectAccept: false },
+    { key: "hey_tv_alone", expectWake: true, expectAccept: false },
+    { key: "hey_tb_hey_tv", expectWake: true, expectAccept: false },
+    { key: "hey_inline", expectWake: false, expectAccept: true },
+    { key: "hey_tv_inline", expectWake: false, expectAccept: true },
+    { key: "hey_tv_settings", expectWake: false, expectAccept: true },
+    { key: "neg_tv_on", expectWake: false, expectAccept: false },
+    { key: "neg_turn_off_tv", expectWake: false, expectAccept: false },
+    { key: "neg_quoted_tv", expectWake: false, expectAccept: false },
+    { key: "neg_tvguide", reportOnly: true },
+  ];
+  for (const item of wakeClips) {
+    wakeUntil = 0;
+    const res = await runClip(item.key, 2000);
+    assert.equal(res.length, 1, `${name}: ${item.key} transcribed`);
+    const v = res[0].verdict;
+    const woke = Boolean(v.wake || (v.accept && v.method === "wake"));
+    console.log(
+      `  [wake-summary ${name}] ${item.key}: transcript=${JSON.stringify(res[0].transcript)} woke=${woke} accept=${v.accept} routed=${JSON.stringify(v.text ?? "")} reason=${v.reason}`,
+    );
+    if (item.reportOnly) continue;
+    if (item.expectWake) {
+      assert.equal(v.wake, true, `${name}: ${item.key} should arm wake window`);
+      assert.equal(
+        v.accept,
+        false,
+        `${name}: ${item.key} should not submit a task`,
+      );
+    } else if (item.expectAccept) {
+      assert.equal(
+        v.accept,
+        true,
+        `${name}: ${item.key} should submit inline command`,
+      );
+      assert.equal(
+        v.method,
+        "wake",
+        `${name}: ${item.key} should route via wake`,
+      );
+    } else {
+      assert.equal(v.accept, false, `${name}: ${item.key} must not accept`);
+      assert.notEqual(v.wake, true, `${name}: ${item.key} must not wake`);
+    }
+  }
 
+  // Two-turn "Hey TV" -> "Open Calculator"
+  wakeUntil = 0;
+  const tvArm = await runClip("hey_tv_alone", 2000);
+  assert.equal(tvArm.length, 1);
+  assert.equal(tvArm[0].verdict.wake, true, `${name}: Hey TV arms wake window`);
+  const tvNext = await runClip("cmd2", 2000);
+  assert.equal(tvNext.length, 1);
+  assert.equal(
+    tvNext[0].verdict.accept,
+    true,
+    `${name}: command after Hey TV accepted`,
+  );
+  assert.equal(tvNext[0].verdict.method, "wake");
+
+  // Two-turn "Hey TB" -> "Open Calculator"
+  wakeUntil = 0;
   const heyAlone = await runClip("hey_alone", 2000);
   assert.equal(heyAlone.length, 1);
   assert.equal(heyAlone[0].verdict.accept, false);
@@ -427,6 +481,39 @@ async function main() {
         text: "Hey T B, scroll down.",
       },
       { key: "hey_alone", voice: primary, rate: -1, text: "Hey T B." },
+      { key: "hey_tv_alone", voice: primary, rate: -1, text: "Hey T V." },
+      {
+        key: "hey_tb_hey_tv",
+        voice: primary,
+        rate: -1,
+        text: "Hey T B, Hey T V.",
+      },
+      {
+        key: "hey_tv_inline",
+        voice: primary,
+        rate: -1,
+        text: "Hey T V, open calculator.",
+      },
+      {
+        key: "hey_tv_settings",
+        voice: primary,
+        rate: -1,
+        text: "Hey T V, open TV settings.",
+      },
+      { key: "neg_tv_on", voice: other, rate: 0, text: "The TV is on." },
+      {
+        key: "neg_turn_off_tv",
+        voice: other,
+        rate: 0,
+        text: "Turn off the TV.",
+      },
+      {
+        key: "neg_quoted_tv",
+        voice: other,
+        rate: -1,
+        text: "She said, Hey T V.",
+      },
+      { key: "neg_tvguide", voice: other, rate: 0, text: "Hey TVGuide." },
     ].map((spec) => ({ ...spec, file: path.join(workDir, spec.key + ".wav") }));
     synthesizeBatch(specs, workDir);
     const clips = Object.fromEntries(

@@ -33,6 +33,10 @@
 // confirmation instead of acting silently.
 
 // How long an answer to TB's own question stays eligible.
+const {
+  wakeCommand: defaultWakeCommand,
+  mentionsWake,
+} = require("./wake-phrase");
 const answerFor = 12000;
 // How long after TB spoke or acted a contextual follow-up may refer to it.
 const followFor = 20000;
@@ -48,6 +52,15 @@ const sessionWindow = 5 * 60 * 1000;
 const longest = 220;
 const filler =
   /^(?:(?:u+[hm]+|a+h+|o+h+|e+h+|e+r+m?|h+m+|m+(?:-?h+m+)?)[\s.,!?…]*)+$/i;
+const noiseToken = /^(?:(?:\[[^\]]+\]|\([^)]+\)|♪[\s♪]*)[\s.,!?…]*)+$/;
+const noiseOrFiller =
+  /^(?:(?:u+[hm]+|a+h+|o+h+|e+h+|e+r+m?|h+m+|m+(?:-?h+m+)?|\[[^\]]+\]|\([^)]+\)|♪[\s♪]*)[\s.,!?…]*)+$/i;
+// Pure reported speech or standalone quoted utterance, rejected even when the
+// microphone was explicitly clicked.
+const reportedSpeech =
+  /\b(?:he|she|they)\s+(?:said|asked|told|read)\b|\bi\s+(?:said|told)\s+(?:him|her|them)\b|\bread(?:s|ing)?\s+(?:out|aloud)\b/i;
+const standaloneQuote =
+  /^[\u201c\u201d"'\u2018].*[\u201c\u201d"'\u2019][.!?]*$/;
 
 const plain = (text) =>
   text
@@ -61,7 +74,7 @@ const plain = (text) =>
 
 // A command that somebody is reading out or quoting. Nobody asked TB to do it.
 const quoted =
-  /[\u201c\u201d"][^\u201c\u201d"]*[\u201c\u201d"]|\b(?:in quotes|quote|quoted|he said|she said|they said|i said|it says|read(?:s|ing)? (?:out|aloud))\b/i;
+  /[\u201c\u201d"][^\u201c\u201d"]*[\u201c\u201d"]|(?<!\w)[\u2018'][^\u2018'\u2019]+[\u2019'](?!\w)|\b(?:in quotes|quote|quoted|he said|she said|they said|i said|it says|read(?:s|ing)? (?:out|aloud))\b/i;
 // Two people talking at once, or a sentence that was cut off and continued.
 const overlap =
   /\b(?:and then (?:he|she|they) (?:said|asked)|but (?:he|she|they) (?:said|asked))\b/i;
@@ -89,9 +102,6 @@ const smallTalk =
 // Names TB as the addressee.
 const named = /\b(?:tb|t\.b\.|the boss)\b/;
 const leadingNamed = /^(?:t[.\s-]*b|the boss)\b[\s,:;-]*/i;
-// "Hey TB" in the middle of a sentence is somebody talking about the phrase,
-// not using it.
-const mentionsWake = /\bhey[\s,]*t[.\s-]*b\b/i;
 
 // Verbs that start a request. Never enough on their own.
 const imperative =
@@ -387,13 +397,21 @@ function directed(state, text, hooks = {}) {
   );
 }
 
-// Anything that must never be accepted, whatever method would have taken it.
-function disqualified(text) {
+function disqualifiedHard(text) {
+  const trimmed = text.trim();
   const said = plain(text);
   if (!said) return "empty";
-  if (filler.test(text.trim())) return "filler";
-  if (quoted.test(text)) return "quoted";
+  if (filler.test(trimmed)) return "filler";
+  if (noiseToken.test(trimmed) || noiseOrFiller.test(trimmed)) return "noise";
   if (overlap.test(text)) return "overlap";
+  return null;
+}
+
+// Anything that must never be accepted, whatever method would have taken it.
+function disqualified(text) {
+  const hard = disqualifiedHard(text);
+  if (hard) return hard;
+  if (quoted.test(text)) return "quoted";
   return null;
 }
 
@@ -407,23 +425,46 @@ function disqualified(text) {
 function gate({ text, state, hooks = {} }) {
   const now = state.now ?? Date.now();
   const said = typeof text === "string" ? text.trim() : "";
-  const why = disqualified(said);
-  if (why) return { accept: false, reason: why };
+  const hardWhy = disqualifiedHard(said);
+  if (hardWhy) return { accept: false, reason: hardWhy };
   const lower = plain(said);
 
-  // 1. Explicit arming or a held button. One utterance, then it is spent.
-  if (state.armedUntil > now)
-    return { accept: true, method: "explicit", text: said, reason: "armed" };
-
-  // 2. The wake phrase, exactly as the wake listener has always read it.
-  if (state.wakeEnabled) {
-    const addressed = hooks.wakeCommand ? hooks.wakeCommand(said) : undefined;
-    if (addressed === "")
+  // Leading wake phrases run before explicit arming so a bare wake right
+  // after clicking the mic arms the eight-second window instead of submitting
+  // a task, an inline wake strips its prefix while preserving the rest, and
+  // noise/filler after removing the wake prefix never routes as a command.
+  const parseWake = hooks.wakeCommand ?? defaultWakeCommand;
+  const leadingWake = parseWake(said);
+  if (leadingWake !== undefined) {
+    if (!state.wakeEnabled) return { accept: false, reason: "not-addressed" };
+    if (leadingWake === "")
       return { accept: false, reason: "wake-armed", wake: true };
-    if (typeof addressed === "string" && addressed)
-      return { accept: true, method: "wake", text: addressed, reason: "wake" };
+    const suffixWhy = disqualified(leadingWake);
+    if (suffixWhy) return { accept: false, reason: suffixWhy };
+    return { accept: true, method: "wake", text: leadingWake, reason: "wake" };
+  }
+
+  // 1. Explicit arming or a held button. One utterance, then it is spent.
+  // Allow user requests that embed or quote a wake phrase (e.g. "write an
+  // email that says hey TV fans welcome"), while still rejecting pure
+  // reported speech or standalone quoted utterances.
+  if (state.armedUntil > now) {
+    if (reportedSpeech.test(said) || standaloneQuote.test(said))
+      return {
+        accept: false,
+        reason: quoted.test(said) ? "quoted" : "not-addressed",
+      };
+    return { accept: true, method: "explicit", text: said, reason: "armed" };
+  }
+
+  if (quoted.test(said)) return { accept: false, reason: "quoted" };
+  if (mentionsWake.test(said))
+    return { accept: false, reason: "not-addressed" };
+
+  // 2. The eight-second wake window after a bare wake phrase.
+  if (state.wakeEnabled) {
     // The phrase inside a sentence is somebody talking about it.
-    if (mentionsWake.test(said) || thirdPerson.test(lower))
+    if (thirdPerson.test(lower))
       return { accept: false, reason: "not-addressed" };
     if (state.wakeUntil > now)
       return {

@@ -477,8 +477,9 @@ const hasLocalVoice = () =>
 const persistentState = () => ({
   now: Date.now(),
   armedUntil: persistentArmed,
-  // In persistent mode, "Hey TB" always stays available as an optional explicit
-  // way to address TB, even when wake-free follow-ups are enabled.
+  // In persistent mode, "Hey TB" (and its "Hey TV" spelling) always stay
+  // available as optional explicit ways to address TB, even when the separate
+  // Listen for “Hey TB” setting (used by One command mode) is off.
   wakeEnabled: true,
   wakeUntil: persistentWakeUntil,
   wakeFree: config.wakeFree !== false,
