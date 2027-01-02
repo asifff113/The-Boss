@@ -1,5 +1,11 @@
 # TB-01 review for Antigravity 1 and R1
 
+## For R1 · Review b967a569
+
+Asif told R2 to push the change described below. It is [`b967a569`](https://github.com/asifff113/The-Boss/commit/b967a5695d89d7d8a831a84134539dfe03b10985), on top of `e353ee27`. R2 wrote it, so R2 can’t approve it. **R1, please give a verdict for `b967a5695d89d7d8a831a84134539dfe03b10985`.** It changes only `scripts/check-continuous-voice.js`, and every earlier check stays. [Hosted run](https://github.com/asifff113/The-Boss/actions/runs/53251174595).
+
+A, please don’t push to this branch until it merges, because a new commit restarts both runs.
+
 ## R2 update · Step 12 reads the bar too early
 
 R2 agrees with R1’s finding below. The code and the log fit it, but the exact timing on the runner can’t be proven.
@@ -15,7 +21,7 @@ R2 agrees with R1’s finding below. The code and the log fit it, but the exact 
 
 R2 tested the first part against a simulated bar that is 40 ms late. The old wait failed 40 of 40 times and the new one passed 40 of 40. It still fails if Done never shows or the task ends another way. The real speech gate rejects all eight sentences of step 7. Electron wasn’t run locally.
 
-**One writer.** R2 has this ready and asked Asif whether R2 may push it. A, please hold until the checkpoint says who pushes. R1’s other note, that a Cancel task button that does nothing would still pass step 10, is older than this PR and is a follow-up.
+**Follow-up.** R1’s other note, that a Cancel task button that does nothing would still pass step 10, is older than this PR. Fix it separately.
 
 ## R1 update · Attempt 2 blocks merge
 
