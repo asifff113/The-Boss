@@ -1172,3 +1172,47 @@ test("bar entry point: empty preview windowId transitioning to a live handle fai
   assert.equal(h.events.clickCalls, 0);
   assert.deepEqual(h.events.approvals, []);
 });
+
+test("bar entry point: active window handle changing during delayed confirmation scan blocks Run even if previous snapshot returns", async (t) => {
+  const h = loadMainHarness(t, "advance");
+  await h.command('save workflow go ["click Next"]');
+  const shown = await h.command("preview workflow go");
+  assert.equal(shown.kind, "notice");
+
+  let release;
+  let markEntered;
+  const entered = new Promise((r) => (markEntered = r));
+  h.setSnapshotHook(async () => {
+    h.setSnapshotHook(null);
+    markEntered();
+    await new Promise((r) => (release = r));
+  });
+  const blockedPromise = h.next(shown.notice.right.act);
+  await entered;
+  // Change ONLY the active handle while leaving the snapshot window as "sample".
+  h.setWindow("hwnd-2", "sample");
+  release();
+  const blocked = await blockedPromise;
+  assert.equal(blocked.kind, "note");
+  assert.match(blocked.text, /Target window changed since preview/);
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+  assert.deepEqual(h.app.result().events, []);
+});
+
+test("bar entry point: active window handle changing during run() handoff after confirmPreviewRun fails closed", async (t) => {
+  const h = loadMainHarness(t, "advance");
+  await h.command('save workflow go ["click Next"]');
+  const shown = await h.command("preview workflow go");
+  assert.equal(shown.kind, "notice");
+
+  h.setBeginInputHook(() => {
+    h.setWindow("hwnd-2", "sample");
+  });
+  const blocked = await h.next(shown.notice.right.act);
+  assert.equal(blocked.kind, "note");
+  assert.match(blocked.text, /Target window changed since preview/);
+  assert.equal(h.events.clickCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+  assert.deepEqual(h.app.result().events, []);
+});

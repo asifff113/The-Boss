@@ -5947,6 +5947,17 @@ async function runWorkflowPreview(input) {
     if (previewController === controller) previewController = null;
   }
 }
+function previewTargetMatches(target, current) {
+  if (!target || !current) return false;
+  if (Boolean(target.pinned) !== Boolean(current.pinned)) return false;
+  if (target.pinned && (!current.id || current.id !== target.windowId))
+    return false;
+  if (Boolean(target.windowId) !== Boolean(current.id)) return false;
+  if (target.windowId && current.id !== target.windowId) return false;
+  if (!target.windowId && target.app && current.app !== target.app)
+    return false;
+  return true;
+}
 async function confirmPreviewRun(chosen) {
   const { version, target, runInput, workflowName, templateDigest } = chosen;
   const token = epoch;
@@ -5972,13 +5983,7 @@ async function confirmPreviewRun(chosen) {
     }
     const current = await readPreviewWindow(controller.signal);
     if (aborted()) return;
-    if (
-      Boolean(target?.pinned) !== Boolean(current?.pinned) ||
-      (target?.pinned && (!current?.id || current.id !== target.windowId)) ||
-      Boolean(target?.windowId) !== Boolean(current?.id) ||
-      (target?.windowId && current?.id !== target.windowId) ||
-      (!target?.windowId && target?.app && current?.app !== target.app)
-    )
+    if (!previewTargetMatches(target, current))
       return end(
         "note",
         tr("Target window changed since preview. Workflow not run."),
@@ -6008,6 +6013,18 @@ async function confirmPreviewRun(chosen) {
           tr("Target window changed since preview. Workflow not run."),
         );
     }
+    if (windowOnly.active) {
+      if (!windowOnly.pin) return end("note", tr(lostWindow));
+      await windowOnly.verify();
+      if (aborted()) return;
+    }
+    const afterScan = await readPreviewWindow(controller.signal);
+    if (aborted()) return;
+    if (!previewTargetMatches(target, afterScan))
+      return end(
+        "note",
+        tr("Target window changed since preview. Workflow not run."),
+      );
     if (
       !workflowName ||
       !templateDigest ||
@@ -6032,6 +6049,7 @@ async function confirmPreviewRun(chosen) {
   rememberRequest(runInput);
   return run(runInput, request.number, {
     expectedTemplateDigest: templateDigest,
+    expectedTarget: target,
   });
 }
 function runWorkflow(input, voice, failed, options = {}) {
@@ -6588,6 +6606,25 @@ async function run(input, command, options = {}) {
     } else if (saved) {
       await delay(35);
       if (token !== epoch) return;
+      if (options.expectedTarget) {
+        if (windowOnly.active) {
+          if (!windowOnly.pin) {
+            finish(tr(lostWindow), "note");
+            return;
+          }
+          await windowOnly.verify();
+          if (token !== epoch) return;
+        }
+        const liveTarget = await readPreviewWindow(guard.signal);
+        if (token !== epoch || guard.signal.aborted) return;
+        if (!previewTargetMatches(options.expectedTarget, liveTarget)) {
+          finish(
+            tr("Target window changed since preview. Workflow not run."),
+            "note",
+          );
+          return;
+        }
+      }
       const { signal } = guard;
       let kind = "done";
       const result = await runWorkflow(
