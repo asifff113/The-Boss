@@ -439,6 +439,7 @@ function loadMainHarness(t, scenario, options = {}) {
   let pointerPos = { x: 50, y: 50 };
   const cursor = () => ({ ...pointerPos });
 
+  let appOverride = null;
   stub("../app/open-windows", {
     list: () => [],
     active: () => activeHandle,
@@ -448,7 +449,12 @@ function loadMainHarness(t, scenario, options = {}) {
     describe: (w) =>
       w
         ? {
-            file: w === "hwnd-1" ? "FixtureApp" : "OtherApp",
+            file:
+              appOverride !== null
+                ? appOverride
+                : w === "hwnd-1"
+                  ? "FixtureApp"
+                  : "OtherApp",
             exePath: "",
             pid: 42,
             started: "",
@@ -644,11 +650,18 @@ function loadMainHarness(t, scenario, options = {}) {
 
   stub("../app/controls/front", {
     ...require("../app/controls/front"),
-    frontApp: () => ({
-      id: activeHandle === "hwnd-1" ? "fixture.exe" : "other.exe",
-      name: activeHandle === "hwnd-1" ? "FixtureApp" : "OtherApp",
-      pid: 42,
-    }),
+    frontApp: () =>
+      appOverride === ""
+        ? null
+        : {
+            id:
+              appOverride ||
+              (activeHandle === "hwnd-1" ? "fixture.exe" : "other.exe"),
+            name:
+              appOverride ||
+              (activeHandle === "hwnd-1" ? "FixtureApp" : "OtherApp"),
+            pid: 42,
+          },
     frontWindow: () => activeHandle,
     keepFront: () => ({ stop() {} }),
   });
@@ -740,9 +753,10 @@ function loadMainHarness(t, scenario, options = {}) {
     directory,
     app,
     events,
-    setWindow(handle, snapWin) {
+    setWindow(handle, snapWin, appName = null) {
       activeHandle = handle;
       snapshotWindow = snapWin;
+      appOverride = appName;
     },
     setSnapshotHook(fn) {
       onSnapshot = fn;
@@ -1215,4 +1229,155 @@ test("bar entry point: active window handle changing during run() handoff after 
   assert.equal(h.events.clickCalls, 0);
   assert.deepEqual(h.events.approvals, []);
   assert.deepEqual(h.app.result().events, []);
+});
+
+test("TB-02 regressions: missing, reused-handle different-app, and disappearing target identities fail closed", async (t) => {
+  const {
+    previewSteps,
+    previewTargetMatches,
+  } = require("../app/workflow-preview");
+
+  // 1. Missing target identity on a type step blocks previewSteps itself (canRun=false).
+  const emptyWindow = { id: "", app: "", title: "", pinned: false };
+  let prepared = null;
+  const emptyPreview = await previewSteps({
+    name: "fill-query",
+    steps: [{ action: "type", field: "query", text: "synthetic-value" }],
+    guard: {
+      map: async () => [],
+      lastMap: { window: "", truncated: false, available: false },
+    },
+    readWindow: async () => emptyWindow,
+    onPrepared: (info) => (prepared = info),
+  });
+  assert.equal(emptyPreview.canRun, false);
+  assert.equal(emptyPreview.counts.unavailable, 1);
+  assert.equal(prepared?.canRun, false);
+
+  // Two empty identities must never match for target-dependent actions.
+  assert.equal(
+    previewTargetMatches(
+      {
+        windowId: "",
+        snapshotWindow: "",
+        pinned: false,
+        app: "",
+        requiresTarget: true,
+      },
+      emptyWindow,
+    ),
+    false,
+  );
+  // Same handle with different known app must fail closed.
+  assert.equal(
+    previewTargetMatches(
+      {
+        windowId: "hwnd-1",
+        snapshotWindow: "",
+        pinned: false,
+        app: "FixtureApp",
+        requiresTarget: true,
+      },
+      { id: "hwnd-1", app: "OtherApp", pinned: false },
+    ),
+    false,
+  );
+  // Same handle with disappearing app identity must fail closed.
+  assert.equal(
+    previewTargetMatches(
+      {
+        windowId: "hwnd-1",
+        snapshotWindow: "",
+        pinned: false,
+        app: "FixtureApp",
+        requiresTarget: true,
+      },
+      { id: "hwnd-1", app: "", pinned: false },
+    ),
+    false,
+  );
+
+  // 2. Reused handle with different app during previewSteps cancels preview.
+  let readCount = 0;
+  const changedDuringPreview = await previewSteps({
+    name: "fill-query",
+    steps: [{ action: "type", field: "query", text: "synthetic-value" }],
+    guard: {
+      map: async () => [],
+      lastMap: { window: "sample", truncated: false, available: true },
+    },
+    readWindow: async () => {
+      readCount++;
+      return readCount === 1
+        ? { id: "hwnd-1", app: "FixtureApp", title: "Doc", pinned: false }
+        : { id: "hwnd-1", app: "OtherApp", title: "Browser", pinned: false };
+    },
+  });
+  assert.equal(changedDuringPreview.cancelled, true);
+  assert.equal(changedDuringPreview.reason, "window-changed");
+  assert.equal(changedDuringPreview.canRun, false);
+
+  // 3. Full bar harness: empty identity on type step blocks preview Run with zero dispatch.
+  const h = loadMainHarness(t, "advance");
+  await h.command('save workflow typeq ["type {{query}}"]');
+  h.setWindow("", "", "");
+  h.setUnavailable(true);
+  const emptyShown = await h.command(
+    "preview workflow typeq with synthetic-value",
+  );
+  assert.equal(emptyShown.kind, "notice");
+  assert.match(emptyShown.notice.body, /unavailable/i);
+  assert.equal(
+    emptyShown.notice.right.act.startsWith("workflow-preview:cancel:"),
+    true,
+  );
+  assert.equal(h.events.typeCalls, 0);
+  assert.deepEqual(h.events.approvals, []);
+
+  // 4. Full bar harness: same handle reused with different app BEFORE confirmation and AFTER final wait.
+  const h2 = loadMainHarness(t, "advance");
+  await h2.command('save workflow go ["click Next"]');
+  const shownBefore = await h2.command("preview workflow go");
+  assert.equal(shownBefore.kind, "notice");
+  h2.setWindow("hwnd-1", "sample", "OtherApp");
+  const blockedBefore = await h2.next(shownBefore.notice.right.act);
+  assert.equal(blockedBefore.kind, "note");
+  assert.match(blockedBefore.text, /Target window changed since preview/);
+  assert.equal(h2.events.clickCalls, 0);
+  assert.deepEqual(h2.events.approvals, []);
+
+  // Reused handle with different app AFTER confirmPreviewRun passes (during run() handoff/final wait).
+  h2.setWindow("hwnd-1", "sample", null);
+  const shownAfter = await h2.command("preview workflow go");
+  assert.equal(shownAfter.kind, "notice");
+  h2.setBeginInputHook(() => {
+    h2.setWindow("hwnd-1", "sample", "OtherApp");
+  });
+  const blockedAfter = await h2.next(shownAfter.notice.right.act);
+  assert.equal(blockedAfter.kind, "note");
+  assert.match(blockedAfter.text, /Target window changed since preview/);
+  assert.equal(h2.events.clickCalls, 0);
+  assert.deepEqual(h2.events.approvals, []);
+
+  // Disappearing app identity on same handle fails closed.
+  h2.setBeginInputHook(null);
+  h2.setWindow("hwnd-1", "sample", null);
+  const shownDisappear = await h2.command("preview workflow go");
+  h2.setBeginInputHook(() => {
+    h2.setWindow("hwnd-1", "sample", "");
+  });
+  const blockedDisappear = await h2.next(shownDisappear.notice.right.act);
+  assert.equal(blockedDisappear.kind, "note");
+  assert.match(blockedDisappear.text, /Target window changed since preview/);
+  assert.equal(h2.events.clickCalls, 0);
+  assert.deepEqual(h2.events.approvals, []);
+
+  // Positive control: unchanged target runs once and preserves approval.
+  h2.setBeginInputHook(null);
+  h2.setWindow("hwnd-1", "sample", null);
+  const shownOk = await h2.command("preview workflow go");
+  const okRun = await h2.next(shownOk.notice.right.act);
+  assert.equal(okRun.kind, "done", okRun.text);
+  assert.equal(h2.events.clickCalls, 1);
+  assert.equal(h2.events.approvals.length, 1);
 });

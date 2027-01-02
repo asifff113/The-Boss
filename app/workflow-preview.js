@@ -21,6 +21,67 @@ function mutatesScreen(step) {
   ].includes(step.action);
 }
 
+// Actions that depend on a positively identified target window.
+function needsTargetWindow(step) {
+  return [
+    "click",
+    "double_click",
+    "right_click",
+    "type",
+    "press",
+    "scroll",
+    "expect",
+    "wait for",
+    "copy_region",
+  ].includes(step.action);
+}
+
+function normalizedApp(info) {
+  return cleanName(info?.app || info?.file || "").toLowerCase();
+}
+
+function hasPositiveTargetIdentity(info, snapshotWindow = "") {
+  if (!info || typeof info !== "object") return false;
+  const winId = String(info.windowId || info.id || "").trim();
+  if (info.pinned) return winId.length > 0;
+  const snapWin = String(snapshotWindow || info.snapshotWindow || "").trim();
+  const app = normalizedApp(info);
+  return winId.length > 0 || snapWin.length > 0 || app.length > 0;
+}
+
+// Strict identity check used before confirmation and again immediately before
+// dispatch. Refuses missing/empty identities for target-dependent actions and
+// refuses reused window handles whose known application changed or vanished.
+function previewTargetMatches(target, current) {
+  if (!target || !current) return false;
+  const requiresTarget = target.requiresTarget !== false;
+  if (
+    requiresTarget &&
+    (!hasPositiveTargetIdentity(target) || !hasPositiveTargetIdentity(current))
+  ) {
+    return false;
+  }
+  if (Boolean(target.pinned) !== Boolean(current.pinned)) return false;
+  const targetId = String(target.windowId || target.id || "").trim();
+  const currentId = String(current.id || current.windowId || "").trim();
+  if (target.pinned && (!targetId || !currentId || currentId !== targetId))
+    return false;
+  if (Boolean(targetId) !== Boolean(currentId)) return false;
+  if (targetId && currentId !== targetId) return false;
+  const targetApp = normalizedApp(target);
+  const currentApp = normalizedApp(current);
+  if (Boolean(targetApp) !== Boolean(currentApp)) return false;
+  if (targetApp && currentApp && targetApp !== currentApp) return false;
+  if (
+    target.snapshotWindow &&
+    current.snapshotWindow !== undefined &&
+    current.snapshotWindow !== target.snapshotWindow
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function satisfied(item, condition) {
   return (
     condition.roles.includes(item.role) &&
@@ -320,15 +381,21 @@ async function previewSteps({
   checkAborted();
 
   const snapshotWindow = mapInfo?.window || items[0]?.target?.window || "";
+  const beforeApp = normalizedApp(beforeWindow);
+  const afterApp = normalizedApp(afterWindow);
   const windowChanged =
     Boolean(beforeWindow?.id) !== Boolean(afterWindow?.id) ||
     (!!beforeWindow?.id && afterWindow?.id !== beforeWindow.id) ||
-    (!beforeWindow?.id &&
-      !!beforeWindow?.app &&
-      afterWindow?.app !== beforeWindow.app) ||
+    Boolean(beforeApp) !== Boolean(afterApp) ||
+    (!!beforeApp && !!afterApp && beforeApp !== afterApp) ||
     Boolean(beforeWindow?.pinned) !== Boolean(afterWindow?.pinned) ||
     (!!beforeWindow?.snapshotWindow &&
       snapshotWindow !== beforeWindow.snapshotWindow);
+  const requiresTarget = steps.some(needsTargetWindow);
+  const hasTarget = hasPositiveTargetIdentity(
+    afterWindow || beforeWindow,
+    snapshotWindow,
+  );
 
   const windowSummary = {
     ...sanitizeWindow(afterWindow || beforeWindow, tr),
@@ -505,6 +572,11 @@ async function previewSteps({
             : tr("Unique {role} found", { role: matchedItem.role });
         }
       }
+    } else if (requiresTarget && !hasTarget && needsTargetWindow(step)) {
+      status = "unavailable";
+      counts.unavailable++;
+      hasBlockers = true;
+      detail = tr("Target window could not be identified");
     } else if (dependsOnEarlierStep) {
       status = "deferred";
       counts.deferred++;
@@ -579,6 +651,7 @@ async function previewSteps({
       snapshotWindow,
       pinned: windowSummary.pinned,
       app: windowSummary.app,
+      requiresTarget,
     },
   });
 
@@ -588,8 +661,11 @@ async function previewSteps({
 module.exports = {
   exportPreview,
   formatPreviewNotice,
+  hasPositiveTargetIdentity,
   mutatesScreen,
+  needsTargetWindow,
   previewSteps,
+  previewTargetMatches,
   safeLabel,
   sanitizeWindow,
 };

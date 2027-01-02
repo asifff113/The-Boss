@@ -215,6 +215,10 @@ const { platformAccess } = require("./controls/platform");
 const { clickPatch, pointTarget } = require("./controls/map");
 const { closeLabelWorker } = require("./pointing");
 const {
+  hasPositiveTargetIdentity,
+  previewTargetMatches,
+} = require("./workflow-preview");
+const {
   isWorkflow,
   managesWorkflows,
   previewsWorkflow,
@@ -5947,17 +5951,6 @@ async function runWorkflowPreview(input) {
     if (previewController === controller) previewController = null;
   }
 }
-function previewTargetMatches(target, current) {
-  if (!target || !current) return false;
-  if (Boolean(target.pinned) !== Boolean(current.pinned)) return false;
-  if (target.pinned && (!current.id || current.id !== target.windowId))
-    return false;
-  if (Boolean(target.windowId) !== Boolean(current.id)) return false;
-  if (target.windowId && current.id !== target.windowId) return false;
-  if (!target.windowId && target.app && current.app !== target.app)
-    return false;
-  return true;
-}
 async function confirmPreviewRun(chosen) {
   const { version, target, runInput, workflowName, templateDigest } = chosen;
   const token = epoch;
@@ -5974,6 +5967,16 @@ async function confirmPreviewRun(chosen) {
   if (!runInput || aborted()) {
     if (previewController === controller) previewController = null;
     return;
+  }
+  if (
+    !chosen.canRun ||
+    (target?.requiresTarget !== false && !hasPositiveTargetIdentity(target))
+  ) {
+    if (previewController === controller) previewController = null;
+    return end(
+      "note",
+      tr("Target window changed since preview. Workflow not run."),
+    );
   }
   try {
     if (windowOnly.active) {
