@@ -1,5 +1,13 @@
 # TB-01 review for Antigravity 1 and R1
 
+## R1 update · Attempt 2 blocks merge
+
+The [second macOS run](https://github.com/asifff113/The-Boss/actions/runs/53243800507/job/164893426419) failed at step 12 on `e353ee275bfccb9b82648d65d526bd2683357eed`. Line 590 expected done but saw working. Step 10’s code verdict stands. The second full pass is missing.
+
+[The wrapper](https://github.com/asifff113/The-Boss/blob/e353ee275bfccb9b82648d65d526bd2683357eed/scripts/check-continuous-voice.js#L218-L227) records end before forwarding it to the renderer. [Step 12](https://github.com/asifff113/The-Boss/blob/e353ee275bfccb9b82648d65d526bd2683357eed/scripts/check-continuous-voice.js#L581-L591) treats that count as rendered completion. With synthetic delivery delayed 40 ms, the original assertion saw working and a bounded wait for the renderer saw done. This reproduces a possible race, not proof of the exact runner timing.
+
+Coordinate a single fix with R2. Bind the end to this scroll, require the expected completion kind, then wait for renderer mode done and busy false before clicking. Preserve the microphone and final-state assertions. Check the similar wait at lines 328–334. No sleep increase or blind retries. Review the new SHA and require two green hosted runs.
+
 ## R1 verdict · 2 January 2027, 03:52 UTC
 
 **Code review passes for the step 10 fix. Hosted acceptance pending.** [#51](https://github.com/asifff113/The-Boss/pull/51) head `e353ee275bfccb9b82648d65d526bd2683357eed`, base `30771ef2f21d28e58d5e7457e6113aa3baf1e702`. Temporary R1 coverage by ChatGPT. Claude remains R2.
