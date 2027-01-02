@@ -1638,6 +1638,78 @@ async function runWorkerMain(dir, mode) {
     return;
   }
 
+  if (mode === "rename-seed") {
+    await say("Send the invoices");
+    harness.recordRows(1, 3);
+    await say("Draft the quarterly report");
+    await say("Queue email Sam after invoices");
+    await say("Queue file the receipts after the email");
+    const before = everything();
+    const count = requests.length;
+    const said = [];
+    for (const text of [
+      "Rename the invoices task to June billing",
+      "Rename the email task to Tell Sam",
+      "Rename this task to Report",
+      "Rename the tax task to Billing",
+      "Rename the invoices task to !!",
+      "Rename the invoices task to " + "very long title ".repeat(9),
+      "Rename the billing task to June billing",
+    ]) {
+      await say(text);
+      said.push(listings.at(-1).text);
+    }
+    await say("Show tasks");
+    const asked = requests.length - count;
+    const list = listings.at(-1).text;
+    return ready("crash-ready-rename", {
+      before,
+      said,
+      asked,
+      list,
+      busy: view().busy,
+      after: everything(),
+    });
+  }
+  if (mode === "rename-reopen") {
+    await say("Show tasks");
+    const list = listings.at(-1).text;
+    const loaded = everything();
+    await say("Rename the report task to Quarterly");
+    const renamed = listings.at(-1).text;
+    const asked = requests.length;
+    const saved = harness.state().loaded.state;
+    await say("Resume June billing");
+    const prompt = lastRequest();
+    // What waits for it still does, under its own title.
+    await finishRequest(0, "Invoices sent");
+    await settle();
+    await settle();
+    await say("Show tasks");
+    emit({
+      list,
+      loaded,
+      renamed,
+      asked,
+      saved,
+      prompt,
+      next: lastRequest(),
+      running: listings.at(-1).text,
+      current: everything().current,
+    });
+    return;
+  }
+  if (mode === "rename-save-fails") {
+    await say("Send the invoices");
+    await say("Draft the quarterly report");
+    encEnabled = false;
+    await say("Rename the invoices task to June billing");
+    const said = listings.at(-1).text;
+    await say("Show tasks");
+    emit({ said, list: listings.at(-1).text });
+    return;
+  }
+
   if (mode === "named-other-instead") {
     liveWindows = [
       { ...secondWin, file: "other.exe", exePath: "C:\\other\\other.exe" },
@@ -2402,6 +2474,59 @@ if (process.argv[2] === "--worker") {
       run.saved.next.map(({ text, after }) => [text, after]),
       [["draft summary", saved.current.id]],
     );
+  });
+
+  test("a title changes only the name, and survives a crash and a resume", async (t) => {
+    const dir = makeDir(t);
+    const { lines } = await runAndKill(
+      dir,
+      "rename-seed",
+      "crash-ready-rename",
+    );
+    const first = lines.at(-1);
+    const names = (list) =>
+      [...list.matchAll(/^- \*\*(.+?)\*\* · /gm)].map((match) => match[1]);
+    assert.equal(first.asked, 0);
+    assert.equal(first.busy, true, "The work under way goes on");
+    assert.deepEqual(first.after, first.before, "Only the titles changed");
+    assert.match(
+      first.said[0],
+      /Renamed “Send the invoices” to “June billing”/,
+    );
+    assert.match(first.said[3], /No unfinished task matches “tax”/);
+    assert.match(first.said[4], /Say the new title/);
+    assert(first.said[5].length < 120);
+    const renamed = ["Report", "June billing", "Tell Sam", "File the receipts"];
+    assert.deepEqual(names(first.list), renamed);
+
+    const second = await result(dir, "rename-reopen");
+    assert.deepEqual(names(second.list), renamed);
+    assert.deepEqual(second.loaded, first.before);
+    assert.match(second.renamed, /to “Quarterly”/);
+    assert.equal(second.asked, 0);
+    assert.deepEqual(
+      second.saved.paused.map(({ id, text, name }) => [id, text, name]),
+      [
+        [first.before.paused[0].id, "Send the invoices", "June billing"],
+        [first.before.current.id, "Draft the quarterly report", "Quarterly"],
+      ],
+    );
+    assert.deepEqual(
+      second.saved.next.map(({ after }) => after),
+      first.before.queued.map(({ after }) => after),
+    );
+    // The AI gets what the person asked for, never the title.
+    assert.match(second.prompt, /Send the invoices$/);
+    assert.doesNotMatch(second.prompt, /June billing/);
+    assert.equal(second.next, "email Sam");
+    assert.equal(second.current.id, first.before.queued[0].id);
+    assert.equal(names(second.running)[0], "Tell Sam");
+  });
+
+  test("a title that can’t be saved isn’t shown as changed", async (t) => {
+    const run = await result(makeDir(t), "rename-save-fails");
+    assert.match(run.said, /couldn’t save/);
+    assert.doesNotMatch(run.list, /June billing/);
   });
 
   test("another task can be picked while TB asks for a window, and none is lost", async (t) => {

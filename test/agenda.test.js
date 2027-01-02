@@ -726,3 +726,57 @@ test("a number is the place in the list TB showed", () => {
     assert.deepEqual(pick(third), [third]);
   }
 });
+
+test("renaming is a whole sentence about a task", () => {
+  for (const [text, name, title, current] of [
+    ["Rename the invoices task to June billing", "invoices", "June billing"],
+    [
+      "Hey TB, rename my invoices task to Billing, please",
+      "invoices",
+      "Billing",
+    ],
+    ["rename task invoices to June to July", "invoices", "June to July"],
+    ["rename the task about invoices to Billing", "invoices", "Billing"],
+    ["rename this task to Billing", "this task", "Billing", true],
+    ["rename the current task to Billing", "the current task", "Billing", true],
+  ])
+    assert.deepEqual(
+      namedTask(text),
+      {
+        kind: "rename",
+        title,
+        name,
+        explicit: true,
+        ...(current ? { current } : {}),
+      },
+      text,
+    );
+  // Files, folders and everything else go to the AI.
+  for (const text of [
+    "rename the file to invoices",
+    "rename invoices to June billing",
+    "rename report.txt to task.txt",
+    "rename the invoices task",
+  ])
+    assert.equal(namedTask(text), undefined, text);
+});
+
+test("a renamed task is listed and found by its title, and by its request", () => {
+  const agenda = held("Send the invoices to Sam", "Write the report");
+  const [invoices] = agenda.paused;
+  invoices.name = "June billing";
+  const entries = titledTasks(agenda);
+  assert.deepEqual(titles(listed(agenda)), [
+    "Write the report",
+    "June billing",
+  ]);
+  for (const name of ["June billing", "billing", "invoices", "sam"])
+    assert.deepEqual(found(entries, name), ["June billing"], name);
+  // Two with one title still get numbers.
+  agenda.paused[1].name = "June billing";
+  assert.deepEqual(titles(listed(agenda)), [
+    "June billing (1)",
+    "June billing (2)",
+  ]);
+  assert.equal(invoices.text, "Send the invoices to Sam");
+});
