@@ -639,8 +639,8 @@ async function verify() {
   ended.length = 0;
   await speak("Hey TB, open Chrome");
   await until(() => ended.length >= 1, "Hey TB inline with wakeVoice false");
-  assert.equal(routedActions.at(-1).kind, "ai");
-  assert.equal(routedActions.at(-1).text, "open Chrome");
+  assert.equal(routedActions.at(-1).kind, "launch");
+  assert.equal(routedActions.at(-1).name, "Chrome");
   ended.length = 0;
   await speak("Hey TV, open TV settings");
   await until(() => ended.length >= 1, "Hey TV inline with wakeVoice false");
