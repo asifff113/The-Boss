@@ -150,10 +150,42 @@ function nextStepsFor(kind, status, reason) {
       "Do not overwrite or retry automatically.",
     ];
   }
+  if (reason === "file_still_changing") {
+    return [
+      "The exported file is still changing or has not produced consecutive matching reads.",
+      "Wait for the export to settle and re-read it. Do not retry automatically.",
+    ];
+  }
+  if (reason === "write_still_in_flight" || reason === "save_still_pending") {
+    return [
+      `The ${kind} is still pending or in flight, so the outcome cannot be confirmed yet.`,
+      "Re-read the durable state after it settles. Do not retry automatically.",
+    ];
+  }
+  if (
+    reason === "missing_record_identity" ||
+    reason === "missing_baseline" ||
+    reason === "insufficient_verification_criteria"
+  ) {
+    return [
+      "Insufficient identity or baseline evidence to prove this record belongs to the write.",
+      "Inspect the durable record list with the user. Do not retry automatically.",
+    ];
+  }
   return [
     `Could not confirm the ${kind} from durable state.`,
     "Inspect the target before deciding whether to retry. Do not retry automatically.",
   ];
+}
+
+function hasNonEmptyId(value) {
+  if (typeof value === "string") return value.trim().length > 0;
+  if (typeof value === "number") return Number.isFinite(value);
+  return false;
+}
+
+function hasValidKey(value) {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function defaultSleep(ms, signal) {
@@ -278,6 +310,7 @@ async function verifySavedDraft(options = {}) {
   let lastError = null;
   let draftIdMismatch = false;
   let revisionMismatch = false;
+  let lastPendingMatch = false;
 
   for (let i = 0; i <= intervals.length; i += 1) {
     if (signal?.aborted) {
@@ -334,10 +367,39 @@ async function verifySavedDraft(options = {}) {
       continue;
     }
 
+    if (signal?.aborted) {
+      const cancelledState = normalizeDraftRead(raw);
+      let cancelledFp = null;
+      if (cancelledState && cancelledState.content !== undefined) {
+        try {
+          cancelledFp = fingerprint(cancelledState.content);
+        } catch {
+          cancelledFp = null;
+        }
+      }
+      return buildOutcome({
+        kind: "draft",
+        status: STATUSES.UNCERTAIN,
+        reason: "cancelled",
+        attempts,
+        surface,
+        evidence: {
+          source: "reopened_draft",
+          expectedSha256: expectedFp.sha256,
+          observedSha256: cancelledFp ? cancelledFp.sha256 : null,
+          observedBytes: cancelledFp ? cancelledFp.bytes : null,
+          draftId: cancelledState?.draftId ?? draftId ?? null,
+          revision: cancelledState?.revision ?? null,
+          observedDuringCancel: true,
+        },
+      });
+    }
+
     const state = normalizeDraftRead(raw);
     lastState = state;
     if (!state || state.content === undefined) {
       lastFp = null;
+      lastPendingMatch = false;
       continue;
     }
 
@@ -352,6 +414,11 @@ async function verifySavedDraft(options = {}) {
       !draftIdMismatch &&
       !revisionMismatch
     ) {
+      const draftSettled = state.pending !== true && state.inFlight !== true;
+      if (!draftSettled) {
+        lastPendingMatch = true;
+        continue;
+      }
       return buildOutcome({
         kind: "draft",
         status: STATUSES.VERIFIED,
@@ -369,6 +436,7 @@ async function verifySavedDraft(options = {}) {
         },
       });
     }
+    lastPendingMatch = false;
   }
 
   const evidence = {
@@ -410,6 +478,18 @@ async function verifySavedDraft(options = {}) {
       kind: "draft",
       status: STATUSES.UNCERTAIN,
       reason: "content_mismatch",
+      attempts,
+      falseToast: claimedSuccess,
+      surface,
+      evidence,
+    });
+  }
+
+  if (lastPendingMatch) {
+    return buildOutcome({
+      kind: "draft",
+      status: STATUSES.UNCERTAIN,
+      reason: "save_still_pending",
       attempts,
       falseToast: claimedSuccess,
       surface,
@@ -462,6 +542,7 @@ function normalizeRecordList(raw) {
     return {
       records: raw,
       inFlight: undefined,
+      pending: undefined,
       confirmedNotCreated: undefined,
     };
   }
@@ -469,10 +550,16 @@ function normalizeRecordList(raw) {
     return {
       records: raw.records,
       inFlight: raw.inFlight,
+      pending: raw.pending,
       confirmedNotCreated: raw.confirmedNotCreated,
     };
   }
-  return { records: [], inFlight: undefined, confirmedNotCreated: undefined };
+  return {
+    records: [],
+    inFlight: undefined,
+    pending: undefined,
+    confirmedNotCreated: undefined,
+  };
 }
 
 function recordPayload(record) {
@@ -489,7 +576,7 @@ async function verifySubmittedRecord(options = {}) {
     listRecords,
     expectedPayload,
     idempotencyKey,
-    beforeIds = [],
+    beforeIds,
     surface = null,
     pollIntervalsMs,
     sleep = defaultSleep,
@@ -503,18 +590,70 @@ async function verifySubmittedRecord(options = {}) {
   }
 
   const intervals = normalizeIntervals(pollIntervalsMs);
-  const prior = beforeIds instanceof Set ? beforeIds : new Set(beforeIds);
+  const hasKey = hasValidKey(idempotencyKey);
+  const hasExplicitBaseline = beforeIds !== undefined && beforeIds !== null;
+  if (
+    hasExplicitBaseline &&
+    !(beforeIds instanceof Set || Array.isArray(beforeIds))
+  ) {
+    throw new TypeError(
+      "beforeIds must be an Array or Set of prior record IDs.",
+    );
+  }
+  const prior = hasExplicitBaseline
+    ? beforeIds instanceof Set
+      ? beforeIds
+      : new Set(beforeIds)
+    : null;
   const expectedFp =
     expectedPayload !== undefined ? fingerprint(expectedPayload) : null;
   const claimedSuccess = isSuccessToast(surface?.toast);
+
+  if (signal?.aborted) {
+    return buildOutcome({
+      kind: "submit",
+      status: STATUSES.UNCERTAIN,
+      reason: "cancelled",
+      attempts: 0,
+      surface,
+      evidence: {
+        source: "record_list",
+        idempotencyKey: hasKey ? idempotencyKey : null,
+      },
+    });
+  }
+
+  if (!hasKey && !(hasExplicitBaseline && expectedFp !== null)) {
+    const reason =
+      !hasExplicitBaseline && expectedFp !== null
+        ? "missing_baseline"
+        : "insufficient_verification_criteria";
+    return buildOutcome({
+      kind: "submit",
+      status: STATUSES.UNCERTAIN,
+      reason,
+      attempts: 0,
+      falseToast: claimedSuccess,
+      surface,
+      evidence: {
+        source: "record_list",
+        idempotencyKey: null,
+        expectedSha256: expectedFp ? expectedFp.sha256 : null,
+        hasExplicitBaseline,
+      },
+    });
+  }
 
   let attempts = 0;
   let lastMeta = {
     records: [],
     inFlight: undefined,
+    pending: undefined,
     confirmedNotCreated: undefined,
   };
   let lastError = null;
+  let lastPendingMatch = null;
+  let lastMissingIdentity = false;
 
   for (let i = 0; i <= intervals.length; i += 1) {
     if (signal?.aborted) {
@@ -526,7 +665,7 @@ async function verifySubmittedRecord(options = {}) {
         surface,
         evidence: {
           source: "record_list",
-          idempotencyKey: idempotencyKey ?? null,
+          idempotencyKey: hasKey ? idempotencyKey : null,
         },
       });
     }
@@ -542,7 +681,7 @@ async function verifySubmittedRecord(options = {}) {
           surface,
           evidence: {
             source: "record_list",
-            idempotencyKey: idempotencyKey ?? null,
+            idempotencyKey: hasKey ? idempotencyKey : null,
           },
         });
       }
@@ -563,7 +702,7 @@ async function verifySubmittedRecord(options = {}) {
           surface,
           evidence: {
             source: "record_list",
-            idempotencyKey: idempotencyKey ?? null,
+            idempotencyKey: hasKey ? idempotencyKey : null,
           },
         });
       }
@@ -571,23 +710,39 @@ async function verifySubmittedRecord(options = {}) {
       continue;
     }
 
+    if (signal?.aborted) {
+      const cancelledMeta = normalizeRecordList(raw);
+      return buildOutcome({
+        kind: "submit",
+        status: STATUSES.UNCERTAIN,
+        reason: "cancelled",
+        attempts,
+        surface,
+        evidence: {
+          source: "record_list",
+          idempotencyKey: hasKey ? idempotencyKey : null,
+          recordsObserved: cancelledMeta.records.length,
+          observedDuringCancel: true,
+        },
+      });
+    }
+
     lastMeta = normalizeRecordList(raw);
     const records = lastMeta.records;
 
     const matches = records.filter((record) => {
       if (!record || typeof record !== "object") return false;
-      if (idempotencyKey !== undefined) {
+      if (hasKey) {
         return record.idempotencyKey === idempotencyKey;
       }
-      if (prior.has(record.id)) return false;
-      if (!expectedFp) return true;
+      if (hasNonEmptyId(record.id) && prior.has(record.id)) return false;
       const payload = recordPayload(record);
       if (payload === undefined) return false;
       return fingerprint(payload).sha256 === expectedFp.sha256;
     });
 
     if (matches.length > 1) {
-      const recordIds = matches.map((r) => r.id);
+      const recordIds = matches.map((r) => (hasNonEmptyId(r.id) ? r.id : null));
       return buildOutcome({
         kind: "submit",
         status: STATUSES.DUPLICATE,
@@ -598,7 +753,7 @@ async function verifySubmittedRecord(options = {}) {
         surface,
         evidence: {
           source: "record_list",
-          idempotencyKey: idempotencyKey ?? null,
+          idempotencyKey: hasKey ? idempotencyKey : null,
           matchCount: matches.length,
           recordIds,
           expectedSha256: expectedFp ? expectedFp.sha256 : null,
@@ -608,6 +763,17 @@ async function verifySubmittedRecord(options = {}) {
 
     if (matches.length === 1) {
       const match = matches[0];
+      const recordSettled =
+        lastMeta.inFlight !== true &&
+        lastMeta.pending !== true &&
+        match.inFlight !== true &&
+        match.pending !== true;
+      if (!recordSettled) {
+        lastPendingMatch = match;
+        lastMissingIdentity = false;
+        continue;
+      }
+
       const observedPayload = recordPayload(match);
       const observedFp =
         observedPayload !== undefined ? fingerprint(observedPayload) : null;
@@ -616,22 +782,29 @@ async function verifySubmittedRecord(options = {}) {
         expectedFp &&
         (!observedFp || observedFp.sha256 !== expectedFp.sha256)
       ) {
+        const validId = hasNonEmptyId(match.id) ? match.id : null;
         return buildOutcome({
           kind: "submit",
           status: STATUSES.UNCERTAIN,
           reason: "record_mismatch",
           attempts,
           delayed: attempts > 1,
-          recordId: match.id,
-          recordIds: [match.id],
+          recordId: validId,
+          recordIds: validId !== null ? [validId] : null,
           surface,
           evidence: {
             source: "record_list",
-            idempotencyKey: idempotencyKey ?? null,
+            idempotencyKey: hasKey ? idempotencyKey : null,
             expectedSha256: expectedFp.sha256,
             observedSha256: observedFp ? observedFp.sha256 : null,
           },
         });
+      }
+
+      if (!hasNonEmptyId(match.id)) {
+        lastPendingMatch = null;
+        lastMissingIdentity = true;
+        continue;
       }
 
       const uiContradiction =
@@ -650,18 +823,21 @@ async function verifySubmittedRecord(options = {}) {
         surface,
         evidence: {
           source: "record_list",
-          idempotencyKey: idempotencyKey ?? null,
+          idempotencyKey: hasKey ? idempotencyKey : null,
           recordId: match.id,
           sha256: observedFp ? observedFp.sha256 : null,
           bytes: observedFp ? observedFp.bytes : null,
         },
       });
     }
+
+    lastPendingMatch = null;
+    lastMissingIdentity = false;
   }
 
   const evidence = {
     source: "record_list",
-    idempotencyKey: idempotencyKey ?? null,
+    idempotencyKey: hasKey ? idempotencyKey : null,
     expectedSha256: expectedFp ? expectedFp.sha256 : null,
     recordsObserved: lastMeta.records.length,
     error: lastError ? String(lastError.message || lastError) : null,
@@ -672,6 +848,34 @@ async function verifySubmittedRecord(options = {}) {
       kind: "submit",
       status: STATUSES.UNCERTAIN,
       reason: "read_error",
+      attempts,
+      falseToast: claimedSuccess,
+      surface,
+      evidence,
+    });
+  }
+
+  if (lastPendingMatch) {
+    const validId = hasNonEmptyId(lastPendingMatch.id)
+      ? lastPendingMatch.id
+      : null;
+    return buildOutcome({
+      kind: "submit",
+      status: STATUSES.UNCERTAIN,
+      reason: "write_still_in_flight",
+      attempts,
+      falseToast: claimedSuccess,
+      recordId: validId,
+      surface,
+      evidence,
+    });
+  }
+
+  if (lastMissingIdentity) {
+    return buildOutcome({
+      kind: "submit",
+      status: STATUSES.UNCERTAIN,
+      reason: "missing_record_identity",
       attempts,
       falseToast: claimedSuccess,
       surface,
@@ -703,7 +907,11 @@ async function verifySubmittedRecord(options = {}) {
     });
   }
 
-  if (lastMeta.confirmedNotCreated === true && lastMeta.inFlight === false) {
+  if (
+    lastMeta.confirmedNotCreated === true &&
+    lastMeta.inFlight === false &&
+    lastMeta.pending !== true
+  ) {
     return buildOutcome({
       kind: "submit",
       status: STATUSES.FAILED,
@@ -830,6 +1038,23 @@ async function verifyExportedFile(options = {}) {
       continue;
     }
 
+    if (signal?.aborted) {
+      return buildOutcome({
+        kind: "export",
+        status: STATUSES.UNCERTAIN,
+        reason: "cancelled",
+        attempts,
+        surface,
+        evidence: {
+          source: "reopened_file",
+          filePath,
+          bytes: stat?.size ?? lastSize,
+          sha256: lastFp ? lastFp.sha256 : null,
+          observedDuringCancel: true,
+        },
+      });
+    }
+
     if (!stat) {
       lastFileState = "missing";
       lastSize = null;
@@ -873,8 +1098,46 @@ async function verifyExportedFile(options = {}) {
       continue;
     }
 
+    if (signal?.aborted) {
+      let cancelledFp = null;
+      if (rawBuf !== undefined) {
+        try {
+          cancelledFp = fingerprint(toBuffer(rawBuf));
+        } catch {
+          cancelledFp = null;
+        }
+      }
+      return buildOutcome({
+        kind: "export",
+        status: STATUSES.UNCERTAIN,
+        reason: "cancelled",
+        attempts,
+        surface,
+        evidence: {
+          source: "reopened_file",
+          filePath,
+          bytes: cancelledFp ? cancelledFp.bytes : lastSize,
+          sha256: cancelledFp ? cancelledFp.sha256 : null,
+          observedDuringCancel: true,
+        },
+      });
+    }
+
     const buf = toBuffer(rawBuf);
     const currentFp = fingerprint(buf);
+    if (
+      typeof stat.size === "number" &&
+      Number.isFinite(stat.size) &&
+      stat.size !== buf.byteLength
+    ) {
+      lastSize = buf.byteLength;
+      lastFp = currentFp;
+      lastFileState = "changing";
+      fileChangedBetweenLastPolls = true;
+      previousSnapshot = null;
+      continue;
+    }
+
     const currentSnapshot = { size: buf.byteLength, sha256: currentFp.sha256 };
     const isStable =
       previousSnapshot !== null &&
@@ -894,9 +1157,9 @@ async function verifyExportedFile(options = {}) {
       continue;
     }
 
-    const hasMorePolls = i < intervals.length;
-    if (stat.pending === true) {
+    if (stat.pending === true || stat.inFlight === true) {
       lastFileState = "changing";
+      fileChangedBetweenLastPolls = true;
       continue;
     }
 
@@ -905,17 +1168,54 @@ async function verifyExportedFile(options = {}) {
         lastFileState = "content_mismatch";
         continue;
       }
-      if (hasMorePolls && fileChangedBetweenLastPolls) {
+      if (fileChangedBetweenLastPolls) {
         lastFileState = "changing";
         continue;
       }
-    } else if (hasMorePolls && !isStable) {
+    } else if (!isStable) {
       lastFileState = "changing";
       continue;
     }
 
     if (typeof validateFormat === "function") {
-      const verdict = await validateFormat(buf, stat);
+      let verdict;
+      try {
+        verdict = await validateFormat(buf, stat, { signal });
+      } catch (err) {
+        if (isAbortError(err, signal)) {
+          return buildOutcome({
+            kind: "export",
+            status: STATUSES.UNCERTAIN,
+            reason: "cancelled",
+            attempts,
+            surface,
+            evidence: {
+              source: "reopened_file",
+              filePath,
+              bytes: currentFp.bytes,
+              sha256: currentFp.sha256,
+              observedDuringCancel: true,
+            },
+          });
+        }
+        throw err;
+      }
+      if (signal?.aborted) {
+        return buildOutcome({
+          kind: "export",
+          status: STATUSES.UNCERTAIN,
+          reason: "cancelled",
+          attempts,
+          surface,
+          evidence: {
+            source: "reopened_file",
+            filePath,
+            bytes: currentFp.bytes,
+            sha256: currentFp.sha256,
+            observedDuringCancel: true,
+          },
+        });
+      }
       const ok =
         typeof verdict === "boolean"
           ? verdict
@@ -1020,7 +1320,7 @@ async function verifyExportedFile(options = {}) {
       attempts,
       falseToast: claimedSuccess,
       surface,
-      evidence,
+      evidence: { ...evidence, stable: false },
     });
   }
 

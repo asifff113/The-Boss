@@ -5,13 +5,23 @@ three write families:
 
 - **Saved drafts** (`verifySavedDraft`) — reopens the draft and compares its
   SHA-256 fingerprint (and optional `draftId` / `expectedRevision`) against the
-  expected content.
+  expected content. Matching drafts that remain `pending` or `inFlight` stay
+  `uncertain` (`save_still_pending`) until settled.
 - **Submitted records** (`verifySubmittedRecord`) — reads durable records and
-  matches by `idempotencyKey`, or by newly created IDs (`!beforeIds.has(id)`)
-  plus payload fingerprint.
+  requires either a valid non-empty `idempotencyKey` or an explicit `beforeIds`
+  baseline plus `expectedPayload` fingerprint. Every verified record must
+  have a valid non-empty `id` and be settled (`inFlight !== true` and
+  `pending !== true`) so delayed duplicates are caught.
 - **Exported files** (`verifyExportedFile`) — stats, reopens, checks minimum
-  byte size, confirms stability across polls while a file is growing, compares
-  expected content/SHA-256, and optionally runs a `validateFormat` callback.
+  byte size and `stat.size` agreement, requires consecutive matching reads
+  (including on the final poll) when relying on stability or when content just
+  changed, compares expected content/SHA-256, and optionally runs a
+  `validateFormat` callback.
+
+Cancellation (`AbortSignal`) is rechecked after every asynchronous read and
+format validation call; an aborted verification always returns
+`status: "uncertain"`, `reason: "cancelled"` while preserving any observed
+evidence for reconciliation.
 
 ## Core Rules
 
