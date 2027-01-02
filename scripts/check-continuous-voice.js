@@ -529,9 +529,12 @@ async function verify() {
     releaseTask = resolve;
   });
   ended.length = 0;
+  const actionsBeforeStopTest = routedActions.length;
   await speak("Scroll down");
   await until(
-    async () => (await controlState()).busy,
+    async () =>
+      (await controlState()).busy &&
+      routedActions.length > actionsBeforeStopTest,
     "busy before stop-listening",
   );
   const actionsDuringWork = routedActions.length;
