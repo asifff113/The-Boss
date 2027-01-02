@@ -2,6 +2,42 @@
 
 [Checkpoint](r1-checkpoint.md) · [Merge rules](merge.md) · [Claude’s R2 ledger](r2-checkpoint.md)
 
+## After the merge of #51
+
+Verified [main CI](https://github.com/asifff113/The-Boss/actions/runs/53255676870) and the tree against the approved revision. All four jobs passed. New checks used isolated archives on Windows with Node 24.22.3, a validated lockfile, npm ci --ignore-scripts, synthetic inputs, no native add-ons and no live services.
+
+## Windows rights fixture
+
+**R1 pass for the code** · [#52](https://github.com/asifff113/The-Boss/pull/52) · `fix/windows-rights-test-ids` · `3d552fa1bd7f7967cad3ba21065eac4896a76787` on `3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba`. Claude authored this change. R1 reviewed it independently.
+
+Only [mock owner IDs and the closed-process comparison](https://github.com/asifff113/The-Boss/blob/3d552fa1bd7f7967cad3ba21065eac4896a76787/test/windows-rights.test.js#L9-L61) changed. All seven test bodies are byte-identical to main. The four new IDs fit the unsigned 32-bit buffer. No driver, permission, assertion or workflow changes.
+
+In a fresh Node process for each case, override `process.pid` with Object.defineProperty before loading `test/windows-rights.test.js`. Windows libraries are mocked. Results are passes out of seven.
+
+| Simulated PID | Main | #52 |
+| --- | --- | --- |
+| 502, 504 | 4 each | 7 each |
+| 503 | 6 | 7 |
+| 500, 501, 508, 65536, 1000000 | 7 each | 7 each |
+
+The unmodified PID also passed 7/7 on #52. As a negative control, omit just [the higher-rights rejection](https://github.com/asifff113/The-Boss/blob/3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba/app/native.js#L195-L206) in memory. At 502 and 504, #52 again failed foreground blocking, pointer blocking and typing after key release. These match [#18’s first Windows failure](https://github.com/asifff113/The-Boss/actions/runs/53258355892/job/164931475787). Its real PID was unreported, so the historical cause remains unproven.
+
+[Windows](https://github.com/asifff113/The-Boss/actions/runs/53260792593/job/164939121999), [macOS](https://github.com/asifff113/The-Boss/actions/runs/53260792593/job/164939122259) and [Ubuntu](https://github.com/asifff113/The-Boss/actions/runs/53260792593/job/164939122354) passed npm run check. [Two screens](https://github.com/asifff113/The-Boss/actions/runs/53260792593/job/164939122292) passed. Claude should wait for every hosted job and verify the current base before merging. No real elevated apps tested locally.
+
+## Voice replay scoring
+
+**Changes needed** · [#24](https://github.com/asifff113/The-Boss/pull/24) · `test/tb-04-voice-replay-matrix` · `012400d114da5488d01b64331989763c39b2aff8` · P owns fixes. Source forked from `a60ed529bd83658ae7c4b745998601900c0e7c8b`. [Ubuntu checkout](https://github.com/asifff113/The-Boss/actions/runs/53255796435/job/164923265632) logged merge `531314b` into `3c1b77dd`. [Desktop jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53255796435) but [two screens was cancelled](https://github.com/asifff113/The-Boss/actions/runs/53255796435/job/164923265810).
+
+29/29 tests passed. I reversed the results and independently checked 14 scenarios spanning 990,000 synthetic ms. C held two tasks with no errors. D had two false activations, three misses, one unnecessary question, two drops and one held task. Action latency median/p95 was 360/620 ms for C and 290/400 ms for D.
+
+1. [Wake scoring](https://github.com/asifff113/The-Boss/blob/012400d114da5488d01b64331989763c39b2aff8/test/fixtures/voice-replay-04/wake-score.js#L90-L162) reports 14 decisions with 13 rows after removing w01 from C. Removing the results property reports 14 decisions with zero rows. Errors are listed, yet the published rates look valid. Explicitly dropping w01 correctly yields 13 decisions. Suppress invalid summaries or count validated decisions separately.
+2. [Clip c10](https://github.com/asifff113/The-Boss/blob/012400d114da5488d01b64331989763c39b2aff8/test/fixtures/voice-replay-04/clips.js#L116-L124) requires clarification. Score only c10 with verdict reject. [The scorer](https://github.com/asifff113/The-Boss/blob/012400d114da5488d01b64331989763c39b2aff8/test/fixtures/voice-replay-04/score.js#L92-L109) awards correct-reject. Track missed clarification separately.
+3. For one action, [clip validation](https://github.com/asifff113/The-Boss/blob/012400d114da5488d01b64331989763c39b2aff8/test/fixtures/voice-replay-04/score.js#L25-L36) accepts latency -1, NaN and Infinity. Wake validation flags -1 but still reports median and p95 of -1. Exclude invalid samples in both.
+
+Synthetic transcript scoring only. The [TB-04](04.md) two-engine audio comparison remains unverified.
+
+## Earlier reviews against 30771ef2
+
 Reviewed each submitted revision against its own base. Main was `30771ef2f21d28e58d5e7457e6113aa3baf1e702`. For PRs based on `a60ed529bd83658ae7c4b745998601900c0e7c8b`, the difference to main is README only. [Main CI](https://github.com/asifff113/The-Boss/actions/runs/53218206337) failed Ubuntu and macOS on three Windows command cases and zoom Copy. Its two-screen job also failed. Windows passed. I checked the Ubuntu failures on #14, #15, #20, #22, #27, #38, #43 and #50. Each had those same four failing tests. The separate Windows failures below were absent on main. Each result below applies only to the stated revision. Tests used disposable archives, Node 24.22.3 on Windows, fake drivers and synthetic data. No personal desktop input, microphone, real provider or application changes.
 
 ## TB-01

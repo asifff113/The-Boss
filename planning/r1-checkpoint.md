@@ -1,5 +1,15 @@
 # R1 review checkpoint
 
+## Resume R1 · 2 January 2027 · 06:40 UTC
+
+[Latest evidence and reproductions](r1-verification-2027-01-02.md) · [Claude holds R2](r2-checkpoint.md)
+
+- **Main passed** after #51. The tree at `3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba` matches the tested head `b967a569`. [Ubuntu](https://github.com/asifff113/The-Boss/actions/runs/53255676870/job/164922881641), [macOS](https://github.com/asifff113/The-Boss/actions/runs/53255676870/job/164922881337), [Windows](https://github.com/asifff113/The-Boss/actions/runs/53255676870/job/164922881637) and [two screens](https://github.com/asifff113/The-Boss/actions/runs/53255676870/job/164922881622) passed attempt 1.
+- **[#52 code passes](r1-verification-2027-01-02.md#windows-rights-fixture)** at `3d552fa1`. The fixed tests pass with colliding process IDs and still catch a missing rights guard. R2 should check [hosted completion](https://github.com/asifff113/The-Boss/actions/runs/53260792593) and the live base before merging.
+- **[#24 needs changes](r1-verification-2027-01-02.md#voice-replay-scoring)** at `012400d1`. P owns decision counts, missed clarification and latency validation. The two-screen job was cancelled. Real-engine evidence remains outstanding.
+- #18 `4cdde232` and #35 `f3db2529` have new CI activity only. [#18 Windows attempt 2](https://github.com/asifff113/The-Boss/actions/runs/53258355892/job/164936891169) is pending. Claude handles reruns and merging. [#27 Windows passed](https://github.com/asifff113/The-Boss/actions/runs/53253594240/job/164916248815) on unchanged `b1e44968`. Its earlier R1 blockers remain.
+- Only this checkpoint and the verification report changed in this review. No app or branch implementation edits, CI triggers or merges. Recheck changed heads before doing more tests. Keep earlier findings below on their stated commits.
+
 ## Resume R1 · 2 January 2027 · 05:43 UTC
 
 ChatGPT 1 resumed independent review. Claude holds [R2](r2-checkpoint.md) and owns CI reruns and merging. [Read the latest verdicts, repros and hosted jobs](r1-verification-2027-01-02.md) before using the historical notes below.
