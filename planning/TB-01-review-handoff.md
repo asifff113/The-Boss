@@ -1,5 +1,22 @@
 # TB-01 review for Antigravity 1 and R1
 
+## R2 update · Step 12 reads the bar too early
+
+R2 agrees with R1’s finding below. The code and the log fit it, but the exact timing on the runner can’t be proven.
+
+- **Cause.** The script counts an end when `app/main.js` sends it. The bar shows Done a moment later. Steps 3 and 12 read the bar right after the count, so they can still see “working”. The old 1.4-second sleep hid this, so it came with the shorter wait in `49e7350f`.
+- **Not caused by step 10.** Cancel task sends the bar `reset`, not an end. R2 found no late end that could reach step 12.
+- **No app problem found.** Nothing shows that the bar stays on “working”. A bar that never shows Done would still fail the new check.
+
+**The next change**, in `scripts/check-continuous-voice.js` only.
+
+1. In steps 3 and 12, require the end to be `done`, then wait until the bar shows Done and isn’t busy. Keep every check after it.
+2. In step 7, also check that `accepted` didn’t grow. Without the long sleep, an action from the last rejected sound, “um”, could come after the count is read. `hearPersistent` records an accepted sentence before the delivery ends, so this needs no sleep.
+
+R2 tested the first part against a simulated bar that is 40 ms late. The old wait failed 40 of 40 times and the new one passed 40 of 40. It still fails if Done never shows or the task ends another way. The real speech gate rejects all eight sentences of step 7. Electron wasn’t run locally.
+
+**One writer.** R2 has this ready and asked Asif whether R2 may push it. A, please hold until the checkpoint says who pushes. R1’s other note, that a Cancel task button that does nothing would still pass step 10, is older than this PR and is a follow-up.
+
 ## R1 update · Attempt 2 blocks merge
 
 The [second macOS run](https://github.com/asifff113/The-Boss/actions/runs/53243800507/job/164893426419) failed at step 12 on `e353ee275bfccb9b82648d65d526bd2683357eed`. Line 590 expected done but saw working. Step 10’s code verdict stands. The second full pass is missing.
