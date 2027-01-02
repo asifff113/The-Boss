@@ -1324,7 +1324,8 @@ function rememberRequest(text, resuming) {
   // A correction goes on with the same task, so a crash before the AI hears it
   // must not lose the progress. Built-in commands are never saved for the AI.
   const corrected = same && !resuming && !runsHere(text, number);
-  if (separate || (!side && !resuming))
+  // Whoever goes back to a task has saved it as the current one already.
+  if (!resuming && (separate || !side))
     persistTasks({ active: corrected ? task : null });
   request = { text, number, task };
 }
@@ -1626,9 +1627,12 @@ function nameTask(text) {
             where === "paused" ||
             (where === "current" && (command.explicit || !command.back)),
         );
-  const matches = findTasks(pool, command.name);
+  const matches = command.current
+    ? pool.filter(({ where }) => where === "current")
+    : findTasks(pool, command.name);
   if (!matches.length) {
-    if (!command.explicit) return;
+    // “Resume the video” is an ordinary request. Queueing never is.
+    if (command.kind === "resume" && !command.explicit) return;
     const values = { name: command.name };
     return {
       say:
@@ -1661,7 +1665,7 @@ const whichOne = (command, choices) =>
           "More than one task matches, so nothing is queued yet. Say the name of one:",
         )
       : tr("More than one task matches. Say “resume” and the name of one:"),
-    ...choices.map(({ title }) => "- **" + title + "**"),
+    ...choices.map(({ title }, i) => i + 1 + ". **" + title + "**"),
   ].join("\n");
 function nameAction(command, { item, title }) {
   if (command.kind === "queue")

@@ -526,6 +526,7 @@ test("resuming and queueing by name are whole sentences", () => {
       true,
     ],
     ["queue this after reports", undefined, "reports", false],
+    ["queue email Sam after me", "email Sam", "me", true],
   ])
     assert.deepEqual(
       namedTask(text),
@@ -591,7 +592,7 @@ test("tasks with one name keep the numbers the list gives them", () => {
   );
   const both = findTasks(entries, "invoices");
   assert.equal(both.length, 2);
-  const second = both.find((entry) => entry.number === 2);
+  const second = both[1];
   assert.equal(second.item, agenda.paused[0]);
   for (const name of ["send the invoices 2", "send the invoices (2)"])
     assert.deepEqual(findTasks(entries, name), [second], name);
@@ -619,7 +620,8 @@ test("different names are told apart by more words", () => {
   assert.deepEqual(pickTask("after the March one", entries), [march]);
   assert.deepEqual(pickTask("resume check invoices", entries), [march]);
   assert.deepEqual(pickTask("the invoices one", entries), [sam, march]);
-  assert.deepEqual(pickTask("the second one", entries), []);
+  assert.deepEqual(pickTask("the second one", entries), [march]);
+  assert.deepEqual(pickTask("the third one", entries), []);
   assert.equal(pickTask("the weather", entries), undefined);
 });
 
@@ -683,6 +685,17 @@ test("work queued behind a queued task comes right after it", () => {
   assert.equal(agenda.upcoming.text, "second");
   agenda.pause(new Task("first", "local", { id: first.id }));
   assert.equal(agenda.upcoming.text, "last");
+});
+
+test("queueing after “that” means the work under way", () => {
+  for (const words of ["that", "it", "this one", "the current task"])
+    assert.deepEqual(namedTask("Queue email Sam after " + words), {
+      kind: "queue",
+      text: "email Sam",
+      name: words,
+      explicit: true,
+      current: true,
+    });
 });
 
 test("a number is the place in the list TB showed", () => {

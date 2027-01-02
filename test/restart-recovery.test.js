@@ -1638,6 +1638,34 @@ async function runWorkerMain(dir, mode) {
     return;
   }
 
+  if (mode === "named-other-instead") {
+    liveWindows = [
+      { ...secondWin, file: "other.exe", exePath: "C:\\other\\other.exe" },
+    ];
+    activeWin = secondWin.window;
+    const before = everything();
+    await say("Queue water the plants after the photo folder");
+    await say("Resume the photo folder");
+    const title = offers.at(-1)?.title ?? null;
+    const asked = requests.length;
+    await say("Show tasks");
+    const list = listings.at(-1).text;
+    liveWindows = [originalWin];
+    activeWin = originalWin.window;
+    await say("Resume the quarterly report");
+    emit({
+      before,
+      title,
+      asked,
+      list,
+      requests: requests.length,
+      prompt: lastRequest(),
+      after: everything(),
+      saved: harness.state().loaded.state,
+    });
+    return;
+  }
+
   if (mode === "named-position" || mode === "named-position-queue") {
     await say("Prepare June invoices");
     await say("Tidy the photo folder");
@@ -2373,6 +2401,32 @@ if (process.argv[2] === "--worker") {
     assert.deepEqual(
       run.saved.next.map(({ text, after }) => [text, after]),
       [["draft summary", saved.current.id]],
+    );
+  });
+
+  test("another task can be picked while TB asks for a window, and none is lost", async (t) => {
+    const dir = makeDir(t);
+    await result(dir, "named-seed");
+    const run = await result(dir, "named-other-instead");
+    const { current, paused, queued } = run.before;
+    assert.equal(run.title, "Target window not found");
+    assert.equal(run.asked, 0);
+    assert.doesNotMatch(run.list, /Saved before TB closed/);
+    assert.equal(run.requests, 1);
+    assert.match(run.prompt, /Draft the quarterly report$/);
+    assert.deepEqual(run.after.current, paused[0]);
+    assert.deepEqual(run.after.paused, [current]);
+    assert.equal(run.saved.active.id, paused[0].id);
+    assert.deepEqual(
+      run.saved.paused.map(({ id }) => id),
+      [current.id],
+    );
+    assert.deepEqual(
+      run.saved.next.map(({ text, after }) => [text, after]),
+      [
+        [queued[0].text, paused[0].id],
+        ["water the plants", current.id],
+      ],
     );
   });
 

@@ -444,7 +444,7 @@ function titledTasks({ active, paused = [], next = [] }) {
     if (total.get(key) < 2) return { ...entry, title: names[i] };
     const number = (seen.get(key) ?? 0) + 1;
     seen.set(key, number);
-    return { ...entry, number, title: names[i] + " (" + number + ")" };
+    return { ...entry, title: names[i] + " (" + number + ")" };
   });
 }
 
@@ -456,6 +456,8 @@ const resumeNamed = new RegExp("^(" + verbs + ") (.+)$", "i");
 const queueAfter = /^queue (.+) after (.+)$/i;
 const afterNamed =
   /^(?:after|when|once) ((?:the|my) .*?\b(?:task|job))(?: is (?:done|finished))?,? (?:then )?(.+)$/i;
+const thisOne =
+  /^(?:this|that|it|(?:this|that|the|my) (?:current )?(?:task|job|one))$/i;
 const article = /^(?:(?:the|my|that) )+/i;
 const filler = new Set(
   (
@@ -499,9 +501,15 @@ function namedTask(text) {
     return named && { kind: "resume", ...named, back };
   }
   const queued = queueAfter.exec(words);
+  // “Queue … after this one” means the work under way.
+  const current = !!queued && thisOne.test(queued[2]);
   const behind = !queued && afterNamed.exec(words);
   if (!queued && !behind) return;
-  const named = spokenName(queued ? queued[2] : behind[1]);
+  const phrase = queued ? queued[2] : behind[1];
+  // TB answers about a queue, even if the name says nothing.
+  const named =
+    (!current && spokenName(phrase)) ||
+    (queued && { name: phrase, explicit: true });
   const request = queued ? queued[1] : behind[2];
   return (
     named && {
@@ -509,6 +517,7 @@ function namedTask(text) {
       // “Queue this after reports” doesn’t say what.
       text: /^(?:this|that|it)$/i.test(request) ? undefined : request,
       ...named,
+      ...(current ? { current } : {}),
     }
   );
 }
@@ -548,7 +557,8 @@ function pickTask(text, choices) {
     const number = counted[1]
       ? Number(counted[1])
       : ordinals.indexOf(counted[2].toLowerCase()) + 1;
-    return choices.filter((entry) => entry.number === number);
+    // The place in the list TB showed, whatever the names are.
+    return choices.slice(number - 1, number);
   }
   // “The Sam one” narrows the choice down.
   const suffix = /^(.+?) (?:one|task|job)$/i.exec(words);

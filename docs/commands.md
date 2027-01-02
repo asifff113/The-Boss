@@ -116,9 +116,10 @@ This works with typed commands and with speech that becomes text on your compute
 | `resume invoices` · `carry on with the invoices task` · `go back to invoices` | Carry on with the paused task that has all those words. The one that’s running is paused. |
 | `queue email Sam after reports` · `after the reports task, email Sam` | Start “email Sam” once the task about reports is finished or dropped. |
 
-- The whole sentence has to match. If no task has the words, as often with `resume the video`, it goes to your AI as usual. A sentence that says “task” is answered by TB: it tells you that none matches.
+- The whole sentence has to match. If no task has the words, as often with `resume the video`, it goes to your AI as usual. TB itself answers `queue … after …` and a sentence that says “task”: it tells you that none matches, and nothing changes.
+- `queue email Sam after this` waits for the current task.
 - `go back to invoices` leaves the current task out, because it can mean a page in the app you’re using. Say `go back to the invoices task`, or `resume invoices`.
-- If more than one task fits, TB lists them and changes nothing. Answer with `resume` and the name, with `number 2` or `the second one` for tasks that share a name, or with more words, such as `the Sam one`. Your next request ends the question.
+- If more than one task fits, TB lists them and changes nothing. Answer with `resume` and the name, with `number 2` or `the second one` for its place in that list, or with more words, such as `the Sam one`. Your next request ends the question.
 - The same AI connection, window and safety checks apply as for `carry on`. Picking a task never approves or repeats a sensitive action.
 
 ### When the lists are full
