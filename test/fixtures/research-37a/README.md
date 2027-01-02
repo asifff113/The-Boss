@@ -35,6 +35,9 @@ What a passing run shows:
   4 stay on plan revision 1, and the skip record and the revised bot
   submissions must use plan revision 2, with any other or missing value
   rejected;
+- a plan that repeats a row ID or a destination, a plan or row without a usable
+  revision, a row revision newer than its plan, a ledger with no entry list and
+  a ledger entry that is not a record all fail validation;
 - the ambiguous brief stops at review with zero submissions.
 
 What a passing run does not show: that TB can read a PDF, plan a run, send

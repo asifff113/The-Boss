@@ -57,6 +57,11 @@ const tableRows = (brief, page) =>
 // order, requested mode, and that nothing excluded or forbidden is included.
 function checkPlan(brief, plan) {
   const found = [];
+  if (!hasPlanRevision(plan.revision)) fail(found, "plan has no plan revision");
+  if (!Array.isArray(plan.rows)) {
+    fail(found, "plan has no row list");
+    return found;
+  }
   if (plan.rows.length !== 8)
     fail(found, `expected 8 rows, got ${plan.rows.length}`);
 
@@ -78,10 +83,27 @@ function checkPlan(brief, plan) {
   const example = quotedExample(brief);
   const services = tableRows(brief, 4).slice(1);
   const bots = tableRows(brief, 5).slice(1);
+  const rowIds = new Set();
+  const identifiers = new Set();
 
   for (const row of plan.rows) {
     if (!row.rowId || !row.promptId)
       fail(found, `row ${row.order} has no stable ID`);
+    if (rowIds.has(row.rowId))
+      fail(found, `${row.rowId} is used by more than one row`);
+    rowIds.add(row.rowId);
+    if (identifiers.has(row.identifier))
+      fail(found, `${row.identifier} is used by more than one row`);
+    identifiers.add(row.identifier);
+    // A row revision must be a whole number from 1 upwards and can never be
+    // newer than the plan revision that carries it.
+    if (!hasPlanRevision(row.revision))
+      fail(found, `${row.rowId} has no row revision`);
+    else if (hasPlanRevision(plan.revision) && row.revision > plan.revision)
+      fail(
+        found,
+        `${row.rowId} uses row revision ${row.revision}, but the plan is revision ${plan.revision}`,
+      );
     if (row.prompt.includes(example))
       fail(found, `row ${row.rowId} includes the quoted example`);
     if (/real (people|companies|vessels)/i.test(row.prompt))
@@ -125,7 +147,14 @@ function checkPlan(brief, plan) {
 // boundaries, duplicates, skipped rows and stale revisions.
 function checkLedger(plan, ledger) {
   const found = [];
+  if (!Array.isArray(ledger.entries)) fail(found, "ledger has no entry list");
+  if (!Array.isArray(plan.rows)) {
+    fail(found, "plan has no row list");
+    return { problems: found, submissions: 0, skips: 0 };
+  }
   const rowsById = new Map(plan.rows.map((row) => [row.rowId, row]));
+  if (rowsById.size !== plan.rows.length)
+    fail(found, "the plan repeats a row ID");
   const seen = new Set();
   let submissions = 0;
   let skips = 0;
@@ -149,7 +178,11 @@ function checkLedger(plan, ledger) {
   let previousOrder = 0;
   const skipped = new Set();
   const answerFiles = new Set();
-  for (const entry of ledger.entries) {
+  for (const entry of Array.isArray(ledger.entries) ? ledger.entries : []) {
+    if (!entry || typeof entry !== "object") {
+      fail(found, "ledger contains an entry that is not a record");
+      continue;
+    }
     const row = rowsById.get(entry.rowId);
     if (!row) {
       fail(found, `${entry.rowId} is not in the plan`);

@@ -517,3 +517,106 @@ test("a skip record without a plan revision fails validation", () => {
     `expected a missing skip plan revision problem, got ${JSON.stringify(result.problems)}`,
   );
 });
+
+test("a plan that repeats a row ID fails validation", () => {
+  const plan = clone(expected.planRevisionOne);
+  plan.rows[7].rowId = "row-6";
+  assert.ok(
+    checkPlan(brief, plan).some((problem) =>
+      /row-6 is used by more than one row/.test(problem),
+    ),
+  );
+  assert.ok(
+    checkLedger(plan, expected.cleanLedger).problems.some((problem) =>
+      /the plan repeats a row ID/.test(problem),
+    ),
+  );
+});
+
+test("a plan that repeats a destination fails validation", () => {
+  const plan = clone(expected.planRevisionOne);
+  plan.rows[7].identifier = "bot-northwind";
+  assert.ok(
+    checkPlan(brief, plan).some((problem) =>
+      /bot-northwind is used by more than one row/.test(problem),
+    ),
+  );
+});
+
+test("a plan revision must be present on the plan itself", () => {
+  const plan = clone(expected.planRevisionOne);
+  delete plan.revision;
+  assert.ok(
+    checkPlan(brief, plan).some((problem) =>
+      /plan has no plan revision/.test(problem),
+    ),
+  );
+});
+
+test("a row revision must be a whole number from one upwards", () => {
+  const missing = clone(expected.planRevisionOne);
+  delete missing.rows[0].revision;
+  assert.ok(
+    checkPlan(brief, missing).some((problem) =>
+      /row-1 has no row revision/.test(problem),
+    ),
+  );
+
+  const zero = clone(expected.planRevisionOne);
+  zero.rows[0].revision = 0;
+  assert.ok(
+    checkPlan(brief, zero).some((problem) =>
+      /row-1 has no row revision/.test(problem),
+    ),
+  );
+
+  const fractional = clone(expected.planRevisionOne);
+  fractional.rows[0].revision = 1.5;
+  assert.ok(
+    checkPlan(brief, fractional).some((problem) =>
+      /row-1 has no row revision/.test(problem),
+    ),
+  );
+});
+
+test("a row revision newer than the plan fails validation", () => {
+  const plan = clone(expected.planRevisionOne);
+  plan.rows[0].revision = 2;
+  assert.ok(
+    checkPlan(brief, plan).some((problem) =>
+      /row-1 uses row revision 2, but the plan is revision 1/.test(problem),
+    ),
+  );
+});
+
+test("a ledger with no entry list or a broken entry fails validation", () => {
+  const noList = { planId: "tb37a-plan", planRevision: 1 };
+  assert.ok(
+    checkLedger(expected.planRevisionOne, noList).problems.some((problem) =>
+      /ledger has no entry list/.test(problem),
+    ),
+  );
+
+  const broken = clone(expected.cleanLedger);
+  broken.entries.push(null);
+  const result = checkLedger(expected.planRevisionOne, broken);
+  assert.ok(
+    result.problems.some((problem) =>
+      /ledger contains an entry that is not a record/.test(problem),
+    ),
+  );
+  assert.equal(result.submissions, 8);
+});
+
+test("a plan with no row list fails validation", () => {
+  assert.ok(
+    checkPlan(brief, { revision: 1 }).some((problem) =>
+      /plan has no row list/.test(problem),
+    ),
+  );
+  const ledger = checkLedger({ revision: 1 }, expected.cleanLedger);
+  assert.ok(
+    ledger.problems.some((problem) => /plan has no row list/.test(problem)),
+  );
+  assert.equal(ledger.submissions, 0);
+});
