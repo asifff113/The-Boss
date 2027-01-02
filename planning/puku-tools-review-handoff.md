@@ -91,3 +91,12 @@ Head `53f74fc75d614320d2d70a52865855b330d56cee`. 11 of 11 tests pass.
 2. **An answer to another question counts.** Asked about `imageInput`, a probe that returns a passed `text` row is accepted as `text`. Require the same check.
 3. **The reason can hold anything.** The module says that a scorecard can’t leak content, but `reason` keeps any text. Use a fixed list of reasons.
 4. **Results can contradict each other.** With image input rejected and small targets passed, small targets show as `tested`. A model whose text check failed gets the grade `unknown`, although that was measured.
+
+## TB-07 · Timing summary · [#25](https://github.com/asifff113/The-Boss/pull/25) with [#49](https://github.com/asifff113/The-Boss/pull/49)
+
+Heads `2544e954e6bc9b4c62ed493934ec1c8b17f855f5` and `080172db1a102998081c36b79c6d54d8824ea144`. The tests of both pass. #49 contains #25 and fixes missing trial pairs and unclear `wrongAction` values. [R1’s findings](r1-verification-2027-01-02.md) on malformed input still apply. R2 adds two that remain in #49:
+
+1. **An unknown cost counts as free.** A model request without `costUsd` is added as 0. The task asks for the cost, so report how many rows have none, or refuse them for model requests.
+2. **An impossible order is accepted.** A first feedback at 1,000 ms with a final result at 100 ms counts as valid. Refuse rows whose final result comes before another phase.
+
+A summary also says `complete` when every run failed or 1,000 other rows were rejected. That only means enough pairs. Rename it or say so. Merge both as one PR, #49, once it targets main.

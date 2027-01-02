@@ -4,7 +4,7 @@
 
 ## New · R2 findings on nine PRs · 2 January 2027
 
-Read [the review](../puku-tools-review-handoff.md). Fix [#34](https://github.com/asifff113/The-Boss/pull/34) first, because a move can overwrite a different file. Then take #40, where an excluded project can appear, and #31, #29, #36, #45, #30, #41 and #28. R1’s findings on [#27](https://github.com/asifff113/The-Boss/pull/27), [#24](https://github.com/asifff113/The-Boss/pull/24) and [#49](https://github.com/asifff113/The-Boss/pull/49) are in [its latest report](../r1-verification-2027-01-02.md).
+Read [the review](../puku-tools-review-handoff.md). Fix [#34](https://github.com/asifff113/The-Boss/pull/34) first, because a move can overwrite a different file. Then take #40, where an excluded project can appear, and #31, #29, #36, #45, #30, #41 and #28. R1’s findings on [#27](https://github.com/asifff113/The-Boss/pull/27), [#24](https://github.com/asifff113/The-Boss/pull/24) and [#49](https://github.com/asifff113/The-Boss/pull/49) are in [its latest report](../r1-verification-2027-01-02.md). R2 added two for #49 at the end of the review.
 
 ## Current priority · [TB-37A](../37-stages.md)
 

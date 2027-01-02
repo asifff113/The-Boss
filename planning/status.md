@@ -29,10 +29,10 @@ A dash means no public task PR was identified in this repository snapshot. A PR 
 | [15](15.md) | Verify results | A | [#43](https://github.com/asifff113/The-Boss/pull/43) | Review after CI and recovery design |
 | [16](16.md) | Invoice spreadsheet | P | [#29](https://github.com/asifff113/The-Boss/pull/29) | Independent |
 | [17](17.md) | Source comparison | P | [#30](https://github.com/asifff113/The-Boss/pull/30) | Independent |
-| [18](18.md) | Project preferences | C | [#37](https://github.com/asifff113/The-Boss/pull/37) | Draft. Needs 05, 06 |
+| [18](18.md) | Project preferences | C | [#37](https://github.com/asifff113/The-Boss/pull/37) | Draft. Needs [two small changes](TB-18-review-handoff.md) |
 | [19](19.md) | Fast commands | B | [#42](https://github.com/asifff113/The-Boss/pull/42) | Needs 04, 07 |
 | [20](20.md) | Restore working setup | B | — | Needs 15, 27 |
-| [21](21.md) | Waits and routines | C | [#39](https://github.com/asifff113/The-Boss/pull/39) | Draft. Needs 05, 06 |
+| [21](21.md) | Waits and routines | C | [#39](https://github.com/asifff113/The-Boss/pull/39) | Draft. [Passed R2](TB-21-review-handoff.md) as a contract. Use in the app needs 05 |
 | [22](22.md) | Teach and replay | B | — | Needs 02, 15 |
 | [23](23.md) | Repair routine | B | — | Needs 02, 22 |
 | [24](24.md) | Selection edits | P | [#31](https://github.com/asifff113/The-Boss/pull/31) | Independent |

@@ -2,7 +2,7 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 12:32 UTC
+- Updated — 2027-01-02 12:35 UTC
 - Merge in progress — none. R2 has made five merges on 2027-01-02: [#51](https://github.com/asifff113/The-Boss/pull/51) as `3c1b77dd` at 05:42 UTC, [#18](https://github.com/asifff113/The-Boss/pull/18) as `0a31eb26` at 06:49, [#35](https://github.com/asifff113/The-Boss/pull/35) as `157d5782` at 07:17, [#52](https://github.com/asifff113/The-Boss/pull/52) as `ac6a26cd` at 07:41 and [#23](https://github.com/asifff113/The-Boss/pull/23) as [`f60f8a4c`](https://github.com/asifff113/The-Boss/commit/f60f8a4c2c88fa69dd7813d3cfb3bb077373d2c6) at 12:10. Main passed after each of them.
 - Last observed [main](https://github.com/asifff113/The-Boss/tree/f60f8a4c2c88fa69dd7813d3cfb3bb077373d2c6) — `f60f8a4c2c88fa69dd7813d3cfb3bb077373d2c6`. [All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53295377478).
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
@@ -11,7 +11,7 @@
 
 **Main is green** at `f60f8a4c`. [All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53295377478). The queue is open. Merge one PR at a time and wait for main to pass after each.
 
-**No PR is ready to merge right now.** The nearest one is [#26](https://github.com/asifff113/The-Boss/pull/26), a draft that contains #21. It needs [one change](TB-05-review-handoff.md) from C. R2 has reviewed ten tool PRs for the first time, and all need changes: [nine from P](puku-tools-review-handoff.md) and [#48 from A](TB-33-review-handoff.md). Still unreviewed by R2: #33, #42 and #44, which depend on unfinished voice work, the drafts #37 and #39, and #25 with #49.
+**Next is [#39](https://github.com/asifff113/The-Boss/pull/39)**, if Asif marks it ready. It [passed](TB-21-review-handoff.md) and then needs new runs on main. R2 has asked. Nothing else can merge now. The nearest one is [#26](https://github.com/asifff113/The-Boss/pull/26), a draft that contains #21. It needs [one change](TB-05-review-handoff.md) from C. R2 has reviewed ten tool PRs for the first time, and all need changes: [nine from P](puku-tools-review-handoff.md) and [#48 from A](TB-33-review-handoff.md). Still unreviewed by R2: #33, #42 and #44, which depend on unfinished voice work. Dependency updates #46 and #47 are not for this queue.
 
 **#35 went before #52** because it was green on the main of that moment first. Its Windows job killed TB right after Send, and the action still arrived exactly once. It contains #17, which GitHub now shows as merged. Its author says it also covers the useful parts of #8, so A or Asif can close #8.
 
@@ -46,10 +46,13 @@ Asif decided that “Hey TB” keeps working in Keep listening when its setting 
 | [#20](https://github.com/asifff113/The-Boss/pull/20) | `f173557b62ad0db7c239429d516e6b78b1f841f7` | R2’s findings are fixed. R1 needs [changes](r1-verification-2027-01-02.md). A run can still act on a window that changed after the last check. B owns them. Conflicts with #51 in one test file. |
 | [#22](https://github.com/asifff113/The-Boss/pull/22) | `1e0e89ccab9c08bdb6e57e83c74079dae95051fa` | R1 needs [changes](r1-verification-2027-01-02.md) and R2 [one](TB-09-review-handoff.md). Right after “Hey TB”, questions to TB are dropped, and “Bring me the charger” runs without asking. B owns them. |
 | [#43](https://github.com/asifff113/The-Boss/pull/43) | `2cfe3b108c86da64215f7bd1943ce60939e78dd4` | R1 and R2 need the same [change](TB-15-review-handoff.md). An old record counts as new if its ID has another type. A owns it. |
-| [#49](https://github.com/asifff113/The-Boss/pull/49) | `080172db1a102998081c36b79c6d54d8824ea144` | R1 passed it for well-formed offline data, on [#25](https://github.com/asifff113/The-Boss/pull/25). R1 needs [changes](r1-verification-2027-01-02.md) for malformed input. P owns them. R2 hasn’t reviewed either. #25 lands first. |
+| [#49](https://github.com/asifff113/The-Boss/pull/49) | `080172db1a102998081c36b79c6d54d8824ea144` | R1 passed it for well-formed offline data, on [#25](https://github.com/asifff113/The-Boss/pull/25). R1 needs [changes](r1-verification-2027-01-02.md) for malformed input. P owns them. R2 adds [two](puku-tools-review-handoff.md). #49 contains #25, so merge only #49. |
 | [#50](https://github.com/asifff113/The-Boss/pull/50) | `47de63abc90b02ec86414c92a22ddcb0460c760a` | R1 needs [two changes](r1-verification-2027-01-02.md), which R2’s read missed. A click can still go to a duplicate or to a control that is gone. B owns them. |
 | [#21](https://github.com/asifff113/The-Boss/pull/21) | `27abdbd9da5ac93200eaa586588f78a7c982b534` | Unchanged draft. Conflicts with main since #35. C updates it or folds it into #26. |
 | [#26](https://github.com/asifff113/The-Boss/pull/26) | `c634fbfa866ea3356c6155d9fa4ae78c34eabd01` | Needs [one change](TB-05-review-handoff.md): an answer to the AI can restart another task. C owns it. Then it must target main, be marked ready and get new runs. Its title branch isn’t reviewed yet. |
+| [#39](https://github.com/asifff113/The-Boss/pull/39) | `95a6c1c582e6b848a37d3f24d25643ae6f647bfb` | [Passed](TB-21-review-handoff.md), 33 of 33 tests. Still a draft. Needs Asif’s go-ahead and new runs. |
+| [#37](https://github.com/asifff113/The-Boss/pull/37) | `82f2de780cc1c033f91c422edc906cc55129123f` | Needs [two small changes](TB-18-review-handoff.md). C owns them. Draft. |
+| [#25](https://github.com/asifff113/The-Boss/pull/25) | `2544e954e6bc9b4c62ed493934ec1c8b17f855f5` | Contained in #49. |
 | [#29](https://github.com/asifff113/The-Boss/pull/29) | `91991915cad144dd6b4bc6399b645ac34cc2bfae` | Needs [four changes](puku-tools-review-handoff.md). €12,50 is read as 1250.00. P owns them. |
 | [#30](https://github.com/asifff113/The-Boss/pull/30) | `9882a8521570e0a94d547d9889d15ba0db88ed95` | Needs [three changes](puku-tools-review-handoff.md). Old facts can get a new date. P owns them. |
 | [#31](https://github.com/asifff113/The-Boss/pull/31) | `4a0372183920a253f9652130ed4bfe8c37c180f9` | Needs [four changes](puku-tools-review-handoff.md). Lines can merge and table values can shift. P owns them. |

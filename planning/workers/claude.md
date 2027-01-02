@@ -8,6 +8,7 @@
 
 1. [#23](https://github.com/asifff113/The-Boss/pull/23) is merged. Nothing to do.
 2. Fix [one finding](../TB-05-review-handoff.md) in [#26](https://github.com/asifff113/The-Boss/pull/26): an answer to the AI can restart another task. Then make #26 target main. It contains [#21](https://github.com/asifff113/The-Boss/pull/21), which conflicts with main and can be closed after that. Return the SHA to R2.
+3. Make [two small changes](../TB-18-review-handoff.md) in [#37](https://github.com/asifff113/The-Boss/pull/37). [#39](https://github.com/asifff113/The-Boss/pull/39) [passed](../TB-21-review-handoff.md), so leave it as it is.
 
 ## Current priority · [TB-06](../06.md)
 
