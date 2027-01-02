@@ -12,12 +12,12 @@ A dash means no public task PR was identified in this repository snapshot. A PR 
 
 | Brief | Scope | Lead | PRs | Dependency or status |
 |---|---|---|---|---|
-| [01](01.md) | Shared CI | A | [#16](https://github.com/asifff113/The-Boss/pull/16), [#19](https://github.com/asifff113/The-Boss/pull/19), [#32](https://github.com/asifff113/The-Boss/pull/32) | Combined in [#51](https://github.com/asifff113/The-Boss/pull/51). Code review passed. Hosted runs pending. |
+| [01](01.md) | Shared CI | A | [#16](https://github.com/asifff113/The-Boss/pull/16), [#19](https://github.com/asifff113/The-Boss/pull/19), [#32](https://github.com/asifff113/The-Boss/pull/32) | Combined in [#51](https://github.com/asifff113/The-Boss/pull/51). One change left in the voice check. |
 | [02](02.md) | Workflow preview | B | [#13](https://github.com/asifff113/The-Boss/pull/13), [#20](https://github.com/asifff113/The-Boss/pull/20) | Compare #20 against conflicting #13. Keep one path. |
 | [03](03.md) | Continuous voice and wake aliases | B | [#14](https://github.com/asifff113/The-Boss/pull/14), [#15](https://github.com/asifff113/The-Boss/pull/15) | Stacked. Verify first command and follow-ups. |
 | [04](04.md) | Voice evaluation | P | [#24](https://github.com/asifff113/The-Boss/pull/24) | Synthetic cases. Personal microphone unverified. |
-| [05](05.md) | Task list and named resume | C | [#21](https://github.com/asifff113/The-Boss/pull/21), [#26](https://github.com/asifff113/The-Boss/pull/26) | Both drafts. R2 changes needed. |
-| [06](06.md) | Restart recovery | C | [#8](https://github.com/asifff113/The-Boss/pull/8), [#17](https://github.com/asifff113/The-Boss/pull/17), [#35](https://github.com/asifff113/The-Boss/pull/35) | Use #35 as candidate. R2 changes needed. |
+| [05](05.md) | Task list and named resume | C | [#21](https://github.com/asifff113/The-Boss/pull/21), [#26](https://github.com/asifff113/The-Boss/pull/26) | Both drafts. R2 findings on #26 fixed. Merge after #35. |
+| [06](06.md) | Restart recovery | C | [#8](https://github.com/asifff113/The-Boss/pull/8), [#17](https://github.com/asifff113/The-Boss/pull/17), [#35](https://github.com/asifff113/The-Boss/pull/35) | Use #35 as candidate. R2 findings fixed. Merge after #51. |
 | [07](07.md) | Timing | P | [#25](https://github.com/asifff113/The-Boss/pull/25), [#49](https://github.com/asifff113/The-Boss/pull/49) | Stacked. Verify matched trials. |
 | [08](08.md) | 90-minute endurance | A | — | Needs 05, 06, 15 |
 | [09](09.md) | Directed speech | B | [#22](https://github.com/asifff113/The-Boss/pull/22) | Observation only |

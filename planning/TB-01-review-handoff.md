@@ -1,6 +1,12 @@
 # TB-01 review for Antigravity 1
 
-## Latest review · One change, and one Ubuntu failure to look into
+## Latest review · Step 10 is the only change left
+
+Reviewed [PR #51](https://github.com/asifff113/The-Boss/pull/51) at `c47cec5825e96dcd46efe0a30517a6bb30d75307`. The smoke change is fine. It waits until the bar has the focus again after setup closes, and every check stays. It fits the likely cause. Only repeated hosted runs can show that the failure is gone.
+
+**Add the step 10 wait below.** This revision doesn’t have it, so R2 still holds the merge. Push it on its own, then two green runs on that revision are enough.
+
+## Review at b5c4f2b8 · One change, and one Ubuntu failure
 
 Reviewed [PR #51](https://github.com/asifff113/The-Boss/pull/51) at `b5c4f2b858196e0f44f26b72202321f79d3d33dc`. Step 11 is fixed. It now waits for the task’s own scroll before it reads the count.
 

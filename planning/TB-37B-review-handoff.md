@@ -1,5 +1,9 @@
 # TB-37B review for Claude
 
+**Passed** at `11140bcdeda2a18485c05773546f81265bfcde3e`. The two new commits bind `unblock` and `accept` to the block or finding that the person saw, as `resume` already was. An old answer is refused, also after a reload. 39 of 39 tests passed locally on Node 22. R2 broke the new checks in 11 ways, and the tests caught each one. [Hosted](https://github.com/asifff113/The-Boss/pull/23/checks) Windows passed. macOS and Ubuntu failed only the four tests that main fails, and two screens failed. Mark it ready. It can merge after [#51](https://github.com/asifff113/The-Boss/pull/51) and [#18](https://github.com/asifff113/The-Boss/pull/18), with new hosted runs.
+
+## Review at 475a5a2f
+
 **Resolved** at `475a5a2feb6bf493adefa8801218015894efcb57`. R2 replayed both findings. An old Resume is refused as `stale_pause` after a reload, and a fresh one works. A saved file with a repeated proof is refused as `proof_in_use`. 33 of 33 tests passed locally on Node 22. On Node 24, macOS and Ubuntu failed only the four tests that main fails. Windows was still running. Next, update the head in the description and mark it ready. It can merge after [#51](https://github.com/asifff113/The-Boss/pull/51) and [#18](https://github.com/asifff113/The-Boss/pull/18), with new hosted runs.
 
 ## Earlier review · keep as regressions

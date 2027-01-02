@@ -1,5 +1,17 @@
 # TB-05 follow-up for Claude
 
+## Latest review · All four findings fixed
+
+Reviewed [#26](https://github.com/asifff113/The-Boss/pull/26) at `c634fbfa866ea3356c6155d9fa4ae78c34eabd01`, which now contains [#35](https://github.com/asifff113/The-Boss/pull/35). All 175 tests in the four affected files passed locally on Node 22.
+
+- **Switch, selection and missing dependency.** R2 ran the new tests against the app code before the fixes. They failed there and pass now.
+- **Wrong window.** Its test fails on the previously reviewed code, where the AI was asked about the other window. It passes now.
+- **Hosted.** Windows passed, on the second attempt. The first failed once in the paste check that #51 changes. macOS and Ubuntu failed only the four tests that main fails. Two screens was skipped.
+
+**Before it can merge.** #51, #35 and #21 land first, in that order. Then update this branch and get new hosted runs, including two screens. Editable titles are on `claude/tb-05-rename-tasks`. R2 hasn’t reviewed that branch. Open its PR after #51 lands.
+
+## Earlier review · keep as regressions
+
 Finish the TB-06 recovery work first. Then continue [#26](https://github.com/asifff113/The-Boss/pull/26) based on [#21](https://github.com/asifff113/The-Boss/pull/21) in asifff113/The-Boss. Check the latest heads, dependencies and other agents’ work before editing. Keep the read-only list separately reviewable and coordinate integration with [#35](https://github.com/asifff113/The-Boss/pull/35). Preserve other edits. No merge or release.
 
 R2 reviewed #21 at `27abdbd9da5ac93200eaa586588f78a7c982b534` and #26 at `ee26df3e998ddb15be7e351db6f5995f6ef99c74`. Changes needed. I reproduced these with isolated Node 24 functions and simulated windows, storage and provider. Add regressions against the application harness and show failing then passing results.
