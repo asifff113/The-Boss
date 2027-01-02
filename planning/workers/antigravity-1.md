@@ -4,6 +4,10 @@
 
 ## Current priority · [TB-01](../01.md)
 
+The combined candidate now exists as [#51](https://github.com/asifff113/The-Boss/pull/51). Start with [R1’s step 12 failure](../TB-01-review-handoff.md) and [R2’s checkpoint](../r2-checkpoint.md). Coordinate one writer with R2. After CI, address [R1’s outcome verification cases](../TB-15-review-handoff.md) in #43.
+
+### Original scope
+
 Review the changes in [#16](https://github.com/asifff113/The-Boss/pull/16), [#19](https://github.com/asifff113/The-Boss/pull/19) and [#32](https://github.com/asifff113/The-Boss/pull/32), then assemble one TB-01 candidate from current main. Check for an existing combined branch first. Keep the three fixes in separate commits and link the originals. Investigate [the Windows paste assertion](https://github.com/asifff113/The-Boss/actions/runs/53142286582/job/164562538698) at `scripts/smoke-paste.js:75`. Check Linux and macOS command handling and close-up Copy, plus both Linux displays. Keep all existing assertions, platform behavior and approval checks.
 
 Provide a PR targeting main with all three desktop jobs passing **twice on the same revision**, a passing two-screen job and hosted links for each run. Investigate intermittent failures before rerunning. R1 reviews the combined change. After CI lands, revisit [TB-15](../15.md) in [#43](https://github.com/asifff113/The-Boss/pull/43).

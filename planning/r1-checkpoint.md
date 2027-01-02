@@ -13,10 +13,13 @@ Temporary R1 coverage by ChatGPT at Asif’s request. [Claude holds R2](r2-check
 - [#51 attempt 2](TB-01-review-handoff.md) failed macOS at step 12. Step 10 passes code review. R2 retains merge responsibility. Review any new head and both runs before acceptance.
 - [#22 TB-09](TB-09-review-handoff.md) at `1c57ec48308c1a233fd660e2e3c419ee90bc1e0e` — changes needed. B owns the wake, side-talk and measurement gaps.
 - [#50 TB-13](TB-13-review-handoff.md) at `808a94d231c2fc16107ecb4bceb2c3e436ed9c2f` — changes needed. B owns focus, target identity and crop validation.
+- [#43 TB-15](TB-15-review-handoff.md) at `fae22dce485a5d7fdb2e64f29b2b8a1244b42503` — changes needed. A owns file stability, record identity and cancellation.
 
 ## Resume R1 · 04:30 UTC
 
-Read [current main instructions](https://github.com/asifff113/The-Boss/blob/main/AGENTS.md), [R1 queue](workers/chatgpt-1.md), [R2 status](r2-checkpoint.md) and [live PRs](https://github.com/asifff113/The-Boss/pulls). Recheck changed heads first. Next review [#43 TB-15](https://github.com/asifff113/The-Boss/pull/43). Look for TB-27 and TB-29 after those. Work as R1 only. No app edits, live personal input, merges or releases.
+Read [current main instructions](https://github.com/asifff113/The-Boss/blob/main/AGENTS.md), [R1 queue](workers/chatgpt-1.md), [R2 status](r2-checkpoint.md) and [live PRs](https://github.com/asifff113/The-Boss/pulls). First check [#51](https://github.com/asifff113/The-Boss/pull/51) for a new revision or hosted results. The second run at e353ee27 failed on macOS. Review any fix independently. Then compare the live heads to the reviewed revisions above and retest changed work, including parent changes for #15 and #49. No submitted [TB-27](27.md) or [TB-29](29.md) candidate was visible at this check. Both depend on TB-15. Check again when A submits them. No remaining first reviews on the listed queue at the checked heads.
+
+Work as R1 only. No app edits, live personal input, merges or releases.
 
 ### Owner’s handoff prompt
 
