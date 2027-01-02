@@ -13,3 +13,9 @@
 Add a failing test for each case first. R2 used synthetic answers in temporary folders on Node 22. Nothing was opened in Word. The [hosted run](https://github.com/asifff113/The-Boss/pull/27/checks) passed Windows and failed macOS, Ubuntu and two screens. Recheck those after [#51](https://github.com/asifff113/The-Boss/pull/51).
 
 [Merge rules](merge.md) · [R2 checkpoint](r2-checkpoint.md)
+
+## Independent checks · 2 January 2027
+
+R1 confirmed the changes-needed verdict on the same head with Node 24, in-memory file operations and the independent .NET ZIP and XML readers. A clean document preserved the Bengali table cell and last paragraph. U+000B was accepted by the exporter and rejected by the XML reader. A revision-1 answer for revision 2 and an empty blocks array both became verified.
+
+**Name returned after a collision is wrong.** Save a report and retry with updated content in the same folder. [exportReport](https://github.com/asifff113/The-Boss/blob/0c8a622b0ce76e92f3fe35f2fd5fa18af0795c5d/app/research-export.js#L93-L105) returns a path ending in `-r2-2.docx` but reports the first file’s name `-r2.docx`. A caller using fileName would open stale content. Derive the returned name from the actual path. Assert that fileName matches the basename and reopens the latest answer without overwriting the original. [Hosted CI](https://github.com/asifff113/The-Boss/actions/runs/53148368071) had the same four macOS/Ubuntu and two monitor failures as main. No Word application was opened.

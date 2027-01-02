@@ -9,3 +9,11 @@ R2 compared [PR #15](https://github.com/asifff113/The-Boss/pull/15) at `d1ec7734
 Hosted macOS and Ubuntu fail only the four tests that main fails. Two screens was skipped on this stacked branch. It must run after the branch targets main.
 
 [Merge rules](merge.md) · [R2 checkpoint](r2-checkpoint.md)
+
+## R1 verdict · 2 January 2027
+
+**Changes needed** at `d1ec7734e67864d0ec7ee099a875b8c900fedf1b`. Node 24 isolated transcript tests confirmed all three cases above. Bare wake after a click armed correctly. Repeated wake preserved “open TV settings” once. A directed command after five idle minutes was accepted. Quoted speech was ignored.
+
+**Also reject noise after removing the wake words.** While busy, “Hey TB [noise]” routed “[noise]” and “Hey TV um” routed “um”. Standalone “[noise]” was rejected. Both [Keep listening](https://github.com/asifff113/The-Boss/blob/d1ec7734e67864d0ec7ee099a875b8c900fedf1b/app/voice-gate.js#L410-L429) and [wake only](https://github.com/asifff113/The-Boss/blob/d1ec7734e67864d0ec7ee099a875b8c900fedf1b/app/wake-phrase.js#L81-L99) check only the whole utterance before removing the prefix. Apply the noise and filler checks to a nonempty suffix in both paths. Assert zero requests, no task interruption and no lost following command. Use a real command suffix as the control.
+
+[Hosted Windows passed](https://github.com/asifff113/The-Boss/actions/runs/53225217424). macOS and Ubuntu match the four baseline failures. Two screens was skipped. No physical mic or real-input test was run locally.

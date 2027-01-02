@@ -4,6 +4,8 @@
 
 ## Current priority · [TB-03](../03.md)
 
+Read the [voice findings](../TB-03-review-handoff.md) and [preview findings](../TB-02-review-handoff.md) for the latest independent regressions. Also see the [PDF plan checks](../TB-37C-review-handoff.md) before revisiting TB-37C.
+
 Check [#14](https://github.com/asifff113/The-Boss/pull/14) and its child [#15](https://github.com/asifff113/The-Boss/pull/15) as one sequence. Preserve optional wake, both “Hey TB” and “Hey TV”, the first command suffix and a wake followed by a separate command. Verify a mic session stays open across task completion, ignores side talk while busy, accepts a second directed command and closes on Stop. Keep the task running when only listening stops. Label synthetic results separately from real microphone behavior.
 
 Give R1 the exact failing and passing cases, including disabled wake, repeated wake, quoted speech and noise. Next compare [TB-02](../02.md) [#20](https://github.com/asifff113/The-Boss/pull/20) with conflicting [#13](https://github.com/asifff113/The-Boss/pull/13), including Stop during validation and stale targets. Keep one candidate per fix and coordinate shared main-process edits with C.
