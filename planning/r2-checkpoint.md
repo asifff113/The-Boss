@@ -2,7 +2,7 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 02:11 UTC
+- Updated — 2027-01-02 02:37 UTC
 - Merge in progress — none. No R2 merges made.
 - Last observed [main](https://github.com/asifff113/The-Boss/tree/30771ef2f21d28e58d5e7457e6113aa3baf1e702) — `30771ef2f21d28e58d5e7457e6113aa3baf1e702`
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
@@ -14,7 +14,7 @@
 - [Run at `c3c7c7f4`](https://github.com/asifff113/The-Boss/actions/runs/53225674514). Ubuntu and two screens passed. Windows was cancelled by a new push. macOS timed out in the voice check, because the script slept for a fixed time.
 - [Run at `49e7350f`](https://github.com/asifff113/The-Boss/actions/runs/53228099260). Two screens passed. macOS and Windows failed in the voice check, this time because the script reads a count too early. Ubuntu failed too. R2 had passed this script change too soon.
 - [Run at `b5c4f2b8`](https://github.com/asifff113/The-Boss/actions/runs/53229030818). macOS, Windows and two screens passed in full. Ubuntu failed in the Electron smoke test, because Settings closed by itself. That step passed in the two earlier runs. The next revision waits for the bar’s focus.
-- [Run at `c47cec58`](https://github.com/asifff113/The-Boss/actions/runs/53231904782). All four jobs passed on attempt 1, the first full pass. R2 asked for attempt 2, which shows whether the Ubuntu smoke change holds. Step 10 is still open, so this revision isn’t ready to merge. R2 is asking Asif whether R2 may push that one wait. If R2 does, R1 should review it.
+- [Run at `c47cec58`](https://github.com/asifff113/The-Boss/actions/runs/53231904782). All four jobs passed on attempts 1 and 2. Only the step 10 wait holds the merge. R2 asked Asif whether R2 may push that wait, or whether to merge this revision and fix the test after. No answer yet, so do neither. If R2 pushes the wait, R1 reviews it and the new revision needs its own two passes.
 - The first two runs passed the four tests that fail on main.
 
 R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They fail only in the four tests that #51 is meant to fix. Their two-screen jobs fail or are skipped. After #51 lands, they need new runs on the new main. Then continue with [#15](https://github.com/asifff113/The-Boss/pull/15) (`d1ec7734`, includes #14) and [#20](https://github.com/asifff113/The-Boss/pull/20) (`d747deeb`). Both changed today. R1 covers them first. #15 needs changes. Asif decided that “Hey TB” keeps working in Keep listening when its setting is off. B owns [that and two smaller notes](TB-03-review-handoff.md). #20 hasn’t been reviewed by R2.

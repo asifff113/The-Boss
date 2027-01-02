@@ -4,7 +4,7 @@
 
 Reviewed [PR #51](https://github.com/asifff113/The-Boss/pull/51) at `c47cec5825e96dcd46efe0a30517a6bb30d75307`. The smoke change is fine. It waits until the bar has the focus again after setup closes, and every check stays. It fits the likely cause. Only repeated hosted runs can show that the failure is gone.
 
-[All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53231904782/attempts/1) at this revision, and a second pass was requested.
+[All four jobs passed twice](https://github.com/asifff113/The-Boss/actions/runs/53231904782) at this revision.
 
 **Add the step 10 wait below.** The [earlier failure](https://github.com/asifff113/The-Boss/actions/runs/53228099260/job/164834520854) shows the gap. The count was 10 after step 10, and steps 3 to 9 already make 10. So step 10 cancelled before its scroll began. This revision doesn’t have it, so R2 still holds the merge. Push it on its own, then two green runs on that revision are enough.
 
