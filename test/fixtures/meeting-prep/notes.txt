@@ -1,0 +1,14 @@
+# Fictional notes for the design review. Nobody real is named here.
+meeting: Design review
+attendees: Ana Ruiz, Ben Okafor, Cara Singh
+topic: What changed since the last review
+topic: Open risks in the rollout plan
+topic: Budget for the next quarter
+question: Do we still need the second staging server?
+question: Who signs off the rollout?
+doc: Agenda 2026 -> docs/agenda-2026.md
+action: Draft the budget | owner: Ana Ruiz | due: 6 Mar 2026
+action: Confirm the venue | owner: Cara Singh | due: 2026-03-11
+action: Update the timeline | due: 2026-03-13
+action: Circulate the notes | owner: Dee Patel | due: next Friday
+discussion: Ana said the staging server is slow.

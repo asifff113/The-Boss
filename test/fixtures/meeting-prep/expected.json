@@ -1,0 +1,136 @@
+{
+  "event": {
+    "uid": "ev-design-1",
+    "summary": "Design review",
+    "location": "Room 2",
+    "organizer": "Ana Ruiz",
+    "date": "2026-03-06",
+    "time": "09:00",
+    "allDay": false,
+    "attendees": [
+      {
+        "name": "Ana Ruiz",
+        "email": "ana.ruiz@example.invalid",
+        "required": true,
+        "unnamed": false
+      },
+      {
+        "name": "Ben Okafor",
+        "email": "ben.okafor@example.invalid",
+        "required": true,
+        "unnamed": false
+      },
+      {
+        "name": "sam.li",
+        "email": "sam.li@example.invalid",
+        "required": false,
+        "unnamed": true
+      }
+    ]
+  },
+  "subject": "Design review",
+  "agenda": [
+    "What changed since the last review",
+    "Open risks in the rollout plan",
+    "Budget for the next quarter",
+    "Decisions, owners and due dates"
+  ],
+  "openQuestions": [
+    "Do we still need the second staging server?",
+    "Who signs off the rollout?",
+    "Who owns: Update the timeline",
+    "Is Cara Singh joining? They own: Confirm the venue",
+    "Is Dee Patel joining? They own: Circulate the notes"
+  ],
+  "documents": [
+    { "title": "Agenda 2026", "reference": "docs/agenda-2026.md" },
+    { "title": "brief.pdf", "reference": "docs/brief.pdf" }
+  ],
+  "missingAttendees": ["Cara Singh"],
+  "unknownOwners": ["Cara Singh", "Dee Patel"],
+  "conflicts": [
+    {
+      "kind": "overlap",
+      "a": "ev-design-1",
+      "b": "ev-budget-1",
+      "date": "2026-03-06",
+      "minutes": 30,
+      "shared": ["Ana Ruiz"]
+    },
+    {
+      "kind": "rescheduled",
+      "a": "ev-design-1",
+      "b": "ev-design-2",
+      "dates": ["2026-03-06", "2026-03-09"],
+      "shared": ["Ana Ruiz", "Ben Okafor"]
+    }
+  ],
+  "problems": [{ "reason": "no start date" }, { "reason": "no summary" }],
+  "drafts": [
+    {
+      "id": "draft-1",
+      "action": "Draft the budget",
+      "subject": "Follow-up: Draft the budget",
+      "to": ["ana.ruiz@example.invalid"],
+      "owner": "Ana Ruiz",
+      "due": "2026-03-06",
+      "needsOwner": false,
+      "needsDue": false,
+      "state": "draft",
+      "sent": false
+    },
+    {
+      "id": "draft-2",
+      "action": "Confirm the venue",
+      "subject": "Follow-up: Confirm the venue",
+      "to": [],
+      "owner": null,
+      "due": "2026-03-11",
+      "needsOwner": true,
+      "needsDue": false,
+      "state": "draft",
+      "sent": false
+    },
+    {
+      "id": "draft-3",
+      "action": "Update the timeline",
+      "subject": "Follow-up: Update the timeline",
+      "to": [],
+      "owner": null,
+      "due": "2026-03-13",
+      "needsOwner": true,
+      "needsDue": false,
+      "state": "draft",
+      "sent": false
+    },
+    {
+      "id": "draft-4",
+      "action": "Circulate the notes",
+      "subject": "Follow-up: Circulate the notes",
+      "to": [],
+      "owner": null,
+      "due": null,
+      "needsOwner": true,
+      "needsDue": true,
+      "state": "draft",
+      "sent": false
+    }
+  ],
+  "unresolvedOwners": [
+    {
+      "action": "Confirm the venue",
+      "owner": "Cara Singh",
+      "reason": "unknown-owner"
+    },
+    {
+      "action": "Update the timeline",
+      "owner": "",
+      "reason": "missing-owner"
+    },
+    {
+      "action": "Circulate the notes",
+      "owner": "Dee Patel",
+      "reason": "unknown-owner"
+    }
+  ]
+}

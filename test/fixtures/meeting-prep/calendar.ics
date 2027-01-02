@@ -1,0 +1,46 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//TB test fixture//EN
+BEGIN:VEVENT
+UID:ev-design-1
+SUMMARY:Design review
+LOCATION:Room 2
+DTSTART:20260306T090000
+DTEND:20260306T100000
+ORGANIZER;CN=Ana Ruiz:mailto:ana.ruiz@example.invalid
+ATTENDEE;CN=Ana Ruiz;ROLE=REQ-PARTICIPANT:mailto:ana.ruiz@example.invalid
+ATTENDEE;CN=Ben Okafor;ROLE=REQ-PARTICIPANT:mailto:ben.okafor@example.inval
+ id
+ATTENDEE;ROLE=OPT-PARTICIPANT:mailto:sam.li@example.invalid
+ATTACH;FILENAME=brief.pdf:docs/brief.pdf
+END:VEVENT
+BEGIN:VEVENT
+UID:ev-budget-1
+SUMMARY:Budget sync
+DTSTART:20260306T093000
+DTEND:20260306T103000
+ATTENDEE;CN=Ana Ruiz:mailto:ana.ruiz@example.invalid
+ATTENDEE;CN=Cy Vance:mailto:cy.vance@example.invalid
+END:VEVENT
+BEGIN:VEVENT
+UID:ev-design-2
+SUMMARY:Design review
+DTSTART:20260309T140000
+DTEND:20260309T150000
+ATTENDEE;CN=Ana Ruiz:mailto:ana.ruiz@example.invalid
+ATTENDEE;CN=Ben Okafor:mailto:ben.okafor@example.invalid
+END:VEVENT
+BEGIN:VEVENT
+UID:ev-undated
+SUMMARY:Placeholder
+END:VEVENT
+BEGIN:VEVENT
+UID:ev-nameless
+DTSTART:20260310T080000
+END:VEVENT
+BEGIN:VEVENT
+UID:ev-allday
+SUMMARY:Company holiday
+DTSTART;VALUE=DATE:20260312
+END:VEVENT
+END:VCALENDAR
