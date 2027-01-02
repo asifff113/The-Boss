@@ -117,27 +117,60 @@ function groupKey(route, run) {
   return route + " " + run;
 }
 
+// Two observations of the same trial in the same run mode are the same
+// measurement only when every reported value matches. Anything else is a
+// conflict that must stay visible instead of being averaged away.
+function measurementKey(row) {
+  return JSON.stringify([
+    row.outcome,
+    row.totalMs,
+    row.userWaitMs,
+    row.machineWaitMs,
+    row.costUsd,
+    row.wrongAction,
+    row.skipped,
+    ...phases.map((phase) => (phase in row ? row[phase] : null)),
+  ]);
+}
+
 function pairRoute(observed) {
-  const seen = { cold: new Map(), warm: new Map() };
+  const first = { cold: new Map(), warm: new Map() };
+  const counts = { cold: new Map(), warm: new Map() };
+  const conflicting = { cold: new Set(), warm: new Set() };
   let duplicateObservations = 0;
+  let conflictingObservations = 0;
   for (const run of runModes) {
     const group = observed[run];
     if (!group) continue;
     for (const row of group) {
-      const count = seen[run].get(row.trialId) || 0;
-      if (count) duplicateObservations += 1;
-      seen[run].set(row.trialId, count + 1);
+      const key = measurementKey(row);
+      const seenRow = first[run].get(row.trialId);
+      counts[run].set(row.trialId, (counts[run].get(row.trialId) || 0) + 1);
+      if (seenRow === undefined) {
+        first[run].set(row.trialId, { row: row, key: key });
+        continue;
+      }
+      duplicateObservations += 1;
+      if (seenRow.key !== key) {
+        conflictingObservations += 1;
+        conflicting[run].add(row.trialId);
+      }
     }
   }
-  const coldIds = seen.cold;
-  const warmIds = seen.warm;
+  const coldIds = counts.cold;
+  const warmIds = counts.warm;
   let pairs = 0;
   let unmatchedObservations = 0;
+  // One observation per mode per matched ID: the first one recorded, so a
+  // later repeat cannot move a reported statistic.
+  const pairedRows = { cold: [], warm: [] };
   for (const id of new Set([...coldIds.keys(), ...warmIds.keys()])) {
     const inCold = coldIds.has(id);
     const inWarm = warmIds.has(id);
     if (inCold && inWarm) {
       pairs += 1;
+      pairedRows.cold.push(first.cold.get(id).row);
+      pairedRows.warm.push(first.warm.get(id).row);
       continue;
     }
     unmatchedObservations +=
@@ -146,8 +179,41 @@ function pairRoute(observed) {
   return {
     pairs: pairs,
     duplicateObservations: duplicateObservations,
+    conflictingObservations: conflictingObservations,
+    conflictingTrialIds: {
+      cold: [...conflicting.cold].sort(),
+      warm: [...conflicting.warm].sort(),
+    },
     unmatchedObservations: unmatchedObservations,
+    pairedRows: pairedRows,
   };
+}
+
+function bucketFor(route, group) {
+  const bucket = {
+    samples: group.length,
+    failures: group.filter((row) => row.outcome !== "finished").length,
+    wrongActions: group.filter((row) => row.wrongAction).length,
+    costUsd:
+      Math.round(group.reduce((sum, row) => sum + row.costUsd, 0) * 1e6) / 1e6,
+    totalMs: stats(group.map((row) => row.totalMs)),
+    userWaitMs: stats(group.map((row) => row.userWaitMs)),
+    machineWaitMs: stats(group.map((row) => row.machineWaitMs)),
+  };
+  for (const phase of phases) {
+    const phaseStats = stats(
+      group.filter((row) => phase in row).map((row) => row[phase]),
+    );
+    if (phaseStats) bucket[phase] = phaseStats;
+  }
+  const skippedCounts = {};
+  for (const phase of phases) {
+    const count = group.filter((row) => row.skipped.includes(phase)).length;
+    if (count) skippedCounts[phase] = count;
+  }
+  if (Object.keys(skippedCounts).length) bucket.skipped = skippedCounts;
+  if (screenRequired[route] !== true) bucket.screenOptional = true;
+  return bucket;
 }
 
 function summarize(rows, options) {
@@ -182,38 +248,22 @@ function summarize(rows, options) {
       const group = groups.get(groupKey(route, run)) || [];
       if (!group.length) continue;
       observed[run] = group;
-      const bucket = {
-        samples: group.length,
-        failures: group.filter((row) => row.outcome !== "finished").length,
-        wrongActions: group.filter((row) => row.wrongAction).length,
-        costUsd:
-          Math.round(group.reduce((sum, row) => sum + row.costUsd, 0) * 1e6) /
-          1e6,
-        totalMs: stats(group.map((row) => row.totalMs)),
-        userWaitMs: stats(group.map((row) => row.userWaitMs)),
-        machineWaitMs: stats(group.map((row) => row.machineWaitMs)),
-      };
-      for (const phase of phases) {
-        const phaseStats = stats(
-          group.filter((row) => phase in row).map((row) => row[phase]),
-        );
-        if (phaseStats) bucket[phase] = phaseStats;
-      }
-      const skippedCounts = {};
-      for (const phase of phases) {
-        const count = group.filter((row) => row.skipped.includes(phase)).length;
-        if (count) skippedCounts[phase] = count;
-      }
-      if (Object.keys(skippedCounts).length) bucket.skipped = skippedCounts;
-      if (screenRequired[route] !== true) bucket.screenOptional = true;
-      entry[run] = bucket;
+      entry[run] = bucketFor(route, group);
     }
     const pairing = pairRoute(observed);
+    const { pairedRows, ...pairingCounts } = pairing;
     if (Object.keys(entry).length) {
       summary.routes[route] = {
         ...entry,
-        pairing: { ...pairing, required: minimumPairs },
+        pairing: { ...pairingCounts, required: minimumPairs },
       };
+      if (pairing.pairs) {
+        summary.routes[route].paired = {
+          pairs: pairing.pairs,
+          cold: bucketFor(route, pairedRows.cold),
+          warm: bucketFor(route, pairedRows.warm),
+        };
+      }
     }
     if (pairing.pairs < minimumPairs) {
       summary.coverage.push({
@@ -221,6 +271,7 @@ function summarize(rows, options) {
         pairs: pairing.pairs,
         required: minimumPairs,
         duplicateObservations: pairing.duplicateObservations,
+        conflictingObservations: pairing.conflictingObservations,
         unmatchedObservations: pairing.unmatchedObservations,
       });
     }
