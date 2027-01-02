@@ -15,6 +15,7 @@ function row(overrides) {
     type,
     route: "model-request",
     run: "warm",
+    trialId: "model-request-0000",
     outcome: "finished",
     totalMs: 100,
     userWaitMs: 10,
@@ -204,4 +205,215 @@ test("a route with no rows is absent and left in coverage", () => {
     summary.coverage.some((entry) => entry.route === "workflow-replay"),
     true,
   );
+});
+
+test("coverage counts distinct matched cold and warm trial IDs", () => {
+  const summary = summarize(buildRows(30));
+  assert.equal(summary.complete, true);
+  for (const route of routes) {
+    assert.deepEqual(summary.routes[route].pairing, {
+      pairs: 30,
+      duplicateObservations: 0,
+      conflictingObservations: 0,
+      conflictingTrialIds: { cold: [], warm: [] },
+      unmatchedObservations: 0,
+      required: 30,
+    });
+  }
+});
+
+test("one repeated pair does not reach the 30-pair requirement", () => {
+  const rows = buildRows(1).flatMap((single) => Array(30).fill(single));
+  const summary = summarize(rows);
+  assert.equal(summary.complete, false);
+  for (const route of routes) {
+    const entry = summary.coverage.find((item) => item.route === route);
+    assert.equal(entry.pairs, 1);
+    assert.equal(entry.required, 30);
+    assert.equal(entry.duplicateObservations, 58);
+    assert.equal(entry.unmatchedObservations, 0);
+  }
+});
+
+test("29 distinct pairs are incomplete and 30 distinct pairs are complete", () => {
+  const incomplete = summarize(buildRows(29));
+  assert.equal(incomplete.complete, false);
+  for (const route of routes) {
+    assert.equal(
+      incomplete.coverage.find((item) => item.route === route).pairs,
+      29,
+    );
+  }
+  assert.equal(summarize(buildRows(30)).complete, true);
+});
+
+test("cold and warm rows with disjoint IDs are not pairs", () => {
+  const rows = buildRows(30).map((single) => ({
+    ...single,
+    trialId: single.trialId + "-" + single.run,
+  }));
+  const summary = summarize(rows);
+  assert.equal(summary.complete, false);
+  for (const route of routes) {
+    const entry = summary.coverage.find((item) => item.route === route);
+    assert.equal(entry.pairs, 0);
+    assert.equal(entry.unmatchedObservations, 60);
+    assert.equal(entry.duplicateObservations, 0);
+  }
+});
+
+test("an unmatched observation is reported without being paired", () => {
+  const rows = buildRows(30);
+  const extra = {
+    ...buildRows(30).find(
+      (single) => single.route === "model-request" && single.run === "warm",
+    ),
+    trialId: "model-request-9999",
+  };
+  const summary = summarize([...rows, extra]);
+  const entry = summary.routes["model-request"].pairing;
+  assert.equal(entry.pairs, 30);
+  assert.equal(entry.unmatchedObservations, 1);
+  assert.equal(summary.complete, true);
+});
+
+test("a non-boolean wrongAction flag is rejected, never counted as false", () => {
+  const summary = summarize([
+    row({ wrongAction: "true" }),
+    row({ trialId: "model-request-0001", wrongAction: 1 }),
+    row({ trialId: "model-request-0002", wrongAction: undefined }),
+    row({ trialId: "model-request-0003" }),
+  ]);
+  assert.deepEqual(summary.rejected, { "invalid-wrongAction": 3 });
+  assert.equal(summary.rejectedRows, 3);
+  assert.equal(summary.routes["model-request"].warm.wrongActions, 0);
+  assert.equal(summary.routes["model-request"].warm.samples, 1);
+});
+
+test("a phase marked both measured and skipped is rejected", () => {
+  assert.deepEqual(normalize(row({ skipped: ["intentMs"] })), {
+    error: "measured-and-skipped-intentMs",
+  });
+  const summary = summarize([row({ skipped: ["intentMs"] })]);
+  assert.deepEqual(summary.rejected, { "measured-and-skipped-intentMs": 1 });
+  assert.equal(summary.rejectedRows, 1);
+  assert.equal("model-request" in summary.routes, false);
+});
+
+test("a duplicate or unknown skipped phase is rejected", () => {
+  assert.deepEqual(normalize(row({ skipped: ["screenMs", "screenMs"] })), {
+    error: "duplicate-skipped-phase",
+  });
+});
+
+test("a trial ID must be a short content-free label", () => {
+  assert.deepEqual(normalize({ ...row(), trialId: undefined }), {
+    error: "invalid-trialId",
+  });
+  assert.deepEqual(normalize({ ...row(), trialId: 7 }), {
+    error: "invalid-trialId",
+  });
+  assert.deepEqual(normalize({ ...row(), trialId: "a".repeat(33) }), {
+    error: "invalid-trialId",
+  });
+  assert.deepEqual(normalize({ ...row(), trialId: "open the invoice" }), {
+    error: "invalid-trialId",
+  });
+  assert.equal(normalize({ ...row(), trialId: "trial_01-A" }).error, undefined);
+});
+
+// Paired statistics must describe one observation per mode per matched ID, so
+// a repeated or extra row cannot move a reported number.
+test("repeated observations of a paired trial do not change paired metrics", () => {
+  const rows = buildRows(30);
+  const first = rows.find(
+    (row) => row.route === "model-request" && row.run === "warm",
+  );
+  const base = summarize(rows).routes["model-request"].paired.warm;
+  const repeated = Array.from({ length: 40 }, () => ({
+    ...first,
+    wrongAction: true,
+  }));
+  const route = summarize([...rows, ...repeated]).routes["model-request"];
+
+  assert.deepEqual(route.paired.warm, base);
+  // The raw bucket still shows every accepted row, so nothing disappears.
+  assert.equal(route.warm.samples, 70);
+  assert.equal(route.warm.wrongActions, 42);
+  assert.equal(route.warm.costUsd, 0.07);
+  assert.equal(route.pairing.pairs, 30);
+  assert.equal(route.pairing.duplicateObservations, 40);
+  assert.equal(route.pairing.conflictingObservations, 40);
+  assert.deepEqual(route.pairing.conflictingTrialIds, {
+    cold: [],
+    warm: ["model-request-0000"],
+  });
+});
+
+test("unmatched observations do not change paired metrics", () => {
+  const rows = buildRows(30);
+  const first = rows.find(
+    (row) => row.route === "model-request" && row.run === "warm",
+  );
+  const base = summarize(rows).routes["model-request"].paired.warm;
+  const extra = Array.from({ length: 2 }, (unused, index) => ({
+    ...first,
+    trialId: "warm-only-" + index,
+    totalMs: 9000,
+    finalResultMs: 9000,
+    machineWaitMs: 8980,
+  }));
+  const route = summarize([...rows, ...extra]).routes["model-request"];
+
+  assert.deepEqual(route.paired.warm, base);
+  assert.equal(route.paired.warm.totalMs.p95, 210);
+  assert.equal(route.pairing.pairs, 30);
+  assert.equal(route.pairing.unmatchedObservations, 2);
+  assert.equal(route.warm.samples, 32);
+});
+
+test("a conflicting duplicate is flagged and cannot move a paired metric", () => {
+  const rows = buildRows(30);
+  const first = rows.find(
+    (row) => row.route === "model-request" && row.run === "warm",
+  );
+  const base = summarize(rows).routes["model-request"].paired.warm;
+  const route = summarize([
+    ...rows,
+    { ...first, totalMs: 9000, finalResultMs: 9000, machineWaitMs: 8980 },
+  ]).routes["model-request"];
+
+  assert.deepEqual(route.paired.warm, base);
+  assert.equal(route.pairing.conflictingObservations, 1);
+  assert.deepEqual(route.pairing.conflictingTrialIds, {
+    cold: [],
+    warm: ["model-request-0000"],
+  });
+  // The conflicting row is still counted in the raw bucket.
+  assert.equal(route.warm.samples, 31);
+});
+
+test("an identical repeat is a duplicate but not a conflict", () => {
+  const rows = buildRows(30);
+  const first = rows.find(
+    (row) => row.route === "model-request" && row.run === "warm",
+  );
+  const route = summarize([...rows, { ...first }]).routes["model-request"];
+
+  assert.equal(route.pairing.duplicateObservations, 1);
+  assert.equal(route.pairing.conflictingObservations, 0);
+  assert.deepEqual(route.pairing.conflictingTrialIds, { cold: [], warm: [] });
+});
+
+test("paired metrics cover every route and match the single-pair sample", () => {
+  const summary = summarize(buildRows(30));
+  assert.equal(summary.complete, true);
+  for (const route of routes) {
+    const entry = summary.routes[route];
+    assert.equal(entry.paired.pairs, 30);
+    assert.equal(entry.paired.cold.samples, 30);
+    assert.equal(entry.paired.warm.samples, 30);
+    assert.deepEqual(entry.paired.cold.totalMs, entry.cold.totalMs);
+    assert.deepEqual(entry.paired.warm.totalMs, entry.warm.totalMs);
+  }
 });

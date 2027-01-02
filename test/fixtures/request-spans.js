@@ -11,6 +11,8 @@ function buildRow(route, run, index) {
     type,
     route,
     run,
+    // Content-free trial label that pairs a cold run with its warm run.
+    trialId: route + "-" + String(index).padStart(4, "0"),
     outcome: index % 20 === 19 ? "failed" : "finished",
     totalMs,
     userWaitMs: route === "model-request" ? 10 : 0,
