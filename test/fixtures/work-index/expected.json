@@ -1,0 +1,60 @@
+{
+  "invoice": [
+    { "id": "harbor-invoice-1", "score": 7, "state": "present" },
+    { "id": "harbor-invoice-2", "score": 5, "state": "present" },
+    { "id": "ledger-invoice-1", "score": 5, "state": "present" },
+    { "id": "ledger-invoice-0", "score": 5, "state": "present" }
+  ],
+  "march invoice harbor": [
+    { "id": "harbor-invoice-1", "score": 18, "state": "present" },
+    { "id": "harbor-invoice-2", "score": 12, "state": "present" }
+  ],
+  "old invoice": [
+    { "id": "ledger-invoice-1", "score": 10, "state": "present" },
+    { "id": "ledger-invoice-0", "score": 10, "state": "present" }
+  ],
+  "invoice ledger": [
+    { "id": "ledger-invoice-1", "score": 8, "state": "present" },
+    { "id": "ledger-invoice-0", "score": 8, "state": "present" }
+  ],
+  "report": [{ "id": "harbor-report-1", "score": 5, "state": "present" }],
+  "tax": [
+    { "id": "harbor-invoice-2", "score": 1, "state": "present" },
+    { "id": "harbor-invoice-1", "score": 1, "state": "present" }
+  ],
+  "in": [],
+  "afterReconcile": [
+    { "id": "harbor-invoice-1", "score": 7, "state": "present" },
+    { "id": "harbor-invoice-2", "score": 5, "state": "moved" },
+    { "id": "ledger-invoice-1", "score": 5, "state": "missing" },
+    { "id": "ledger-invoice-0", "score": 5, "state": "present" }
+  ],
+  "whatChanged": {
+    "previous": "harbor-invoice-1",
+    "current": "harbor-invoice-2",
+    "added": ["Tax 150", "Due 2026-04-30"],
+    "removed": ["Tax 120", "Due 2026-03-31"],
+    "titleChanged": false,
+    "summaryChanged": true,
+    "pathChanged": true
+  },
+  "yesterday": {
+    "previous": "harbor-invoice-1",
+    "current": "harbor-invoice-2",
+    "added": ["Tax 150", "Due 2026-04-30"],
+    "removed": ["Tax 120", "Due 2026-03-31"],
+    "yesterday": "2026-03-02",
+    "today": "2026-03-03"
+  },
+  "reconcile": {
+    "moved": ["harbor-invoice-2"],
+    "missing": ["ledger-invoice-1"],
+    "present": ["harbor-invoice-1", "ledger-invoice-0", "harbor-report-1"],
+    "movedPath": "archive/2026-03-03-invoice.txt",
+    "previousPaths": ["harbor/2026-03-03-invoice.txt"]
+  },
+  "prune": ["ledger-invoice-0"],
+  "exclude": ["ledger-invoice-1", "ledger-invoice-0"],
+  "refused": ["screen", "keystrokes", "audio"],
+  "dropped": ["notes"]
+}
