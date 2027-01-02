@@ -1,0 +1,55 @@
+{
+  "revision": "b3e9f41abe9f75021fd81986d7fe6f5fecfc91e0751af257835dfe577ad78af6",
+  "markdown": "# TB task package / TB-34\n\n- Task: TB-34\n- Package revision: b3e9f41abe9f75021fd81986d7fe6f5fecfc91e0751af257835dfe577ad78af6\n- Branch: test/tb-34-handoff-package\n- Base commit: a60ed529bd83658ae7c4b745998601900c0e7c8b\n\n## Goal\n\nHand a task package to another machine and check the result.\n\n## Accepted context\n\n- Base is v0.9.48 at a60ed529.\n- Node 24 and built-ins only.\n\n## Exclusions\n\n- No network, no second device, no credentials.\n\n## Tests\n\n- node --test test/task-handoff.test.js -> exit 0, failed 0\n\n## Expected evidence\n\n- task\n- revision\n- agent\n- sequence\n- branch\n- baseSha\n- headSha\n- files\n- tests\n",
+  "secrets": {
+    "credential": ["credential"],
+    "path": ["path"],
+    "account": ["account"],
+    "mixed": ["credential", "path", "account"]
+  },
+  "secretSamples": {
+    "credential": [
+      "api_key: abcdefghijklmnop",
+      "token=abcdefghijklmnop",
+      "Authorization: Bearer abcdefghijklmnopqrst",
+      "ghp_abcdefghijklmnopqrstuvwx",
+      "sk-abcdefghijklmnopqrst",
+      "AKIAABCDEFGHIJKLMNOP",
+      "-----BEGIN RSA PRIVATE KEY-----"
+    ],
+    "path": [
+      "C:\\Users\\Someone\\Pictures",
+      "\\\\laptop\\Users\\Someone\\Desktop",
+      "/home/someone/Documents",
+      "/Users/someone/Documents"
+    ],
+    "account": ["someone@example.com"],
+    "mixed": [
+      "token: abcdefghijklmnop from someone@example.com in /home/someone"
+    ]
+  },
+  "secretFields": {
+    "goal": "Send the token: abcdefghijklmnop to the other laptop.",
+    "context": "Reply to someone@example.com with the result.",
+    "exclusions": "Never open C:\\Users\\Someone\\Documents."
+  },
+  "exports": [
+    "BAD_PACKAGE",
+    "BAD_RESULT",
+    "PACKAGE_REVISION",
+    "TRANSPORT_DISABLED",
+    "UNKNOWN_RESULT",
+    "createIntake",
+    "createPackage",
+    "createTransport",
+    "delegate",
+    "findSecrets",
+    "packageRevision",
+    "parsePackage",
+    "parseResult",
+    "readPackage",
+    "sha256",
+    "toMarkdown",
+    "writePackage"
+  ]
+}
