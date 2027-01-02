@@ -1,0 +1,13 @@
+# TB-13 · Independent R1 review
+
+**Changes needed** · [#50](https://github.com/asifff113/The-Boss/pull/50) · `feat/tb-13-text-desktop` · `808a94d231c2fc16107ecb4bceb2c3e436ed9c2f` · B owns fixes.
+
+I ran eight isolated Node 24 probes with mocked accessibility, capture, approval and dispatch. I bypassed local command and recording detection. No real screen, input or provider was used.
+
+1. [Final target check](https://github.com/asifff113/The-Boss/blob/808a94d231c2fc16107ecb4bceb2c3e436ed9c2f/app/text-desktop.js#L457-L520) and [dispatch](https://github.com/asifff113/The-Boss/blob/808a94d231c2fc16107ecb4bceb2c3e436ed9c2f/app/text-desktop.js#L815-L838). Require approval on window A. During the second asynchronous inspection, switch foreground to B while returning the valid control from A. One click reached dispatch with B active. Switching before the second check or aborting during inspection correctly prevented input. Recheck focus after inspection and bind dispatch to the original window.
+2. [Identity](https://github.com/asifff113/The-Boss/blob/808a94d231c2fc16107ecb4bceb2c3e436ed9c2f/app/text-desktop.js#L236-L248). Give two Save buttons distinct Alpha and Beta groups. Approve Alpha, then have inspection return Beta with the same ID, label and geometry. One click still reached dispatch, just like the unchanged control. Recheck the distinguishing group and uniqueness.
+3. [Crop gate](https://github.com/asifff113/The-Boss/blob/808a94d231c2fc16107ecb4bceb2c3e436ed9c2f/app/text-desktop.js#L859-L912). With only those labeled buttons and route approval, request an unrelated 100×100 box at (600,600). Capture and vision callbacks both ran with image capability omitted and with it tested. Denying approval stopped both. Require a tested route and bind the crop to an unresolved region before capture.
+
+Add zero-dispatch and zero-capture regressions. The benchmark estimates cost and time. Runtime integration and actual savings remain unverified.
+
+[CI](https://github.com/asifff113/The-Boss/actions/runs/53218447163) passed Windows. Ubuntu, macOS and two-screen failures also occur on [main](https://github.com/asifff113/The-Boss/actions/runs/53218206337).
