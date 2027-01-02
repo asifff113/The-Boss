@@ -90,11 +90,15 @@ Every event has `{ type, projectId, by, at }`, where `by` is `"person"` or `"run
 | `accept` | Person | `attemptId`, `kind` | `submitted`, `collected` stay |
 | `collect` | Either | `attemptId`, `result: { ref, sha256, bytes }` | `submitted` → `collected` |
 | `verify` | Either | `attemptId` | `collected` → `verified` |
-| `pause` / `resume` | Either / person | No row | Stops or allows new sends. Reading and local work go on |
+| `pause` | Either | No row | Stops new sends and adds 1 to `state.pauses`. Reading and local work go on |
+| `resume` | Person | No row. `pause` | Allows new sends again |
 
 To stop a project, apply `pause`, then `cancel` to each unfinished revision. Any other pair is refused. `TRANSITIONS` in the module holds the same table.
 
+- **Resume answers one Pause.** Its `pause` is the `state.pauses` that the person was looking at when they chose Resume. Keep that number with the button. Never fill it in from the newest state when the event arrives. A Resume for an earlier Pause is refused as `stale_pause`, and a repeat of one that worked as `duplicate`. The count is saved and `at` is never compared, so this also holds after a reload and when two events have the same time.
+- **Pause is never refused as old or repeated.** Each one counts, also while the project is paused, so a Resume made before it no longer fits. A Pause that arrives late can only stop TB. The person then has to resume again.
 - **Proof** is a `providerReceipt` or a `messageIdentity`. The ID must belong to that one message or job, not to the thread. If it’s over 256 characters, use its hash. A model’s claim, elapsed time and a visible change are refused as `not_proof`.
+- **One proof confirms one attempt.** The same kind and ID can’t appear twice for one `identifier` and `account`, in any row, revision or attempt. It’s refused as `proof_in_use`, by `apply` for a new proof and by `load` and `serialize` for a saved one. Another account or destination may use the same ID.
 - **Late events** go to the revision and attempt they name, never to a newer one. A repeat is refused as `duplicate`. A different receipt or answer for the same attempt is a conflict, and the first stays.
 - **A receipt after “not sent”** puts the row back to `submitted` if the next send hasn’t started. If it has, both stay on record.
 - **“Not sent” lets TB send again** under the same approval. Say so where the person answers.
@@ -138,6 +142,10 @@ To stop a project, apply `pause`, then `cancel` to each unfinished revision. Any
 
 `reconcile` and `collect` only read or work locally. The runner can use the same answers while it runs.
 
+### State saved by version 1
+
+`state.version` is now 2. Version 1, the first draft of this contract, had no `pauses` and let one saved proof confirm two attempts. `load` refuses it as `unknown_version` and changes nothing. There is no conversion, because the app has never saved a research project. Events made for version 1 don’t carry over either. A `resume` without `pause` is refused as `invalid_event`.
+
 ## Save before you send
 
 1. Check the account, bot, thread and mode. Read the prompt text and fingerprint it.
@@ -157,6 +165,7 @@ Save every answer from the person before acting on it. Save the answer’s text 
 ## Not covered
 
 - Storing the state, prompts, answers and files, and encrypting them. The loader finds broken or impossible state. It can’t detect an edit that is consistent, or an older file put back.
+- Repeats of other answers from the person. `unblock` doesn’t name the block it answers, and `accept` doesn’t name the value that was seen. An old one that arrives late can lift a later `block` or accept a later value. Until they’re bound like `resume`, the caller must drop an answer that was made on an older view.
 - Reading PDFs, output formats, changing the order of rows, and adding or removing rows after `create`.
 - Progress shown to the person, adapters, costs, time limits and remote cancelling.
 - The fixture’s `planRevision`, which counts reviews of the whole plan. Compare ledgers by row and row revision.

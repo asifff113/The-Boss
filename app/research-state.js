@@ -7,7 +7,9 @@
 // look, and it may ask, but it never sends that prompt again.
 const { createHash } = require("node:crypto");
 
-const VERSION = 1;
+// 2 counts the Pauses. Nothing was ever saved as 1 outside the tests, so 1 is
+// refused instead of guessing which Resume it was waiting for.
+const VERSION = 2;
 const LIMITS = {
   bytes: 4 * 1024 * 1024,
   rows: 40,
@@ -196,6 +198,9 @@ const checkState = record({
   projectId: id,
   createdAt: whole(0),
   paused: flag,
+  // How many times the project was paused. The last one is the Pause in force,
+  // and only a Resume that names it ends it.
+  pauses: whole(0),
   maxUnresolved: whole(1, LIMITS.unresolved),
   rows: list(
     record({
@@ -378,11 +383,34 @@ function consistent(state, row, rev) {
   return at !== "verified" || gap(rev) === null;
 }
 
+// The same message can't prove two submissions to one destination and account.
+// Returns the later row, for a new proof and for a saved one alike.
+function repeatedProof(rows) {
+  const used = new Set();
+  for (const row of rows)
+    for (const { content, attempts } of row.revisions)
+      for (const attempt of attempts)
+        for (const kind of PROOFS) {
+          if (!attempt[kind]) continue;
+          const { identifier, account } = content;
+          const key = JSON.stringify([
+            identifier,
+            account,
+            kind,
+            attempt[kind],
+          ]);
+          if (used.has(key)) return row.rowId;
+          used.add(key);
+        }
+  return null;
+}
+
 // The first reason this can't be a project, or null.
 function problem(state) {
   const where = checkState(state, "state");
   if (where) return { reason: "invalid_field", where };
   const broken = (at) => ({ reason: "inconsistent", where: at });
+  if (state.paused && !state.pauses) return broken("state.paused");
   const attempts = new Set();
   let revisions = 0;
   for (const [index, row] of state.rows.entries()) {
@@ -404,6 +432,8 @@ function problem(state) {
     return { reason: "too_many_revisions", where: "state.rows" };
   const graph = graphProblem(state.rows);
   if (graph) return graph;
+  const repeated = repeatedProof(state.rows);
+  if (repeated) return { reason: "proof_in_use", where: repeated };
   for (const row of state.rows)
     for (const rev of row.revisions)
       if (!consistent(state, row, rev))
@@ -474,6 +504,7 @@ function create(input) {
     projectId: given.projectId,
     createdAt: given.at,
     paused: false,
+    pauses: 0,
     maxUnresolved: given.maxUnresolved ?? 1,
     rows: given.rows
       .sort((a, b) => a.order - b.order)
@@ -743,18 +774,6 @@ const handlers = {
   },
 };
 
-// The same message can't prove two submissions to one destination.
-const usedElsewhere = (state, rev, attempt, { kind, id: proof }) =>
-  state.rows
-    .flatMap((row) => row.revisions)
-    .filter(
-      ({ content }) =>
-        content.identifier === rev.content.identifier &&
-        content.account === rev.content.account,
-    )
-    .flatMap((item) => item.attempts)
-    .some((other) => other !== attempt && other[kind] === proof);
-
 // Returns { ok: true, state } with a new state, or { ok: false, reason, state }
 // with the very same state that came in.
 function apply(state, input) {
@@ -762,8 +781,7 @@ function apply(state, input) {
   const event = plain(input);
   if (!isObject(event)) return refuse("invalid_event");
   const { type } = event;
-  const aboutProject = projectEvents.has(type);
-  if (!aboutProject && !Object.hasOwn(TRANSITIONS, type))
+  if (!projectEvents.has(type) && !Object.hasOwn(TRANSITIONS, type))
     return refuse("unknown_event");
   if (event.projectId !== state.projectId) return refuse("other_project");
   if (event.by !== "person" && event.by !== "runner")
@@ -773,9 +791,17 @@ function apply(state, input) {
   if (whole(0)(event.at, "at")) return refuse("invalid_event", "at");
 
   const next = structuredClone(state);
-  if (aboutProject) {
-    if (next.paused === (type === "pause")) return refuse("duplicate");
-    next.paused = type === "pause";
+  // Pausing again counts too, so a Resume from before it no longer fits.
+  if (type === "pause") {
+    next.paused = true;
+    next.pauses++;
+    return { ok: true, state: next };
+  }
+  if (type === "resume") {
+    if (whole(0)(event.pause, "pause")) return refuse("invalid_event", "pause");
+    if (event.pause !== next.pauses) return refuse("stale_pause");
+    if (!next.paused) return refuse("duplicate");
+    next.paused = false;
     return { ok: true, state: next };
   }
 
@@ -811,7 +837,6 @@ function apply(state, input) {
       return refuse("not_proof");
     if (attempt[proof.kind] === proof.id) return refuse("duplicate");
     if (attempt[proof.kind]) return refuse("proof_conflict");
-    if (usedElsewhere(next, rev, attempt, proof)) return refuse("proof_in_use");
   }
   if (type === "dispatch" && attempt.effect !== "pending")
     return refuse("already_dispatched");
