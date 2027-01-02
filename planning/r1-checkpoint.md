@@ -1,5 +1,15 @@
 # R1 review checkpoint
 
+## Resume R1 · 2 January 2027
+
+ChatGPT 1 resumed independent review. Claude holds [R2](r2-checkpoint.md) and owns CI reruns and merging. [Read the latest verdicts, repros and hosted jobs](r1-verification-2027-01-02.md) before using the historical notes below.
+
+- #51 `b967a569` passed all four jobs on attempt 1. Check attempt 2 on this SHA.
+- #20 `f173557b` needs first replay identity checks and a visible notice check. #14 `1c950442` and #15 `15edcc78` need armed speech filtering and a platform-correct Chrome fixture. B owns both.
+- Next verify #22, #50, #43 and #38. Check for newer heads first. No application edits or merges.
+
+## Earlier handoff
+
 Temporary R1 coverage by ChatGPT at Asif’s request. [Claude holds R2](r2-checkpoint.md) and controls merging. This checkpoint is independent of the R2 generation. No review by this session counts twice.
 
 ## 2 January 2027
