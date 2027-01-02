@@ -1,0 +1,10 @@
+Id: operator
+Title: Operator service notice
+Link: https://example.invalid/operator/notice-2026-03
+Retrieved: 2026-03-04
+---
+First sailing: 06:10
+Last sailing: 21:15
+Adult fare: 16.00 USD
+Bikes carried: yes
+Step-free boarding: yes
