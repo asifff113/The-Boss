@@ -1,11 +1,13 @@
 # TB worker handoff
 
+For a replacement reviewer and merger use the [R2 takeover prompt](r2-handoff.md). Regular worker pickup does not transfer merge authority.
+
 Give each worker this prompt with its own role. A and B are different Antigravity workspaces. Keep the role when switching models on a machine.
 
 ```text
 You are [worker name] on asifff113/The-Boss. Open
 https://github.com/asifff113/The-Boss/blob/planning/tb-tasks/planning/README.md
-Follow your worker page and current main AGENTS.md. Check live PRs and the most recent checkpoint. Continue the current priority, preserve other agents’ changes and return your SHA, tests, blockers and next step. Only ChatGPT 2 has the separate conditional merge role. No releases or installations.
+Follow your worker page and current main AGENTS.md. Check live PRs and the most recent checkpoint. Continue the current priority, preserve other agents’ changes and return your SHA, tests, blockers and next step. Only the active R2 holder has the separate conditional merge role. No releases or installations.
 ```
 
 - [Antigravity 1 (A)](workers/antigravity-1.md)

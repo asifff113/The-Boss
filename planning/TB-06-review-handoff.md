@@ -1,5 +1,15 @@
 # TB-06 · Follow-up for Claude
 
+## Latest review · Changes needed
+
+Reviewed [#35](https://github.com/asifff113/The-Boss/pull/35) at `b445fc3b5ef206d9798dcec70a7abc1dfede98da`. [Ubuntu CI](https://github.com/asifff113/The-Boss/actions/runs/53223309562/job/164818912052) passed the new target-switch and queue-start regressions. Four unrelated failures match [main](https://github.com/asifff113/The-Boss/actions/runs/53218206337). This is partial evidence. Recheck all jobs before acceptance.
+
+**A full agenda loses its oldest job.** Seed 20 paused jobs p0–p19 plus one active recovered task with verified progress and an approved window. Switch to another foreground window during release. [askForTarget](https://github.com/asifff113/The-Boss/blob/b445fc3b5ef206d9798dcec70a7abc1dfede98da/app/main.js#L1208-L1227) clears active and pauses that task. [Agenda.pause](https://github.com/asifff113/The-Boss/blob/b445fc3b5ef206d9798dcec70a7abc1dfede98da/app/agenda.js#L226-L231) slices to 20. The next saved state loses p0. An isolated Node 24 probe using the actual methods, mock windows and an in-memory save captured 21 IDs before and 20 after. The 19-paused control retained all 20. The approved target was preserved in both cases.
+
+Add a synthetic worker test with normal quit and forced exit at reselection. Preserve every ID, progress, pending effects and order exactly once, retaining the active slot when paused storage is full. Check Dismiss drops only the selected task. Cover the parallel read-only path at line 1187. Coordinate the capacity handling with #26. Do not merely remove the slice because storage also bounds paused jobs. No live input on personal machines.
+
+## Earlier findings · retain as regressions
+
 Continue [PR #35](https://github.com/asifff113/The-Boss/pull/35) in asifff113/The-Boss. R2 reviewed `6b7a5962aeae2528ed4a520d08a9ae7bfcf90592`, which contains [#17](https://github.com/asifff113/The-Boss/pull/17) and carries forward recovery work from [#8](https://github.com/asifff113/The-Boss/pull/8). Check the current head, coordinate with the branch owner and preserve other edits. Reproduce both findings before fixing them.
 
 1. **Window changed before the provider request.** Resume a saved Windows task targeting A. Switch to B during release or the awaited guard.point. In the isolated reproduction, rememberTaskWindow saved B, the provider was asked and the later target check accepted B. Pin the approved identity through all waits. Recheck before screen sharing, provider contact and input. On mismatch pause with A preserved and require explicit reselection. Test ordinary and read-only recovery, plus the existing after-provider switch case. See app/main.js lines 1188–1199 and 6455–6538.

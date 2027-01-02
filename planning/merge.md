@@ -4,7 +4,7 @@
 
 ## Who merges
 
-Asif has delegated conditional merging of the current TB roadmap work to **ChatGPT 2 (R2)**. Only one R2 session should merge at a time. R1 and R2 independently review changes by other authors. Antigravity 1 assembles the CI fix. Claude coordinates shared application state. Implementation assignments end at review. R2 performs the separate merge step when all checks below pass. No second owner confirmation is needed for an eligible change.
+Asif has delegated conditional merging of the current TB roadmap work to **the active R2 holder**, initially ChatGPT 2. Asif can [transfer the full role](r2-handoff.md) to any chosen AI. Only one R2 session may merge at a time. Check the [remote holder and generation](r2-checkpoint.md) before acting. R1 and R2 independently review changes by other authors. Antigravity 1 assembles the CI fix. Claude coordinates shared application state. Implementation assignments end at review. R2 performs the separate merge step when all checks below pass. No second owner confirmation is needed for an eligible change.
 
 This delegation covers the roadmap candidates and their coordinated fixes. It excludes unrelated dependency PRs, the planning branch, access changes, publishing, signing and installation. No unattended bot is configured by this document.
 
@@ -13,7 +13,7 @@ This delegation covers the roadmap candidates and their coordinated fixes. It ex
 1. Check the live PR against current main. Identify the task, author, base and full head SHA. Require an open, non-draft, conflict-free candidate targeting main with satisfied dependencies. Resolve overlapping proposals and blocking reviews first.
 2. Review the actual diff independently of the implementer. Record a passing verdict for the exact revision with test evidence. R1 covers CI, preview, voice and timing first. R2 covers recovery, task selection and research first. For other roadmap PRs R2 reviews before deciding. Respect repository review requirements and protections. Never self-approve or use admin overrides.
 3. Verify the task acceptance test and all applicable hosted jobs on the reviewed revision against the current base. Missing, cancelled, skipped, stale or failing evidence cannot count as a pass. If a required real-input test was skipped on a stacked branch, run it on a disposable GitHub-hosted runner after retargeting. No live personal desktop input. A shared base failure still blocks a merge.
-4. Check for new commits, review changes and base movement again immediately before merging. If changed, refresh the candidate and evidence. Use GitHub’s normal merge flow with the expected head SHA guard. Keep dependent branches intact. Merge one candidate at a time.
+4. Confirm the holder is still your session, then check for new commits, review changes and base movement again immediately before merging. If changed, refresh the candidate and evidence. Use GitHub’s normal merge flow with the expected head SHA guard. Keep dependent branches intact. Merge one candidate at a time.
 5. Record the PR link, head and merge SHAs, checks and remaining risks. Verify the resulting main CI before the next merge. If it fails, stop the queue and send the failure back to the owner of that change. Do not bypass gates or discard another writer’s work.
 
 ## Order

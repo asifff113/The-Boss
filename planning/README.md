@@ -13,11 +13,11 @@
 | [Puku AI](workers/puku-ai.md) | P | Verify [#18](https://github.com/asifff113/The-Boss/pull/18), then [#25](https://github.com/asifff113/The-Boss/pull/25) and [#49](https://github.com/asifff113/The-Boss/pull/49) |
 | [Claude](workers/claude.md) | C | Fix [#35](https://github.com/asifff113/The-Boss/pull/35), then [#21](https://github.com/asifff113/The-Boss/pull/21) and [#26](https://github.com/asifff113/The-Boss/pull/26) |
 | [ChatGPT 1](workers/chatgpt-1.md) | R1 | Review the combined CI candidate |
-| [ChatGPT 2](workers/chatgpt-2.md) | R2 | Check merge readiness and review [#23](https://github.com/asifff113/The-Boss/pull/23) |
+| [ChatGPT 2](workers/chatgpt-2.md) | R2 | [Current review checkpoint](r2-checkpoint.md) · [Transfer R2 to another AI](r2-handoff.md) |
 
-**First merge candidate** — one combined TB-01 fix. Continue corrections and independent reviews in parallel. Hold new feature PRs until the combined fix lands and main passes. ChatGPT 2 (R2) is the sole delegated merge coordinator for this batch. No release or installation is included.
+**First merge candidate** — one combined TB-01 fix. Continue corrections and independent reviews in parallel. Hold new feature PRs until the combined fix lands and main passes. Only the active R2 holder coordinates merges. Asif may transfer that role to another AI. No release or installation is included.
 
-Claude can pick up the [restart findings](TB-06-review-handoff.md) and [task switching findings](TB-05-review-handoff.md) directly here. Use the worker pages for current priorities and the table below for dependencies. GitHub PR numbers and TB task numbers are separate.
+Claude can pick up the [restart findings](TB-06-review-handoff.md), [task switching findings](TB-05-review-handoff.md) and [research state findings](TB-37B-review-handoff.md) directly here. Use the worker pages for current priorities and the table below for dependencies. GitHub PR numbers and TB task numbers are separate.
 
 ## Coordinate across machines
 

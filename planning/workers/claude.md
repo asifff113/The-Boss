@@ -6,7 +6,7 @@
 
 Read the [TB-06 findings](../TB-06-review-handoff.md) first. Reconcile [#35](https://github.com/asifff113/The-Boss/pull/35) with [#17](https://github.com/asifff113/The-Boss/pull/17) and [#8](https://github.com/asifff113/The-Boss/pull/8) and keep one recovery candidate. Reproduce a target switch before the provider call and a crash as queued work becomes active. Cover normal quit and forced worker exit with synthetic storage. Preserve recoverable progress and prevent repeated sends.
 
-Then read [TB-05 findings](../TB-05-review-handoff.md) for [#21](https://github.com/asifff113/The-Boss/pull/21) and [#26](https://github.com/asifff113/The-Boss/pull/26). Preserve the list separately from resume and queue controls. Test both features against recovery, including wrong-window and task-loss regressions. Coordinate edits to shared files with B. Return each SHA to R2.
+Then read [TB-05 findings](../TB-05-review-handoff.md) for [#21](https://github.com/asifff113/The-Boss/pull/21) and [#26](https://github.com/asifff113/The-Boss/pull/26). Preserve the list separately from resume and queue controls. Test both features against recovery, including wrong-window and task-loss regressions. Coordinate edits to shared files with B. Return each SHA to R2. Next address [TB-37B stale Resume and duplicate receipt findings](../TB-37B-review-handoff.md) on [#23](https://github.com/asifff113/The-Boss/pull/23).
 
 ## Each time you start
 

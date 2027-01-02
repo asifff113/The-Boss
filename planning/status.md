@@ -52,4 +52,6 @@ A dash means no public task PR was identified in this repository snapshot. A PR 
 
 ## R2 checkpoint
 
+See the [latest ledger](r2-checkpoint.md) and [handover instructions](r2-handoff.md) for updated findings and the next review.
+
 [TB-06 follow-up](TB-06-review-handoff.md) and [TB-05 follow-up](TB-05-review-handoff.md) are assigned to Claude. TB-05 needs changes. [#21 CI](https://github.com/asifff113/The-Boss/actions/runs/53145282275) and [#26 CI](https://github.com/asifff113/The-Boss/actions/runs/53148212664) passed Windows and showed the same four macOS and Ubuntu failures as the [base](https://github.com/asifff113/The-Boss/actions/runs/53133251567). The two-screen job failed on #21 and was skipped on #26. R2’s isolated probes used simulated storage, windows and provider calls. No live microphone, actual crash, real desktop or real email was involved.
