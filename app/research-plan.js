@@ -98,22 +98,53 @@ function detectSectionKind(title) {
   return "other";
 }
 
-function isSectionHeading(text) {
+const PROSE_PROMPT_SECTIONS = new Set([
+  "goal",
+  "requirements",
+  "common_prompt",
+  "quoted_example",
+  "forbidden_topic",
+  "output",
+  "exclusions",
+]);
+
+function isSectionHeading(text, context = {}) {
   const trimmed = text.trim();
   if (!trimmed) return null;
   const numbered = trimmed.match(/^(\d+)\.\s+(.+)$/);
   if (!numbered) return null;
+  const number = Number(numbered[1]);
   const title = numbered[2].trim();
   const kind = detectSectionKind(title);
-  return { number: Number(numbered[1]), title, kind };
+  // Keep numbered list items inside prose/prompt sections (e.g. "1. Compare prices.")
+  // unless they explicitly match a known section heading kind.
+  if (kind === "other") {
+    if (
+      context.activeSectionKind &&
+      PROSE_PROMPT_SECTIONS.has(context.activeSectionKind)
+    ) {
+      return null;
+    }
+    if (/[.!?]$/.test(title)) return null;
+    if (
+      typeof context.lastSectionNumber === "number" &&
+      number !== context.lastSectionNumber + 1
+    ) {
+      return null;
+    }
+  }
+  return { number, title, kind };
 }
 
-function parseTableRow(line) {
+function splitPipeCells(line, { requireClosingPipe = true } = {}) {
   const trimmed = line.trim();
-  if (!trimmed.startsWith("|") || !trimmed.endsWith("|")) return null;
+  if (!trimmed.startsWith("|")) return null;
+  const hasClosing = trimmed.endsWith("|");
+  if (requireClosingPipe && !hasClosing) return null;
+  const end = hasClosing ? trimmed.length - 1 : trimmed.length;
   const cells = [];
   let current = "";
-  for (let i = 1; i < trimmed.length - 1; i += 1) {
+  for (let i = 1; i < end; i += 1) {
     if (trimmed[i] === "\\" && trimmed[i + 1] === "|") {
       current += "|";
       i += 1;
@@ -130,28 +161,114 @@ function parseTableRow(line) {
   return cells;
 }
 
+function parseTableRow(line, options = {}) {
+  return splitPipeCells(line, options);
+}
+
 function isSeparatorRow(cells) {
   return cells.length > 0 && cells.every((cell) => /^:?-{2,}:?$/.test(cell));
 }
 
-function parseMarkdownTable(entries) {
-  const tableEntries = entries
-    .map((entry) => ({ entry, cells: parseTableRow(entry.text) }))
-    .filter((item) => item.cells !== null);
-  if (tableEntries.length < 2) return [];
-
-  const headerCells = tableEntries[0].cells.map((h) => h.toLowerCase());
-  const dataStart = isSeparatorRow(tableEntries[1].cells) ? 2 : 1;
+function parseMarkdownTable(entries, { allowWrappedLastColumn = false } = {}) {
   const rows = [];
-  for (let i = dataStart; i < tableEntries.length; i += 1) {
-    const { entry, cells } = tableEntries[i];
-    if (isSeparatorRow(cells)) continue;
+  let headerCells = null;
+  let currentRow = null;
+
+  const finalizeCurrent = () => {
+    if (!currentRow) return;
     const record = {};
     for (let c = 0; c < headerCells.length; c += 1) {
-      record[headerCells[c]] = cells[c] ?? "";
+      record[headerCells[c]] = currentRow.cells[c] ?? "";
     }
-    rows.push({ entry, cells, record });
+    rows.push({
+      entry: currentRow.entries[0],
+      entries: currentRow.entries,
+      cells: currentRow.cells,
+      record,
+    });
+    currentRow = null;
+  };
+
+  for (const entry of entries) {
+    const trimmed = entry.text.trim();
+    if (!trimmed) continue;
+
+    if (!headerCells) {
+      const cells = parseTableRow(trimmed, { requireClosingPipe: false });
+      if (cells && cells.length >= 2) {
+        headerCells = cells.map((h) => h.toLowerCase());
+      }
+      continue;
+    }
+
+    const strictCells = parseTableRow(trimmed, { requireClosingPipe: true });
+    const looseCells =
+      strictCells || parseTableRow(trimmed, { requireClosingPipe: false });
+
+    if (looseCells && isSeparatorRow(looseCells)) {
+      continue;
+    }
+
+    if (strictCells && strictCells.length === headerCells.length) {
+      finalizeCurrent();
+      currentRow = {
+        entries: [entry],
+        cells: strictCells,
+        complete: true,
+      };
+      continue;
+    }
+
+    // Row omitting only trailing "|" with full column count (single-line)
+    // or starting an unclosed multi-line wrapped row.
+    if (
+      looseCells &&
+      looseCells.length === headerCells.length &&
+      !trimmed.endsWith("|")
+    ) {
+      finalizeCurrent();
+      currentRow = {
+        entries: [entry],
+        cells: looseCells,
+        complete: !allowWrappedLastColumn,
+      };
+      continue;
+    }
+
+    if (
+      allowWrappedLastColumn &&
+      currentRow &&
+      !currentRow.complete &&
+      !trimmed.startsWith("|")
+    ) {
+      const lastIdx = headerCells.length - 1;
+      const closing = trimmed.endsWith("|");
+      const continuation = closing ? trimmed.slice(0, -1).trim() : trimmed;
+      currentRow.entries.push(entry);
+      currentRow.cells[lastIdx] =
+        `${currentRow.cells[lastIdx]}\n${continuation}`;
+      if (closing) currentRow.complete = true;
+      continue;
+    }
+
+    if (
+      allowWrappedLastColumn &&
+      currentRow &&
+      currentRow.complete &&
+      !trimmed.startsWith("|") &&
+      !/^send\b/i.test(trimmed)
+    ) {
+      const lastIdx = headerCells.length - 1;
+      currentRow.entries.push(entry);
+      currentRow.cells[lastIdx] = `${currentRow.cells[lastIdx]}\n${trimmed}`;
+      continue;
+    }
+
+    // Non-table line ends any open row cleanly without swallowing it.
+    finalizeCurrent();
   }
+
+  finalizeCurrent();
   return rows;
 }
 
@@ -231,8 +348,8 @@ function resolvePlaceholdersInPrompt(text, inputs = {}) {
             : null;
       if (value !== null) {
         output = output
-          .replaceAll(`{{${name}}}`, value)
-          .replaceAll(`[INPUT:${name}]`, value);
+          .replaceAll(`{{${name}}}`, () => value)
+          .replaceAll(`[INPUT:${name}]`, () => value);
         resolved.push({ name, value, fromRowId: mapping.fromRowId || null });
       }
       if (
@@ -245,8 +362,8 @@ function resolvePlaceholdersInPrompt(text, inputs = {}) {
       }
     } else if (typeof mapping === "string") {
       output = output
-        .replaceAll(`{{${name}}}`, mapping)
-        .replaceAll(`[INPUT:${name}]`, mapping);
+        .replaceAll(`{{${name}}}`, () => mapping)
+        .replaceAll(`[INPUT:${name}]`, () => mapping);
       resolved.push({ name, value: mapping, fromRowId: null });
     } else {
       unresolved.push(name);
@@ -412,7 +529,10 @@ function parseResearchBrief(input, options = {}) {
   for (const pageObj of pages) {
     if (pageObj.unreadable) continue;
     for (const lineEntry of pageObj.lines) {
-      const heading = isSectionHeading(lineEntry.text);
+      const heading = isSectionHeading(lineEntry.text, {
+        activeSectionKind: activeSection?.kind || null,
+        lastSectionNumber: activeSection?.number ?? null,
+      });
       if (heading) {
         activeSection = {
           ...heading,
@@ -564,32 +684,53 @@ function parseResearchBrief(input, options = {}) {
   // Destinations table (general services)
   const destEntries = collectSectionLines("destinations");
   const destTableRows = parseMarkdownTable(destEntries);
+  const destTableLines = new Set(
+    destTableRows.flatMap((r) =>
+      r.entries.map((e) => `${e.pageObj.page}:${e.line}`),
+    ),
+  );
   for (const entry of destEntries) {
+    const key = `${entry.pageObj.page}:${entry.line}`;
+    const isTable =
+      destTableLines.has(key) ||
+      !!parseTableRow(entry.text, { requireClosingPipe: false });
+    const isKnownNote =
+      destTableRows.length > 0 &&
+      /^send\s+the\s+common\s+prompt\b/i.test(entry.text.trim());
     markCoverage(
       entry.pageObj.page,
       entry.line,
-      destTableRows.length > 0 && parseTableRow(entry.text)
-        ? "included"
-        : "excluded",
+      isTable ? "included" : isKnownNote ? "excluded" : "uncertain",
       "destinations",
-      parseTableRow(entry.text)
+      isTable
         ? "destination table"
-        : "destination instruction",
+        : isKnownNote
+          ? "destination instruction"
+          : "unassigned destination text",
     );
   }
 
-  // Bot prompts table
+  // Bot prompts table (supports missing closing pipe and wrapped multi-line prompts)
   const botEntries = collectSectionLines("bot_prompts");
-  const botTableRows = parseMarkdownTable(botEntries);
+  const botTableRows = parseMarkdownTable(botEntries, {
+    allowWrappedLastColumn: true,
+  });
+  const botTableLines = new Set(
+    botTableRows.flatMap((r) =>
+      r.entries.map((e) => `${e.pageObj.page}:${e.line}`),
+    ),
+  );
   for (const entry of botEntries) {
+    const key = `${entry.pageObj.page}:${entry.line}`;
+    const isTable =
+      botTableLines.has(key) ||
+      !!parseTableRow(entry.text, { requireClosingPipe: false });
     markCoverage(
       entry.pageObj.page,
       entry.line,
-      botTableRows.length > 0 && parseTableRow(entry.text)
-        ? "included"
-        : "excluded",
+      isTable ? "included" : "uncertain",
       "bot_prompts",
-      parseTableRow(entry.text) ? "bot prompt table" : "bot instruction",
+      isTable ? "bot prompt table" : "unassigned bot prompt text",
     );
   }
 
@@ -684,7 +825,20 @@ function parseResearchBrief(input, options = {}) {
     const mergedDepends = [
       ...new Set([...dependsOn, ...resolved.linkedRowIds]),
     ];
-    const botSpan = makeLineSpan(tableRow.entry.pageObj, tableRow.entry);
+    const botByPage = new Map();
+    for (const e of tableRow.entries) {
+      const list = botByPage.get(e.pageObj.page) || {
+        pageObj: e.pageObj,
+        entries: [],
+      };
+      list.entries.push(e);
+      botByPage.set(e.pageObj.page, list);
+    }
+    const botSpans = [];
+    for (const { pageObj, entries: pEntries } of botByPage.values()) {
+      const sp = makeSpan(pageObj, pEntries);
+      if (sp) botSpans.push(sp);
+    }
 
     rows.push({
       rowId,
@@ -702,33 +856,35 @@ function parseResearchBrief(input, options = {}) {
       unresolvedPlaceholders: resolved.unresolved,
       resolvedPlaceholders: resolved.resolved,
       mode,
-      sourcePages: [tableRow.entry.pageObj.page],
-      sourceSpans: [botSpan],
+      sourcePages: [...botByPage.keys()].sort((a, b) => a - b),
+      sourceSpans: botSpans,
       requiredInputs: mergedDepends,
       dependsOn: mergedDepends,
       expectedOutput,
       status: "planned",
       revision: 1,
     });
-    markCoverage(
-      tableRow.entry.pageObj.page,
-      tableRow.entry.line,
-      "included",
-      "bot_prompts",
-      `bot prompt for ${identifier}`,
-      [rowId],
-    );
+    for (const e of tableRow.entries) {
+      markCoverage(
+        e.pageObj.page,
+        e.line,
+        "included",
+        "bot_prompts",
+        `bot prompt for ${identifier}`,
+        [rowId],
+      );
+    }
     nextOrder += 1;
   }
 
-  // Mark any leftover lines in "other" sections so nothing is silently omitted.
+  // Mark any leftover lines in "other" sections as uncertain so nothing is silently dropped.
   for (const section of sections.filter((s) => s.kind === "other")) {
     for (const entry of section.lines) {
       if (!lineCoverage.has(`${entry.pageObj.page}:${entry.line}`)) {
         markCoverage(
           entry.pageObj.page,
           entry.line,
-          "excluded",
+          "uncertain",
           "other",
           "unassigned section text",
         );
@@ -811,6 +967,11 @@ function parseResearchBrief(input, options = {}) {
     botTableRows.length > 0,
   );
 
+  const savedBindings =
+    options.bindings && typeof options.bindings === "object"
+      ? structuredClone(options.bindings)
+      : null;
+
   const plan = {
     ok: true,
     planId,
@@ -821,6 +982,7 @@ function parseResearchBrief(input, options = {}) {
     languages: extracted.languages,
     totalPages: extracted.totalPages,
     pages,
+    bindings: savedBindings,
     goal,
     requirements,
     commonPrompt: {
@@ -978,7 +1140,9 @@ function validatePlan(plan, options = {}) {
   const bindings =
     options.bindings && typeof options.bindings === "object"
       ? options.bindings
-      : null;
+      : plan.bindings && typeof plan.bindings === "object"
+        ? plan.bindings
+        : null;
 
   const addIssue = (issue) => {
     if (issue.blocking) blockingIssues.push(issue);
@@ -989,7 +1153,18 @@ function validatePlan(plan, options = {}) {
     }
   };
 
-  // 1. Unreadable / scanned pages
+  // 1. Unreadable / scanned pages and page limit
+  const pageCount = Math.max(
+    Array.isArray(plan.pages) ? plan.pages.length : 0,
+    Number.isSafeInteger(plan.totalPages) ? plan.totalPages : 0,
+  );
+  if (pageCount > LIMITS.pages) {
+    addIssue({
+      code: "too_many_pages",
+      blocking: true,
+      message: `Brief has ${pageCount} pages; maximum allowed is ${LIMITS.pages}.`,
+    });
+  }
   for (const page of plan.pages || []) {
     if (page.unreadable) {
       addIssue({
@@ -998,6 +1173,21 @@ function validatePlan(plan, options = {}) {
         page: page.page,
         message: `unreadable page ${page.page}`,
       });
+    }
+  }
+
+  // 1b. Any uncovered/uncertain text blocks approval so nothing is silently lost.
+  for (const pageCov of plan.coverage || []) {
+    for (const item of pageCov.items || []) {
+      if (item.status === "uncertain") {
+        addIssue({
+          code: "uncertain_text",
+          blocking: true,
+          page: pageCov.page,
+          line: item.line,
+          message: `Unassigned text on page ${pageCov.page}${item.line ? ` line ${item.line}` : ""} was not included in any row.`,
+        });
+      }
     }
   }
 
@@ -1011,14 +1201,47 @@ function validatePlan(plan, options = {}) {
     addIssue({ ...issue, blocking: true });
   }
 
-  // 4. Row count limit
+  // 4. Row count limit and non-empty active plan requirement
   const rows = Array.isArray(plan.rows) ? plan.rows : [];
+  if (rows.length === 0) {
+    addIssue({
+      code: "empty_plan",
+      blocking: true,
+      message: "Plan has no rows to review or run.",
+    });
+  }
+  const activeRows = rows.filter((r) => r.status !== "skipped");
+  if (rows.length > 0 && activeRows.length === 0) {
+    addIssue({
+      code: "empty_plan",
+      blocking: true,
+      message: "All rows are skipped; nothing remains to run.",
+    });
+  }
   if (rows.length > LIMITS.rows) {
     addIssue({
       code: "too_many_rows",
       blocking: true,
       message: `Plan has ${rows.length} rows; maximum allowed is ${LIMITS.rows}.`,
     });
+  }
+
+  // 4b. Active row must not depend on a skipped row.
+  const skippedIds = new Set(
+    rows.filter((r) => r.status === "skipped").map((r) => r.rowId),
+  );
+  for (const row of activeRows) {
+    for (const dep of row.dependsOn || []) {
+      if (skippedIds.has(dep)) {
+        addIssue({
+          code: "missing_input",
+          blocking: true,
+          rowId: row.rowId,
+          input: dep,
+          message: `Row ${row.rowId} depends on skipped row ${dep}.`,
+        });
+      }
+    }
   }
 
   // 5. Dependency graph (matches TB-37B reason codes)
@@ -1261,8 +1484,10 @@ function refreshReview(review, rows, metaPatch = {}) {
 function createPlanReview(plan, options = {}) {
   const bindings =
     options.bindings && typeof options.bindings === "object"
-      ? options.bindings
-      : null;
+      ? structuredClone(options.bindings)
+      : plan.bindings && typeof plan.bindings === "object"
+        ? structuredClone(plan.bindings)
+        : null;
   const maxPromptBytes =
     Number.isSafeInteger(options.maxPromptBytes) && options.maxPromptBytes > 0
       ? options.maxPromptBytes
@@ -1277,6 +1502,7 @@ function createPlanReview(plan, options = {}) {
     bindings,
     maxPromptBytes,
     rows,
+    lastApprovedRows: null,
     validation,
     approved: false,
     approvedBy: null,
@@ -1456,6 +1682,22 @@ function toggleSkipRow(review, rowId, skipped, reason = null) {
   return { ok: true, review: nextReview };
 }
 
+function rowContentChanged(before, after) {
+  return (
+    before.prompt !== after.prompt ||
+    before.mode !== after.mode ||
+    before.identifier !== after.identifier ||
+    before.label !== after.label ||
+    before.kind !== after.kind ||
+    before.account !== after.account ||
+    before.thread !== after.thread ||
+    JSON.stringify(before.sourcePages || []) !==
+      JSON.stringify(after.sourcePages || []) ||
+    JSON.stringify(before.dependsOn || []) !==
+      JSON.stringify(after.dependsOn || [])
+  );
+}
+
 function approveReview(review, { by, at = 0 } = {}) {
   if (by !== "person") {
     return { ok: false, reason: "person_required", review };
@@ -1468,10 +1710,32 @@ function approveReview(review, { by, at = 0 } = {}) {
       review,
     };
   }
+  const prevApproved = Array.isArray(review.lastApprovedRows)
+    ? new Map(review.lastApprovedRows.map((r) => [r.rowId, r]))
+    : null;
+  const approvedRows = review.rows.map((row) => {
+    const cloned = cloneRow(row);
+    if (review.reReviewRequired && prevApproved) {
+      const prev = prevApproved.get(row.rowId);
+      if (
+        prev &&
+        prev.status !== "skipped" &&
+        cloned.status !== "skipped" &&
+        rowContentChanged(prev, cloned)
+      ) {
+        cloned.revision = prev.revision + 1;
+      } else if (prev) {
+        cloned.revision = prev.revision;
+      }
+    }
+    return cloned;
+  });
   return {
     ok: true,
     review: {
       ...review,
+      rows: approvedRows,
+      lastApprovedRows: approvedRows.map(cloneRow),
       approved: true,
       approvedBy: "person",
       approvedAt: at,
@@ -1505,8 +1769,9 @@ function buildContractContent(row, promptStore, revision = row.revision) {
 }
 
 /**
- * Convert a validated review into the exact input shape for TB-37B's
+ * Convert a person-approved review into the exact input shape for TB-37B's
  * `research-state.create({ projectId, at, rows, maxUnresolved? })`.
+ * Skipped rows are excluded so they never arrive as `planned`.
  */
 function toResearchStateInput(
   review,
@@ -1514,6 +1779,9 @@ function toResearchStateInput(
 ) {
   if (!isValidId(projectId)) {
     return { ok: false, reason: "invalid_project_id" };
+  }
+  if (!review?.approved || review.approvedBy !== "person") {
+    return { ok: false, reason: "approval_required" };
   }
   if (review.validation.reviewRequired) {
     return {
@@ -1523,19 +1791,29 @@ function toResearchStateInput(
     };
   }
   const promptStore = {};
-  const rows = review.rows.map((row) => ({
-    rowId: row.rowId,
-    order: row.order,
-    content: buildContractContent(row, promptStore, row.revision),
-  }));
+  const skippedRowIds = [];
+  const rows = [];
+  for (const row of review.rows) {
+    if (row.status === "skipped") {
+      skippedRowIds.push(row.rowId);
+      continue;
+    }
+    rows.push({
+      rowId: row.rowId,
+      order: row.order,
+      content: buildContractContent(row, promptStore, row.revision),
+    });
+  }
   const input = { projectId, at, rows };
   if (maxUnresolved !== undefined) input.maxUnresolved = maxUnresolved;
-  return { ok: true, input, promptStore };
+  return { ok: true, input, promptStore, skippedRowIds };
 }
 
 /**
- * Build TB-37B `skip` and `revise` events representing the diff between a
- * previously approved review and an edited review, ready for `applyAll`.
+ * Build TB-37B `skip` and `revise` events representing the diff between two
+ * person-approved reviews, ready for `applyAll`.
+ * Refuses unapproved reviews and diffs that TB-37B cannot represent (unskip,
+ * reorder, or added/removed rows).
  */
 function toResearchStateRevisionEvents(
   beforeReview,
@@ -1548,12 +1826,32 @@ function toResearchStateRevisionEvents(
   if (!isValidId(projectId)) {
     return { ok: false, reason: "invalid_project_id" };
   }
+  if (
+    !beforeReview?.approved ||
+    beforeReview.approvedBy !== "person" ||
+    !afterReview?.approved ||
+    afterReview.approvedBy !== "person"
+  ) {
+    return { ok: false, reason: "approval_required" };
+  }
   if (afterReview.validation.reviewRequired) {
     return {
       ok: false,
       reason: "review_required",
       issues: afterReview.validation.blockingIssues,
     };
+  }
+
+  const beforeIds = beforeReview.rows.map((r) => r.rowId);
+  const afterIds = afterReview.rows.map((r) => r.rowId);
+  if (
+    beforeIds.length !== afterIds.length ||
+    !beforeIds.every((id) => afterIds.includes(id))
+  ) {
+    return { ok: false, reason: "unsupported_row_change" };
+  }
+  if (!beforeIds.every((id, idx) => afterIds[idx] === id)) {
+    return { ok: false, reason: "unsupported_reorder" };
   }
 
   const beforeById = new Map(beforeReview.rows.map((r) => [r.rowId, r]));
@@ -1563,7 +1861,12 @@ function toResearchStateRevisionEvents(
 
   for (const after of afterReview.rows) {
     const before = beforeById.get(after.rowId);
-    if (!before) continue;
+    if (before.order !== after.order) {
+      return { ok: false, reason: "unsupported_reorder" };
+    }
+    if (before.status === "skipped" && after.status !== "skipped") {
+      return { ok: false, reason: "unsupported_unskip", rowId: after.rowId };
+    }
     if (before.status !== "skipped" && after.status === "skipped") {
       changedRowIds.push(after.rowId);
       events.push({
@@ -1577,14 +1880,10 @@ function toResearchStateRevisionEvents(
       });
       continue;
     }
-    const contentChanged =
-      before.prompt !== after.prompt ||
-      before.mode !== after.mode ||
-      before.identifier !== after.identifier ||
-      before.account !== after.account ||
-      before.thread !== after.thread ||
-      JSON.stringify(before.dependsOn) !== JSON.stringify(after.dependsOn);
-    if (contentChanged) {
+    if (after.status === "skipped") continue;
+    if (rowContentChanged(before, after)) {
+      const nextRevision =
+        after.revision > before.revision ? after.revision : before.revision + 1;
       changedRowIds.push(after.rowId);
       events.push({
         type: "revise",
@@ -1593,7 +1892,7 @@ function toResearchStateRevisionEvents(
         at,
         rowId: after.rowId,
         revision: before.revision,
-        content: buildContractContent(after, promptStore, before.revision + 1),
+        content: buildContractContent(after, promptStore, nextRevision),
       });
     }
   }

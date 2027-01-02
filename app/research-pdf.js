@@ -227,16 +227,38 @@ function getContentIds(pageDict) {
 }
 
 function decodePdfStream(obj) {
-  if (!obj || !obj.stream) return "";
+  if (!obj || !obj.stream) {
+    return { ok: false, reason: "missing or empty content stream", text: "" };
+  }
+  const filterMatch = obj.dict.match(
+    /\/Filter\s*(?:\[([^\]]+)\]|\/([A-Za-z0-9]+))/,
+  );
   let buf = obj.stream;
-  if (/\/FlateDecode\b/.test(obj.dict)) {
-    try {
-      buf = zlib.inflateSync(buf);
-    } catch {
-      return "";
+  if (filterMatch) {
+    const filters = filterMatch[1]
+      ? [...filterMatch[1].matchAll(/\/([A-Za-z0-9]+)/g)].map((m) => m[1])
+      : [filterMatch[2]];
+    for (const filter of filters) {
+      if (filter === "FlateDecode") {
+        try {
+          buf = zlib.inflateSync(buf);
+        } catch {
+          return {
+            ok: false,
+            reason: "damaged or unreadable content stream",
+            text: "",
+          };
+        }
+      } else {
+        return {
+          ok: false,
+          reason: `unsupported content stream filter: /${filter}`,
+          text: "",
+        };
+      }
     }
   }
-  return buf.toString("latin1");
+  return { ok: true, text: buf.toString("latin1") };
 }
 
 function decodePdfLiteralString(raw) {
@@ -428,7 +450,14 @@ function normalizeEdgeLine(line) {
 }
 
 function separateRepeatedEdges(extractedPages) {
-  if (extractedPages.length < 2) return extractedPages;
+  if (extractedPages.length < 2) {
+    return extractedPages.map((page) => ({
+      ...page,
+      header: "",
+      footer: "",
+      body: page.lines.join("\n"),
+    }));
+  }
   const threshold = Math.max(2, Math.ceil(extractedPages.length / 2));
 
   const topCounts = new Map();
@@ -550,7 +579,7 @@ function normalizePreExtractedPages(input) {
       typeof entry?.body === "string" ? entry.body.replace(/\r\n/g, "\n") : "";
     const scanDetected = Boolean(entry?.scanDetected);
     const unreadable = Boolean(
-      entry?.unreadable || scanDetected || (!body.trim() && !header && !footer),
+      entry?.unreadable || scanDetected || !body.trim(),
     );
     const unreadableRegions = Array.isArray(entry?.unreadableRegions)
       ? [...entry.unreadableRegions]
@@ -601,35 +630,47 @@ function extractPdfPages(input, options = {}) {
     const rawPages = pageIds.map((id, idx) => {
       const pageObj = objects.get(id);
       const contentIds = getContentIds(pageObj?.dict || "");
-      const combined = contentIds
-        .map((cid) => decodePdfStream(objects.get(cid)))
+      const decodedStreams = contentIds.map((cid) =>
+        decodePdfStream(objects.get(cid)),
+      );
+      const damagedStream = decodedStreams.find((s) => !s.ok) || null;
+      const combined = decodedStreams
+        .filter((s) => s.ok)
+        .map((s) => s.text)
         .join("\n");
       const parsed = extractTextFromContentStream(combined);
-      const nonEmptyText = parsed.rawText.trim().length > 0;
-      const scanDetected =
-        !nonEmptyText && (parsed.hasImageDraw || !parsed.hasTextOperators);
-      const unreadable = !nonEmptyText;
       return {
         page: idx + 1,
         lines: parsed.lines,
         rawText: parsed.rawText,
-        scanDetected,
-        unreadable,
+        hasImageDraw: parsed.hasImageDraw,
+        hasTextOperators: parsed.hasTextOperators,
+        damagedStreamReason: damagedStream?.reason || null,
         ocrUsed: false,
-        unreadableRegions: unreadable
-          ? [
-              {
-                page: idx + 1,
-                reason: scanDetected
-                  ? "scanned or image-only page"
-                  : "no readable text layer",
-              },
-            ]
-          : [],
       };
     });
 
     const separated = separateRepeatedEdges(rawPages).map((page) => {
+      const bodyEmpty = page.body.trim().length === 0;
+      const streamDamaged = Boolean(page.damagedStreamReason);
+      const scanDetected =
+        bodyEmpty && (page.hasImageDraw || !page.hasTextOperators);
+      const unreadable = streamDamaged || bodyEmpty;
+      const unreadableRegions = [];
+      if (streamDamaged) {
+        unreadableRegions.push({
+          page: page.page,
+          reason: page.damagedStreamReason,
+        });
+      }
+      if (bodyEmpty) {
+        unreadableRegions.push({
+          page: page.page,
+          reason: scanDetected
+            ? "scanned or image-only page"
+            : "no readable text layer",
+        });
+      }
       const withOcr = applyLocalOcr(
         {
           page: page.page,
@@ -637,10 +678,10 @@ function extractPdfPages(input, options = {}) {
           footer: page.footer,
           body: page.body,
           rawText: page.rawText,
-          scanDetected: page.scanDetected,
-          unreadable: page.unreadable,
+          scanDetected,
+          unreadable,
           ocrUsed: page.ocrUsed,
-          unreadableRegions: page.unreadableRegions,
+          unreadableRegions,
         },
         ocr,
         minConfidence,

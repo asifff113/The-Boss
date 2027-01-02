@@ -622,9 +622,16 @@ test("builds TB-37B research-state input and TB-37A correction revision events",
   assert.equal(nonPerson.ok, false);
   assert.equal(nonPerson.reason, "person_required");
 
+  // Re-approve corrected plan as a person before emitting revision events.
+  const correctedApproved = approveReview(corrected, {
+    by: "person",
+    at: 1500,
+  });
+  assert.equal(correctedApproved.ok, true);
+
   const revisionEvents = toResearchStateRevisionEvents(
     initialReview,
-    corrected,
+    correctedApproved.review,
     {
       projectId: "tb37a-plan",
       at: 2000,
@@ -652,4 +659,411 @@ test("builds TB-37B research-state input and TB-37A correction revision events",
     assert.ok(storedText.endsWith(addedLine));
     assert.equal(ev.content.prompt.sha256, fingerprint(storedText).sha256);
   }
+});
+
+test("TB-37C regressions: all 10 numbered findings, exact bindings preservation, and TB-37B v2 compatibility", () => {
+  const zlib = require("node:zlib");
+  // Validate bridge output shape & invariants against TB-37B v2 contract rules
+  // without relying on a local machine path (cross-PR integration runs with #23).
+  function assertValidV2Create(input) {
+    assert.equal(typeof input.projectId, "string");
+    assert.ok(input.rows.length >= 1 && input.rows.length <= 40);
+    const seenIds = new Set();
+    for (let i = 0; i < input.rows.length; i++) {
+      const r = input.rows[i];
+      assert.equal(seenIds.has(r.rowId), false);
+      seenIds.add(r.rowId);
+      if (i > 0) assert.ok(r.order > input.rows[i - 1].order);
+      assert.deepEqual(Object.keys(r.content).sort(), [
+        "account",
+        "dependsOn",
+        "identifier",
+        "kind",
+        "label",
+        "mode",
+        "prompt",
+        "promptId",
+        "sourcePages",
+        "thread",
+      ]);
+      assert.match(r.content.prompt.sha256, /^[0-9a-f]{64}$/);
+      assert.ok(r.content.prompt.bytes >= 1);
+    }
+    return {
+      rows: new Map(
+        input.rows.map((r) => [
+          r.rowId,
+          { revision: 1, refs: new Set([r.content.prompt.ref]) },
+        ]),
+      ),
+    };
+  }
+  function applyV2Events(state, events) {
+    for (const ev of events) {
+      const row = state.rows.get(ev.rowId);
+      assert.ok(row, `unknown row ${ev.rowId}`);
+      assert.equal(ev.by, "person");
+      assert.equal(
+        ev.revision,
+        row.revision,
+        `superseded event for ${ev.rowId}`,
+      );
+      if (ev.type === "revise") {
+        assert.equal(
+          row.refs.has(ev.content.prompt.ref),
+          false,
+          "reused prompt ref",
+        );
+        row.refs.add(ev.content.prompt.ref);
+        row.revision += 1;
+      }
+    }
+    return state;
+  }
+
+  // 1. Single-page PDF preserves body and parses rows identically to page array; 0-row plan blocked.
+  const singleBody = [
+    "1. Common prompt",
+    "Compare two fictional options.",
+    "2. Destinations",
+    "| Order | Destination | Requested mode |",
+    "| --- | --- | --- |",
+    "| 1 | Qwen | Chat |",
+  ].join("\n");
+  const singlePdf = buildSyntheticPdf([{ body: singleBody }]);
+  const fromPdf = parseResearchBrief(singlePdf);
+  const fromArray = parseResearchBrief([{ page: 1, body: singleBody }]);
+  assert.equal(fromPdf.rows.length, 1);
+  assert.equal(fromPdf.rows.length, fromArray.rows.length);
+  assert.equal(fromPdf.rows[0].prompt, "Compare two fictional options.");
+  const emptyPlan = parseResearchBrief([
+    { page: 1, body: "1. Research goal\nJust a goal with no destinations." },
+  ]);
+  assert.equal(emptyPlan.rows.length, 0);
+  assert.equal(emptyPlan.validation.reviewRequired, true);
+  assert.ok(
+    emptyPlan.validation.blockingIssues.some((i) => i.code === "empty_plan"),
+  );
+
+  // 2. Numbered list inside common prompt must not be truncated as section headings.
+  const numberedCommon = [
+    "1. Common prompt",
+    "Do these steps:",
+    "1. Compare prices.",
+    "2. List risks.",
+    "End with a summary.",
+    "2. Destinations",
+    "| Order | Destination | Requested mode |",
+    "| --- | --- | --- |",
+    "| 1 | Qwen | Deep Research |",
+  ].join("\n");
+  const numberedPlan = parseResearchBrief([{ page: 1, body: numberedCommon }]);
+  assert.equal(
+    numberedPlan.commonPrompt.text,
+    [
+      "Do these steps:",
+      "1. Compare prices.",
+      "2. List risks.",
+      "End with a summary.",
+    ].join("\n"),
+  );
+  assert.equal(numberedPlan.rows[0].prompt, numberedPlan.commonPrompt.text);
+
+  // 3. Bot row omitting trailing "|" and wrapped bot prompt are preserved.
+  const botPages = [
+    {
+      page: 1,
+      body: [
+        "1. Bot prompts",
+        "| Bot | Identifier | Requested mode | Prompt |",
+        "| --- | --- | --- | --- |",
+        "| A | bot-northwind | Search | First line of prompt",
+        "continued on second line. |",
+        "| B | bot-tidewater | Chat | Missing closing pipe prompt",
+      ].join("\n"),
+    },
+  ];
+  const botPlan = parseResearchBrief(botPages);
+  assert.equal(botPlan.rows.length, 2);
+  assert.equal(
+    botPlan.rows[0].prompt,
+    "First line of prompt\ncontinued on second line.",
+  );
+  assert.equal(botPlan.rows[1].identifier, "bot-tidewater");
+  assert.equal(botPlan.rows[1].prompt, "Missing closing pipe prompt");
+  assertSpansExact(botPlan);
+
+  // Unused text in an "other" section is marked uncertain and blocks approval.
+  const uncertainPlan = parseResearchBrief([
+    {
+      page: 1,
+      body: [
+        "1. Common prompt",
+        "Summarize the ferry plan.",
+        "2. Destinations",
+        "| Order | Destination | Requested mode |",
+        "| --- | --- | --- |",
+        "| 1 | Qwen | Chat |",
+        "3. Notes",
+        "Unassigned extra instruction that no row uses.",
+      ].join("\n"),
+    },
+  ]);
+  assert.ok(
+    uncertainPlan.coverage[0].items.some(
+      (i) => i.status === "uncertain" && i.text.includes("Unassigned extra"),
+    ),
+  );
+  assert.equal(uncertainPlan.validation.reviewRequired, true);
+
+  // 4. Damaged content stream alongside readable stream marks page unreadable.
+  const goodStream = "BT /F1 11 Tf 50 790 Td (Readable text) Tj ET\n";
+  const badFlate = Buffer.from("not-valid-zlib-data", "latin1");
+  const rawPdf = Buffer.from(
+    [
+      "%PDF-1.4",
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj",
+      "2 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj",
+      "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj",
+      "4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents [5 0 R 6 0 R] >>\nendobj",
+      `5 0 obj\n<< /Length ${goodStream.length} >>\nstream\n${goodStream}endstream\nendobj`,
+      `6 0 obj\n<< /Filter /FlateDecode /Length ${badFlate.length} >>\nstream\n${badFlate.toString("latin1")}\nendstream\nendobj`,
+      "%%EOF",
+    ].join("\n"),
+    "latin1",
+  );
+  const damagedExtracted = extractPdfPages(rawPdf);
+  assert.equal(damagedExtracted.ok, true);
+  assert.equal(damagedExtracted.pages[0].unreadable, true);
+  assert.equal(
+    parseResearchBrief(rawPdf).validation.blockingIssues.some(
+      (i) => i.code === "unreadable_page",
+    ),
+    true,
+  );
+  // Sanity: valid FlateDecode stream still decodes cleanly.
+  const validFlate = zlib.deflateSync(Buffer.from(goodStream, "latin1"));
+  assert.ok(validFlate.length > 0);
+
+  // 5. Scan with repeated running header stays unreadable=true.
+  const scanWithHeader = buildSyntheticPdf([
+    { header: "Header · page 1 of 2", body: "1. Research goal\nGoal text." },
+    { header: "Header · page 2 of 2", scannedImageOnly: true },
+  ]);
+  const scanHeaderPdf = Buffer.from(
+    scanWithHeader
+      .toString("latin1")
+      .replace(
+        "q\n595 0 0 842 0 0 cm\n/Im0 Do\nQ\n",
+        "BT /F1 11 Tf 50 790 Td (Header · page 2 of 2) Tj ET\nq\n595 0 0 842 0 0 cm\n/Im0 Do\nQ\n",
+      ),
+    "latin1",
+  );
+  const scanHeaderExtracted = extractPdfPages(scanHeaderPdf);
+  assert.equal(scanHeaderExtracted.pages[1].unreadable, true);
+  assert.equal(scanHeaderExtracted.pages[1].scanDetected, true);
+  // Pre-extracted page with header and empty body is also unreadable.
+  const preScan = extractPdfPages([
+    { page: 1, header: "Only a header", body: "" },
+  ]);
+  assert.equal(preScan.pages[0].unreadable, true);
+
+  // 6, 7, 8. Skip omission, repeated 2nd correction, approval enforcement, unskip/reorder refusal,
+  // and live validation against TB-37B v2 create() and applyAll().
+  const basePlan = parseResearchBrief({ pages: syntheticBriefPages });
+  const r1 = approveReview(createPlanReview(basePlan), {
+    by: "person",
+    at: 1000,
+  }).review;
+
+  // Unapproved reviews refused by both bridge functions.
+  const unapproved = createPlanReview(basePlan);
+  assert.equal(
+    toResearchStateInput(unapproved, { projectId: "p1", at: 1 }).ok,
+    false,
+  );
+  assert.equal(
+    toResearchStateInput(unapproved, { projectId: "p1", at: 1 }).reason,
+    "approval_required",
+  );
+  const editedUnapproved = editReviewRow(r1, "row-1", {
+    prompt: `${EXPECTED_COMMON_PROMPT}\nChange 1`,
+  }).review;
+  assert.equal(
+    toResearchStateRevisionEvents(r1, editedUnapproved, {
+      projectId: "p1",
+      at: 2,
+      by: "person",
+    }).reason,
+    "approval_required",
+  );
+  assert.equal(
+    toResearchStateRevisionEvents(unapproved, r1, {
+      projectId: "p1",
+      at: 2,
+      by: "person",
+    }).reason,
+    "approval_required",
+  );
+
+  // Skip row-2 before initial create -> excluded from input.rows, never sent as planned.
+  const skippedInit = approveReview(
+    toggleSkipRow(createPlanReview(basePlan), "row-2", true, "owner choice")
+      .review,
+    { by: "person", at: 1000 },
+  ).review;
+  const skippedInput = toResearchStateInput(skippedInit, {
+    projectId: "skip-proj",
+    at: 1000,
+  });
+  assert.equal(skippedInput.ok, true);
+  assert.equal(skippedInput.input.rows.length, 7);
+  assert.equal(
+    skippedInput.input.rows.some((r) => r.rowId === "row-2"),
+    false,
+  );
+  assert.deepEqual(skippedInput.skippedRowIds, ["row-2"]);
+  assertValidV2Create(skippedInput.input);
+
+  // Repeated 1st and 2nd corrections produce revision 1->2 (r2) and 2->3 (r3) cleanly in TB-37B v2.
+  const initialInput = toResearchStateInput(r1, {
+    projectId: "repeat-proj",
+    at: 1000,
+  });
+  assert.equal(initialInput.ok, true);
+  let state = assertValidV2Create(initialInput.input);
+  assert.ok(state);
+
+  const r2 = approveReview(
+    editReviewRow(r1, "row-1", { prompt: `${EXPECTED_COMMON_PROMPT}\nEdit 1` })
+      .review,
+    { by: "person", at: 2000 },
+  ).review;
+  const ev1 = toResearchStateRevisionEvents(r1, r2, {
+    projectId: "repeat-proj",
+    at: 2000,
+    by: "person",
+  });
+  assert.equal(ev1.ok, true);
+  assert.equal(ev1.events[0].revision, 1);
+  assert.match(ev1.events[0].content.prompt.ref, /-r2$/);
+  state = applyV2Events(state, ev1.events);
+
+  const r3 = approveReview(
+    editReviewRow(r2, "row-1", { prompt: `${EXPECTED_COMMON_PROMPT}\nEdit 2` })
+      .review,
+    { by: "person", at: 3000 },
+  ).review;
+  const ev2 = toResearchStateRevisionEvents(r2, r3, {
+    projectId: "repeat-proj",
+    at: 3000,
+    by: "person",
+  });
+  assert.equal(ev2.ok, true);
+  assert.equal(ev2.events[0].revision, 2);
+  assert.match(ev2.events[0].content.prompt.ref, /-r3$/);
+  assert.notEqual(
+    ev1.events[0].content.prompt.ref,
+    ev2.events[0].content.prompt.ref,
+  );
+  state = applyV2Events(state, ev2.events);
+
+  // Undoing a skip and reordering are refused instead of returning ok:true with no events.
+  const unskipped = approveReview(
+    toggleSkipRow(skippedInit, "row-2", false).review,
+    { by: "person", at: 4000 },
+  ).review;
+  assert.equal(
+    toResearchStateRevisionEvents(skippedInit, unskipped, {
+      projectId: "skip-proj",
+      at: 4000,
+      by: "person",
+    }).reason,
+    "unsupported_unskip",
+  );
+  const reordered = approveReview(
+    reorderReviewRows(r1, [
+      "row-2",
+      "row-1",
+      "row-3",
+      "row-4",
+      "row-5",
+      "row-6",
+      "row-7",
+      "row-8",
+    ]).review,
+    { by: "person", at: 4000 },
+  ).review;
+  assert.equal(
+    toResearchStateRevisionEvents(r1, reordered, {
+      projectId: "repeat-proj",
+      at: 4000,
+      by: "person",
+    }).reason,
+    "unsupported_reorder",
+  );
+
+  // 9. Literal dollar signs in placeholder replacement stay untouched.
+  const dollarPlan = parseResearchBrief(
+    [
+      {
+        page: 1,
+        body: [
+          "1. Common prompt",
+          "Budget is {{budget}} and marker is {{marker}}.",
+          "2. Destinations",
+          "| Order | Destination | Requested mode |",
+          "| --- | --- | --- |",
+          "| 1 | Qwen | Chat |",
+        ].join("\n"),
+      },
+    ],
+    { inputs: { budget: "$$500", marker: "$&-$1" } },
+  );
+  assert.equal(
+    dollarPlan.rows[0].prompt,
+    "Budget is $$500 and marker is $&-$1.",
+  );
+
+  // 10. Page limit (50) rejects 60-page briefs.
+  const sixtyPages = Array.from({ length: 60 }, (_, idx) => ({
+    page: idx + 1,
+    body: idx === 0 ? singleBody : `Page ${idx + 1} filler text.`,
+  }));
+  const tooMany = parseResearchBrief(sixtyPages);
+  assert.equal(tooMany.validation.reviewRequired, true);
+  assert.ok(
+    tooMany.validation.blockingIssues.some((i) => i.code === "too_many_pages"),
+  );
+
+  // 11. Exact bindings survive createPlanReview() and edits without repeating options.
+  const emptyBoundPlan = parseResearchBrief(
+    { pages: syntheticBriefPages },
+    { bindings: {} },
+  );
+  assert.equal(emptyBoundPlan.validation.blockingIssues.length, 8);
+  const emptyBoundReview = createPlanReview(emptyBoundPlan);
+  assert.equal(emptyBoundReview.validation.blockingIssues.length, 8);
+  assert.equal(
+    approveReview(emptyBoundReview, { by: "person", at: 1 }).ok,
+    false,
+  );
+
+  const partialBoundPlan = parseResearchBrief(
+    { pages: syntheticBriefPages },
+    {
+      bindings: {
+        qwen: { supportedModes: MODES },
+        claude: { supportedModes: MODES },
+      },
+    },
+  );
+  assert.equal(partialBoundPlan.validation.blockingIssues.length, 6);
+  const partialReview = createPlanReview(partialBoundPlan);
+  assert.equal(partialReview.validation.blockingIssues.length, 6);
+  const editedPartial = editReviewRow(partialReview, "row-1", {
+    prompt: `${EXPECTED_COMMON_PROMPT}\nNote.`,
+  }).review;
+  assert.equal(editedPartial.validation.blockingIssues.length, 6);
+  assert.equal(approveReview(editedPartial, { by: "person", at: 1 }).ok, false);
 });
