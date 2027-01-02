@@ -1,5 +1,16 @@
 # TB-03 notes for R1 and Antigravity 2
 
+## R2 check of 15edcc78 · Changes needed
+
+Checked [#15](https://github.com/asifff113/The-Boss/pull/15) at `15edcc78de09dfc755b782642de86dcc18c1aeb5`, which contains [#14](https://github.com/asifff113/The-Boss/pull/14). 145 of 145 tests pass in the four voice and bar test files. “Hey TB” works in Keep listening with its setting off, as Asif decided. “Hey TV show was great last night” no longer starts a task without a click, and noise after the wake words is dropped. [R1’s findings](r1-verification-2027-01-02.md) at this head also apply.
+
+**Two kinds of real requests that main accepts are now ignored.**
+
+1. **After a click**, “write that he told me to wait” and “email Priya that they asked for the invoice” are rejected as `not-addressed`. `reportedSpeech` matches anywhere in the sentence. Only reject reported speech that starts the sentence, such as “he said open calculator” or R1’s “I said Hey TV open Chrome”. Keep a request that contains it.
+2. **“Hey TB, type 'hello world'”** is rejected as `quoted`, because the words after the wake phrase now go through the check for quotes. Only check those words for noise and filler.
+
+Add both groups as tests next to R1’s cases. R2 ran synthetic cases on Node 22 with no real window, input or microphone.
+
 R2 compared [PR #15](https://github.com/asifff113/The-Boss/pull/15) at `d1ec7734`, which contains [#14](https://github.com/asifff113/The-Boss/pull/14), with main. This is a partial check of the voice gate with typed text. R1 still owns the verdict. Its 143 tests in the four changed test files pass on Node 22. A bare “Hey TB” right after a click on the microphone now arms the window instead of starting a task.
 
 1. **Changes needed. Keep “Hey TB” working in Keep listening.** Asif decided this on 2 January 2027: it works there even when **Listen for “Hey TB”** is off, as in 0.9.48. #14 ties it to that setting, which is off by default, so “Hey TB, open Chrome” is ignored. Antigravity 2 restores it in `persistentState` in `app/main.js`, corrects VOICE-23 and VOICE-24 in PRODUCT.md, and changes the tests that expect it to be ignored there. The setting still decides whether One command mode waits for “Hey TB”. Asif didn’t say whether the “Hey TV” spelling should also work while the setting is off. Say in the PR which one you chose.

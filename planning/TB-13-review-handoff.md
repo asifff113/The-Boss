@@ -1,5 +1,9 @@
 # TB-13 · Independent R1 review
 
+## R2 check of 47de63ab · No new findings
+
+Checked [#50](https://github.com/asifff113/The-Boss/pull/50) at `47de63abc90b02ec86414c92a22ddcb0460c760a`. 12 of 12 tests pass, and the new test fails on the code before it. It covers R1’s three cases below. Focus is read again after the second inspection and right before input, the group is compared, and a crop needs a tested route and an unresolved region. R2 read the change and added no cases of its own. R1 owns the verdict and hasn’t reviewed this head. If an adapter’s `inspect` returns only the one control, the check for a second matching control can’t run, so the real adapter must return the full list. R2 ran synthetic cases on Node 22 with no real window, input or microphone.
+
 **Changes needed** · [#50](https://github.com/asifff113/The-Boss/pull/50) · `feat/tb-13-text-desktop` · `808a94d231c2fc16107ecb4bceb2c3e436ed9c2f` · B owns fixes.
 
 I ran eight isolated Node 24 probes with mocked accessibility, capture, approval and dispatch. I bypassed local command and recording detection. No real screen, input or provider was used.

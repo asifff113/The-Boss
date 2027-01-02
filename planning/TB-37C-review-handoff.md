@@ -1,5 +1,16 @@
 # TB-37C review for Antigravity 2
 
+## R2 check of ea9ced10 · Two changes needed
+
+Checked [#38](https://github.com/asifff113/The-Boss/pull/38) at `ea9ced10ee1ae25fe112927d4b582c06447cd560`. 9 of 9 tests pass. R2 checked the ten findings below by replaying them or reading the change. Nine are fixed, and number 2 is only partly fixed. Both gaps below still give a plan that validates and can be approved.
+
+1. **A numbered step can still cut the common prompt.** “Do these steps:\n1. Compare prices.\n2. Output a summary table.\nNever contact real people.” sends only “Do these steps:\n1. Compare prices.” The safety line is lost as well. `isSectionHeading` keeps a list item only if its words don’t match a section name, so steps such as “Output a summary table” and “Exclusions apply to paid sources” end the prompt. Inside a prompt, only accept a heading that carries on the section numbers, and ask when it isn’t clear.
+2. **A table row with a missing cell disappears.** `| 2 | Claude |` under three columns drops Claude from the plan. `| B | bot-b | Beta task. |` drops that bot. The coverage list still says `included`. Mark a row as included only if it became a plan row. Otherwise mark it uncertain, which already blocks approval.
+
+Smaller: a bot prompt that closes with `|` and then continues on the next line keeps a stray `|` in the text that is sent.
+
+Add a failing test for each first. R1 hasn’t reviewed this head. R2 ran synthetic cases on Node 22 with no real window, input or microphone.
+
 **Changes needed** on [PR #38](https://github.com/asifff113/The-Boss/pull/38) at `159bff0f2269c921406aaf5eb50e1baf0aa4905b`. The 8 submitted tests pass. In cases 1 to 5 the plan validates with no blocking issue, so a person could approve it.
 
 ## Text that is lost without a warning

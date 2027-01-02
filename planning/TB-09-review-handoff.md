@@ -1,5 +1,11 @@
 # TB-09 · R1 review for Antigravity 2
 
+## R2 check of 1e0e89cc · One change needed
+
+Checked [#22](https://github.com/asifff113/The-Boss/pull/22) at `1e0e89ccab9c08bdb6e57e83c74079dae95051fa`. 7 of 7 tests pass. All the requests in the section below are accepted now, and errands such as “Can you bring me the charger” ask for confirmation. It is still offline only.
+
+**Questions to TB are dropped.** In the eight seconds after “Hey TB”, every sentence that starts with “did you”, “have you”, “are you”, “do you” or “were you” is rejected as `side-talk`. That includes “Did you send the email to Priya”, “Have you finished the report”, “Do you see the error on my screen” and “Are you still working”. The person just addressed TB. Accept these when they fit TB or its task, and ask for confirmation when unsure. Add them to the held-out cases, next to “Did you have lunch”. R1 hasn’t reviewed this head. R2 ran synthetic cases on Node 22 with no real window, input or microphone.
+
 ## R2 check of the correction · Changes needed
 
 Checked [#22](https://github.com/asifff113/The-Boss/pull/22) at `912e028b485846d92f5f5502a0cc31f191a822d1`. 7 of 7 tests pass. All of R1’s cases below are rejected now, in both states. It is still offline only.
