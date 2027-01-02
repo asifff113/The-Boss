@@ -2,7 +2,7 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 07:42 UTC
+- Updated — 2027-01-02 07:46 UTC
 - Merge in progress — none. R2 has made four merges on 2027-01-02: [#51](https://github.com/asifff113/The-Boss/pull/51) as `3c1b77dd` at 05:42 UTC, [#18](https://github.com/asifff113/The-Boss/pull/18) as `0a31eb26` at 06:49, [#35](https://github.com/asifff113/The-Boss/pull/35) as `157d5782` at 07:17 and [#52](https://github.com/asifff113/The-Boss/pull/52) as [`ac6a26cd`](https://github.com/asifff113/The-Boss/commit/ac6a26cd420bc11a84e52a890f2226bef850f6a1) at 07:41. Main passed after the first three.
 - Last observed [main](https://github.com/asifff113/The-Boss/tree/ac6a26cd420bc11a84e52a890f2226bef850f6a1) — `ac6a26cd420bc11a84e52a890f2226bef850f6a1`. [Its test run](https://github.com/asifff113/The-Boss/actions/runs/53267616800) has started.
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
@@ -11,7 +11,7 @@
 
 **Merge nothing until [main’s run](https://github.com/asifff113/The-Boss/actions/runs/53267616800) at `ac6a26cd` has passed all four jobs.** If it fails, stop the queue, find the cause and send it to the owner of that change.
 
-**No PR is ready to merge right now.** The next one is [#23](https://github.com/asifff113/The-Boss/pull/23), once it is marked ready. R2 has asked Asif. Meanwhile R2 reviews independent PRs that nobody has checked yet.
+**No PR is ready to merge right now.** The next one is [#23](https://github.com/asifff113/The-Boss/pull/23), once it is marked ready. R2 has asked Asif. R2 has reviewed #29, #30, #31, #34, #36 and #41, and [all six need changes](puku-tools-review-handoff.md). Still unreviewed by R2: #28, #33, #40, #42, #44, #45 and #48, the drafts #37 and #39, and #25 with #49.
 
 **#35 went before #52** because it was green on the main of that moment first. Its Windows job killed TB right after Send, and the action still arrived exactly once. It contains #17, which GitHub now shows as merged. Its author says it also covers the useful parts of #8, so A or Asif can close #8.
 
@@ -50,5 +50,11 @@ Asif decided that “Hey TB” keeps working in Keep listening when its setting 
 | [#50](https://github.com/asifff113/The-Boss/pull/50) | `47de63abc90b02ec86414c92a22ddcb0460c760a` | R1 needs [two changes](r1-verification-2027-01-02.md), which R2’s read missed. A click can still go to a duplicate or to a control that is gone. B owns them. |
 | [#21](https://github.com/asifff113/The-Boss/pull/21) | `27abdbd9da5ac93200eaa586588f78a7c982b534` | Unchanged draft. Conflicts with main since #35. C updates it or folds it into #26. |
 | [#26](https://github.com/asifff113/The-Boss/pull/26) | `c634fbfa866ea3356c6155d9fa4ae78c34eabd01` | [All four findings fixed](TB-05-review-handoff.md). Still a draft. #51 and #35 are merged, and this branch contains #21. Needs to target main, a last R2 check and new runs. Its title branch isn’t reviewed yet. |
+| [#29](https://github.com/asifff113/The-Boss/pull/29) | `91991915cad144dd6b4bc6399b645ac34cc2bfae` | Needs [four changes](puku-tools-review-handoff.md). €12,50 is read as 1250.00. P owns them. |
+| [#30](https://github.com/asifff113/The-Boss/pull/30) | `9882a8521570e0a94d547d9889d15ba0db88ed95` | Needs [three changes](puku-tools-review-handoff.md). Old facts can get a new date. P owns them. |
+| [#31](https://github.com/asifff113/The-Boss/pull/31) | `4a0372183920a253f9652130ed4bfe8c37c180f9` | Needs [four changes](puku-tools-review-handoff.md). Lines can merge and table values can shift. P owns them. |
+| [#34](https://github.com/asifff113/The-Boss/pull/34) | `a9e5605a276825ba572079eda1cbd00a8e6581a0` | Needs [five changes](puku-tools-review-handoff.md). **A move can overwrite a different file** on Windows. P owns them. |
+| [#36](https://github.com/asifff113/The-Boss/pull/36) | `e72473a202c8012ca4d202ce4174ba851f9cadc5` | Needs [five changes](puku-tools-review-handoff.md). Wrong meeting, time or person is possible. P owns them. |
+| [#41](https://github.com/asifff113/The-Boss/pull/41) | `50fa289b6997a1393ec9a190088da814018f9b6a` | Needs [three changes](puku-tools-review-handoff.md). Private text can reach the report. P owns them. |
 
 The ledger is a review aid. Check the actual diff, current head, latest base and hosted evidence before a merge. R2’s local tests ran on Node 22.16, because Node 24 isn’t installed on this machine. Node 24 evidence comes from the hosted runs. Tests used synthetic data with simulated windows and input. No real microphone, desktop input, paid provider, release or installation was used.

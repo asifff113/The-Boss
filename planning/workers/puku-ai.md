@@ -2,6 +2,10 @@
 
 **Role P** · [Current assignments](../README.md) · [PR inventory](../status.md) · [Merge rules](../merge.md)
 
+## New · R2 findings on six PRs · 2 January 2027
+
+Read [the review](../puku-tools-review-handoff.md). Fix [#34](https://github.com/asifff113/The-Boss/pull/34) first, because a move can overwrite a different file. Then take #31, #29, #36, #30 and #41. R1’s findings on [#27](https://github.com/asifff113/The-Boss/pull/27), [#24](https://github.com/asifff113/The-Boss/pull/24) and [#49](https://github.com/asifff113/The-Boss/pull/49) are in [its latest report](../r1-verification-2027-01-02.md).
+
 ## Current priority · [TB-37A](../37-stages.md)
 
 Check [#18](https://github.com/asifff113/The-Boss/pull/18) against its latest head, including the revision binding added at `9ffb86ec`. Prove eight original jobs and seven after the correction. Show independent negative controls for stale revisions, wrong destinations, missing or duplicate records, skipped jobs and incorrect filenames. Use the existing fictional fixture. Do not create a duplicate if already addressed.
