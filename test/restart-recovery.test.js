@@ -948,6 +948,122 @@ async function runWorkerMain(dir, mode) {
     return;
   }
 
+  // Every saved task, in the order it was started.
+  const ledger = () => {
+    const { state } = harness.state().loaded;
+    const entry = (task) => ({
+      id: task.id,
+      text: task.text,
+      completed: task.completed,
+      pending: task.pending,
+      unverified: task.unverified,
+      target: task.target?.handle ?? null,
+    });
+    return {
+      current: state?.active?.text ?? null,
+      tasks: [...(state?.paused ?? []), state?.active]
+        .filter(Boolean)
+        .map(entry),
+      next: (state?.next ?? []).map(({ text }) => text),
+    };
+  };
+  const hold = async (data) => {
+    emit({ ...data, event: "crash-ready-full" });
+    await wait(20_000);
+    throw Error("Process was not terminated");
+  };
+  const fullSeed = /^full-seed-(\d+)(-unsure)?$/.exec(mode);
+  if (fullSeed) {
+    for (let i = 0; i < Number(fullSeed[1]); i++) {
+      void harness.submit("Check shelf " + i);
+      await settle();
+      harness.recordRows(1, 1 + (i % 3));
+      if (i === 4) harness.dispatchSensitive("click", "send", () => {});
+    }
+    void harness.submit("Complete rows 1-20");
+    await settle();
+    void harness.submit("After that, send summary report");
+    await settle();
+    harness.recordRows(1, 10);
+    if (fullSeed[2]) harness.dispatchSensitive("click", "send", () => {});
+    return hold({ ledger: ledger() });
+  }
+  if (mode === "full-ledger") {
+    emit({ ledger: ledger(), offerTitle: initialOffer?.title ?? null });
+    return;
+  }
+  if (mode.startsWith("full-switch-")) {
+    harness.duringRelease(async () => {
+      if (!requests.length) switchToSecond();
+    });
+    harness.next("recover:carry");
+    await settle();
+    await settle();
+    const asked = requests.length;
+    const title = notice();
+    if (mode === "full-switch-crash")
+      return hold({ asked, title, ledger: ledger() });
+    if (mode === "full-switch-quit") {
+      harness.quit();
+      harness.willQuit();
+      return emit({ asked, title, ledger: ledger() });
+    }
+    harness.duringRelease(async () => {});
+    if (mode === "full-switch-dismiss") harness.next("recover:dismiss");
+    if (mode === "full-switch-pick") harness.next("recover:pick:0");
+    // Something else first takes the saved tasks over, without a place to lose.
+    if (mode === "full-switch-after")
+      void harness.submit("After that, archive the sheet");
+    await settle();
+    await settle();
+    return emit({
+      asked,
+      title,
+      askedAfter: requests.length,
+      prompt: requests.at(-1)?.text ?? null,
+      noticeAfter: notice(),
+      window: String(activeWin),
+      driverInputs,
+      ledger: ledger(),
+    });
+  }
+  if (mode.startsWith("full-check-")) {
+    harness.next("recover:carry");
+    await settle();
+    const during = ledger();
+    if (mode === "full-check-crash") return hold({ ledger: during });
+    if (mode === "full-check-fails")
+      requests[0].client.error("The connection failed");
+    else requests[0].client.done("The invoice shows as sent.");
+    requests[0].completion.resolve();
+    await settle();
+    const after = ledger();
+    const button = endedEvents.at(-1)?.notice?.right;
+    if (button) harness.next(button.act);
+    await settle();
+    const closed = ledger();
+    void harness.submit("carry on");
+    await settle();
+    return emit({
+      prompts: requests.map(({ text }) => text),
+      button,
+      during,
+      after,
+      closed,
+      ledger: ledger(),
+    });
+  }
+  if (mode === "full-round-limit") {
+    harness.next("recover:carry");
+    await settle();
+    harness.recordRows(11, 13);
+    requests[0].client.error(require("../app/commands").longPause);
+    requests[0].completion.resolve();
+    await settle();
+    await settle();
+    return emit({ asked: requests.length, ledger: ledger() });
+  }
+
   if (mode.startsWith("seed-queue-")) {
     void harness.submit("Complete rows 1-20");
     await settle();
@@ -1541,6 +1657,119 @@ if (process.argv[2] === "--worker") {
         assert.deepEqual(result.savedAfterPick.targets, ["901"]);
         assert.equal(result.driverInputs, 0);
       });
+
+  // Twenty paused tasks and the one that was under way: the most TB keeps.
+  const numbered = (from, count) =>
+    Array.from({ length: count }, (_, i) => "Check shelf " + (from + i));
+  const seedFull = async (t, seed = "full-seed-20") => {
+    const dir = makeDir(t);
+    const { lines } = await runAndKill(dir, seed, "crash-ready-full");
+    const before = lines.at(-1).ledger;
+    const most = seed.includes("19") ? 19 : 20;
+    assert.deepEqual(
+      before.tasks.map(({ text }) => text),
+      [...numbered(0, most), "Complete rows 1-20"],
+    );
+    assert.equal(new Set(before.tasks.map(({ id }) => id)).size, most + 1);
+    assert.equal(before.tasks[4].pending.length, 1);
+    assert.deepEqual(before.next, ["send summary report"]);
+    return { dir, before };
+  };
+  const fullRun = async (dir, mode) => {
+    const run = await runWorker(dir, mode);
+    assert.equal(run.code, 0, run.stderr);
+    return run.lines.at(-1);
+  };
+  for (const seed of ["full-seed-20", "full-seed-20-unsure", "full-seed-19"])
+    for (const end of ["quit", "crash"])
+      test(`a ${end} at the window question keeps every task once (${seed})`, async (t) => {
+        const { dir, before } = await seedFull(t, seed);
+        const mode = "full-switch-" + end;
+        const asked =
+          end === "quit"
+            ? await fullRun(dir, mode)
+            : (await runAndKill(dir, mode, "crash-ready-full")).lines.at(-1);
+        assert.equal(asked.asked, 0);
+        assert.equal(asked.title, "Confirm the target window");
+        const { ledger } = await fullRun(dir, "full-ledger");
+        assert.deepEqual(ledger.tasks, before.tasks);
+        assert.deepEqual(ledger.next, before.next);
+        // Without a free place, it stays the current one.
+        assert.equal(
+          ledger.current,
+          seed === "full-seed-19" ? null : "Complete rows 1-20",
+        );
+      });
+
+  test("with a full list, Dismiss at the window question drops only that task", async (t) => {
+    const { dir, before } = await seedFull(t);
+    const result = await fullRun(dir, "full-switch-dismiss");
+    assert.equal(result.askedAfter, 0);
+    const { ledger } = await fullRun(dir, "full-ledger");
+    assert.deepEqual(ledger.tasks, before.tasks.slice(0, 20));
+    assert.equal(ledger.current, null);
+    assert.deepEqual(ledger.next, before.next);
+  });
+
+  for (const seed of ["full-seed-20", "full-seed-20-unsure"])
+    test(`with a full list, choosing the window goes on with that task (${seed})`, async (t) => {
+      const { dir, before } = await seedFull(t, seed);
+      const result = await fullRun(dir, "full-switch-pick");
+      assert.equal(result.askedAfter, 1);
+      assert.match(result.prompt, /Complete rows 1-20/);
+      assert.equal(result.window, "901");
+      assert.equal(result.driverInputs, 0);
+      assert.deepEqual(result.ledger.tasks, before.tasks);
+      assert.equal(result.ledger.current, "Complete rows 1-20");
+    });
+
+  test("with a full list, queueing at the window question still asks for the window", async (t) => {
+    const { dir, before } = await seedFull(t);
+    const result = await fullRun(dir, "full-switch-after");
+    assert.equal(result.askedAfter, 0);
+    assert.equal(result.noticeAfter, "Confirm the target window");
+    assert.deepEqual(result.ledger.tasks, before.tasks);
+    assert.deepEqual(result.ledger.next, [
+      "send summary report",
+      "archive the sheet",
+    ]);
+  });
+
+  test("with a full list, a read-only check keeps every task", async (t) => {
+    const { dir, before } = await seedFull(t, "full-seed-20-unsure");
+    await runAndKill(dir, "full-check-crash", "crash-ready-full");
+    const crashed = await fullRun(dir, "full-ledger");
+    assert.deepEqual(crashed.ledger, before);
+    assert.equal(crashed.offerTitle, "Check your last action first");
+
+    const failed = await fullRun(dir, "full-check-fails");
+    assert.deepEqual(failed.during, before);
+    assert.deepEqual(failed.after, before);
+    // It showed the person nothing, so it runs again.
+    assert.match(failed.prompts[1], /without taking any action/i);
+
+    const checked = await fullRun(dir, "full-check-done");
+    assert.deepEqual(checked.during, before);
+    assert.deepEqual(checked.after, before);
+    assert.equal(checked.button.label, "OK");
+    assert.deepEqual(checked.closed, before, "OK drops nothing");
+    assert.match(checked.prompts[1], /^Carry on with this request/);
+    assert.deepEqual(
+      checked.ledger.tasks.map(({ id }) => id),
+      before.tasks.map(({ id }) => id),
+    );
+  });
+
+  test("with a full list, the round limit pauses instead of dropping a task", async (t) => {
+    const { dir, before } = await seedFull(t);
+    const result = await fullRun(dir, "full-round-limit");
+    assert.deepEqual(
+      result.ledger.tasks.map(({ id }) => id),
+      before.tasks.map(({ id }) => id),
+    );
+    assert.equal(result.ledger.current, "Complete rows 1-20");
+    assert.equal(result.asked, 1);
+  });
 
   test("a step without input never moves a recovered task to another window", async (t) => {
     const dir = makeDir(t);
