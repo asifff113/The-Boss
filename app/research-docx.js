@@ -156,38 +156,275 @@ function unescapeXml(value) {
     .replace(/&amp;/g, "&");
 }
 
-function runXml(text, properties = "") {
-  const inner = String(text)
+// XML 1.0 Char production. Everything else, including U+0000, U+000B and a lone
+// surrogate, makes word/document.xml unparseable for a strict reader.
+function isXmlCharacter(codePoint) {
+  return (
+    codePoint === 0x9 ||
+    codePoint === 0xa ||
+    codePoint === 0xd ||
+    (codePoint >= 0x20 && codePoint <= 0xd7ff) ||
+    (codePoint >= 0xe000 && codePoint <= 0xfffd) ||
+    (codePoint >= 0x10000 && codePoint <= 0x10ffff)
+  );
+}
+
+function label(codePoint) {
+  return `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
+/**
+ * Drop every character XML 1.0 forbids. `removed` is an optional Map that
+ * collects { codePoint label -> count } so a caller can report what was lost.
+ */
+function sanitizeXmlText(value, removed) {
+  const text = String(value);
+  let clean = "";
+  for (const character of text) {
+    const codePoint = character.codePointAt(0);
+    if (isXmlCharacter(codePoint)) {
+      clean += character;
+      continue;
+    }
+    if (removed) {
+      const key = label(codePoint);
+      removed.set(key, (removed.get(key) || 0) + 1);
+    }
+  }
+  return clean;
+}
+
+function assertXmlCharacters(text) {
+  for (const character of String(text)) {
+    const codePoint = character.codePointAt(0);
+    if (!isXmlCharacter(codePoint)) {
+      throw new Error(
+        `Invalid XML: character ${label(codePoint)} is not allowed in XML 1.0`,
+      );
+    }
+  }
+}
+
+const PREDEFINED_ENTITIES = new Set(["amp", "lt", "gt", "quot", "apos"]);
+
+function assertEntities(chunk, where) {
+  let at = 0;
+  while (at < chunk.length) {
+    const start = chunk.indexOf("&", at);
+    if (start < 0) return;
+    const end = chunk.indexOf(";", start);
+    if (end < 0)
+      throw new Error(`Invalid XML: unterminated entity in ${where}`);
+    const body = chunk.slice(start + 1, end);
+    if (body.startsWith("#x") || body.startsWith("#X")) {
+      if (!/^[0-9A-Fa-f]+$/.test(body.slice(2)))
+        throw new Error(`Invalid XML: bad character reference in ${where}`);
+    } else if (body.startsWith("#")) {
+      if (!/^[0-9]+$/.test(body.slice(1)))
+        throw new Error(`Invalid XML: bad character reference in ${where}`);
+    } else if (!PREDEFINED_ENTITIES.has(body)) {
+      throw new Error(`Invalid XML: unknown entity &${body}; in ${where}`);
+    }
+    at = end + 1;
+  }
+}
+
+function assertText(chunk, where) {
+  if (chunk.includes("]]>"))
+    throw new Error(`Invalid XML: unescaped ]]> in ${where}`);
+  assertEntities(chunk, where);
+}
+
+function assertAttributes(chunk, where) {
+  const pattern = /([^\s=/>]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
+  let consumed = 0;
+  const seen = new Set();
+  for (const match of chunk.matchAll(pattern)) {
+    if (chunk.slice(consumed, match.index).trim() !== "") {
+      throw new Error(`Invalid XML: malformed attribute in ${where}`);
+    }
+    consumed = match.index + match[0].length;
+    const name = match[1];
+    if (seen.has(name))
+      throw new Error(`Invalid XML: repeated attribute ${name} in ${where}`);
+    seen.add(name);
+    const value = match[3] === undefined ? match[4] : match[3];
+    if (value.includes("<"))
+      throw new Error(`Invalid XML: unescaped < in an attribute in ${where}`);
+    assertEntities(value, where);
+  }
+  if (chunk.slice(consumed).trim() !== "") {
+    throw new Error(`Invalid XML: malformed attribute in ${where}`);
+  }
+}
+
+function tagEnd(text, from) {
+  let quote = null;
+  for (let at = from; at < text.length; at += 1) {
+    const character = text[at];
+    if (quote) {
+      if (character === quote) quote = null;
+    } else if (character === '"' || character === "'") quote = character;
+    else if (character === ">") return at;
+  }
+  return -1;
+}
+
+/**
+ * A strict XML 1.0 check: legal characters, balanced elements, one root,
+ * quoted attributes, no duplicate attributes and only predefined entities.
+ * This is deliberately independent of the pattern reader in readDocx.
+ */
+function strictXmlCheck(xml) {
+  const text = String(xml);
+  assertXmlCharacters(text);
+  const stack = [];
+  let rootSeen = false;
+  let at = 0;
+  while (at < text.length) {
+    const next = text.indexOf("<", at);
+    if (next < 0) {
+      assertText(text.slice(at), "text");
+      break;
+    }
+    assertText(text.slice(at, next), "text");
+    if (text.startsWith("<?", next)) {
+      const end = text.indexOf("?>", next + 2);
+      if (end < 0)
+        throw new Error("Invalid XML: unterminated processing instruction");
+      at = end + 2;
+      continue;
+    }
+    if (text.startsWith("<!--", next)) {
+      const end = text.indexOf("-->", next + 4);
+      if (end < 0) throw new Error("Invalid XML: unterminated comment");
+      at = end + 3;
+      continue;
+    }
+    if (text.startsWith("<!", next)) {
+      throw new Error("Invalid XML: unsupported declaration");
+    }
+    const close = tagEnd(text, next + 1);
+    if (close < 0) throw new Error("Invalid XML: unterminated tag");
+    const tag = text.slice(next + 1, close);
+    if (tag.startsWith("/")) {
+      const name = tag.slice(1).trim();
+      const open = stack.pop();
+      if (open !== name) {
+        throw new Error(`Invalid XML: end tag </${name}> does not match`);
+      }
+      at = close + 1;
+      continue;
+    }
+    const selfClosing = tag.endsWith("/");
+    const body = selfClosing ? tag.slice(0, -1) : tag;
+    const nameMatch = /^[^\s/>]+/.exec(body);
+    if (!nameMatch) throw new Error("Invalid XML: an element has no name");
+    const name = nameMatch[0];
+    if (!/^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(name)) {
+      throw new Error(`Invalid XML: bad element name ${name}`);
+    }
+    assertAttributes(body.slice(name.length), `<${name}>`);
+    if (stack.length === 0) {
+      if (rootSeen) throw new Error("Invalid XML: more than one root element");
+      rootSeen = true;
+    }
+    if (!selfClosing) stack.push(name);
+    at = close + 1;
+  }
+  if (stack.length) {
+    throw new Error(`Invalid XML: <${stack[stack.length - 1]}> is not closed`);
+  }
+  if (!rootSeen) throw new Error("Invalid XML: no root element");
+  return true;
+}
+
+const SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):/;
+const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * Describe why a link target is unsafe, or null when it may be written.
+ * Allowed: absolute http and https URLs, and plain relative file names with no
+ * traversal, no network path and no scheme.
+ */
+function linkProblem(url) {
+  if (typeof url !== "string" || url.length === 0) return "a link needs a URL";
+  if (url.length > 2048) return "a link is too long";
+  for (const character of url) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint < 0x20 || codePoint === 0x7f) {
+      return "a link contains a control character";
+    }
+  }
+  if (url.includes("\\")) return "a link may not contain a backslash";
+  if (url.startsWith("//")) return "a network path is not allowed";
+  const scheme = SCHEME.exec(url);
+  if (scheme) {
+    if (!/^https?$/i.test(scheme[1])) {
+      return `the ${scheme[1]} scheme is not allowed`;
+    }
+    if (!/^https?:\/\//i.test(url)) {
+      return "a link must start with http:// or https://";
+    }
+    try {
+      new URL(url);
+    } catch {
+      return "a link is not a valid URL";
+    }
+    return null;
+  }
+  if (url.startsWith("/")) return "an absolute path is not allowed";
+  if (/%2e|%2f|%5c/i.test(url)) return "an encoded path is not allowed";
+  for (const segment of url.split("/")) {
+    if (segment === "") return "a relative link has an empty segment";
+    if (segment === "." || segment === "..") {
+      return "a relative link may not traverse folders";
+    }
+    if (!SAFE_SEGMENT.test(segment)) {
+      return "a relative link has unsupported characters";
+    }
+  }
+  return null;
+}
+
+function assertSafeLink(url) {
+  const problem = linkProblem(url);
+  if (problem) throw new Error(`Unsafe link: ${problem}`);
+}
+
+function runXml(text, properties, context) {
+  const inner = sanitizeXmlText(text, context.removed)
     .split("\n")
     .map(
       (part, index) =>
         `${index ? "<w:br/>" : ""}<w:t xml:space="preserve">${escapeXml(part)}</w:t>`,
     )
     .join("");
-  return `<w:r>${properties}${inner}</w:r>`;
+  return `<w:r>${properties || ""}${inner}</w:r>`;
 }
 
-function runsXml(runs, relationships) {
+function runsXml(runs, context) {
   return runs
     .map((run) => {
-      if (typeof run === "string") return runXml(run);
+      if (typeof run === "string") return runXml(run, "", context);
       if (!run || typeof run.text !== "string" || typeof run.url !== "string") {
         throw new Error("A run must be text or { text, url }");
       }
-      const id = `rId${relationships.length + 1}`;
-      relationships.push({ id, target: run.url, external: true });
+      assertSafeLink(run.url);
+      const id = `rId${context.relationships.length + 1}`;
+      context.relationships.push({ id, target: run.url, external: true });
       const properties = '<w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr>';
-      return `<w:hyperlink r:id="${id}">${runXml(run.text, properties)}</w:hyperlink>`;
+      return `<w:hyperlink r:id="${id}">${runXml(run.text, properties, context)}</w:hyperlink>`;
     })
     .join("");
 }
 
-function paragraphXml(runs, relationships, style) {
+function paragraphXml(runs, context, style) {
   const properties = style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : "";
-  return `<w:p>${properties}${runsXml(runs, relationships)}</w:p>`;
+  return `<w:p>${properties}${runsXml(runs, context)}</w:p>`;
 }
 
-function tableXml(rows, relationships) {
+function tableXml(rows, context) {
   const borders =
     "<w:tblBorders>" +
     ["top", "left", "bottom", "right", "insideH", "insideV"]
@@ -206,7 +443,7 @@ function tableXml(rows, relationships) {
             (cell) =>
               `<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>${paragraphXml(
                 [String(cell)],
-                relationships,
+                context,
               )}</w:tc>`,
           )
           .join("") +
@@ -216,22 +453,22 @@ function tableXml(rows, relationships) {
   return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>${borders}</w:tblPr>${body}</w:tbl>`;
 }
 
-function blockXml(block, relationships) {
+function blockXml(block, context) {
   if (!block || typeof block !== "object")
     throw new Error("A block must be an object");
   if (block.type === "heading") {
     const level = Number(block.level) === 2 ? 2 : 1;
-    return paragraphXml([String(block.text)], relationships, `Heading${level}`);
+    return paragraphXml([String(block.text)], context, `Heading${level}`);
   }
   if (block.type === "paragraph") {
     const runs = Array.isArray(block.runs) ? block.runs : [String(block.text)];
-    return paragraphXml(runs, relationships);
+    return paragraphXml(runs, context);
   }
   if (block.type === "table") {
     if (!Array.isArray(block.rows) || block.rows.length === 0) {
       throw new Error("A table needs at least one row");
     }
-    return tableXml(block.rows, relationships);
+    return tableXml(block.rows, context);
   }
   throw new Error(`Unknown block type: ${block.type}`);
 }
@@ -266,19 +503,22 @@ const STYLES =
  * { type: "paragraph", runs } where a run is text or { text, url }, or
  * { type: "table", rows } where every row is an array of cell strings.
  */
-function buildDocx(blocks) {
+function buildDocument(blocks) {
   if (!Array.isArray(blocks) || blocks.length === 0) {
     throw new Error("A document needs at least one block");
   }
-  const relationships = [
-    {
-      id: "rId1",
-      type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",
-      target: "styles.xml",
-      external: false,
-    },
-  ];
-  const body = blocks.map((block) => blockXml(block, relationships)).join("");
+  const context = {
+    relationships: [
+      {
+        id: "rId1",
+        type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",
+        target: "styles.xml",
+        external: false,
+      },
+    ],
+    removed: new Map(),
+  };
+  const body = blocks.map((block) => blockXml(block, context)).join("");
   const document =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
@@ -287,7 +527,7 @@ function buildDocx(blocks) {
   const rels =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-    relationships
+    context.relationships
       .map((relationship) => {
         const type =
           relationship.type ||
@@ -299,13 +539,35 @@ function buildDocx(blocks) {
       })
       .join("") +
     "</Relationships>";
-  return zip([
+  const data = zip([
     { name: "[Content_Types].xml", data: Buffer.from(CONTENT_TYPES, "utf8") },
     { name: "_rels/.rels", data: Buffer.from(ROOT_RELS, "utf8") },
     { name: "word/document.xml", data: Buffer.from(document, "utf8") },
     { name: "word/_rels/document.xml.rels", data: Buffer.from(rels, "utf8") },
     { name: "word/styles.xml", data: Buffer.from(STYLES, "utf8") },
   ]);
+  // Never hand back a package that a strict reader would refuse.
+  strictXmlCheck(document);
+  strictXmlCheck(rels);
+  return {
+    data,
+    sanitized: [...context.removed.entries()]
+      .map(([codePoint, count]) => ({ codePoint, count }))
+      .sort((left, right) => left.codePoint.localeCompare(right.codePoint)),
+  };
+}
+
+/**
+ * Build a .docx package from blocks and return the package as a Buffer.
+ * Characters XML 1.0 forbids are dropped; use buildDocxWithReport when the
+ * caller has to say what was removed.
+ */
+function buildDocx(blocks) {
+  return buildDocument(blocks).data;
+}
+
+function buildDocxWithReport(blocks) {
+  return buildDocument(blocks);
 }
 
 function parseRelationships(text) {
@@ -354,6 +616,11 @@ function readDocx(buffer) {
   if (!document) {
     throw new Error("Not a Word document: word/document.xml is missing");
   }
+  // The pattern reader below is forgiving, so a strict check runs first: a
+  // package whose XML is not well formed must never be read as a report.
+  strictXmlCheck(document.toString("utf8"));
+  const relsPart = files.get("word/_rels/document.xml.rels");
+  if (relsPart) strictXmlCheck(relsPart.toString("utf8"));
   const relationships = parseRelationships(
     (files.get("word/_rels/document.xml.rels") || Buffer.alloc(0)).toString(
       "utf8",
@@ -404,4 +671,13 @@ function isDocx(buffer) {
   }
 }
 
-module.exports = { buildDocx, readDocx, isDocx };
+module.exports = {
+  buildDocx,
+  buildDocxWithReport,
+  readDocx,
+  isDocx,
+  strictXmlCheck,
+  linkProblem,
+  sanitizeXmlText,
+  unzip,
+};
