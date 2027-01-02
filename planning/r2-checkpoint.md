@@ -2,16 +2,16 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 12:09 UTC
-- Merge in progress — **[#23](https://github.com/asifff113/The-Boss/pull/23)**, head `11140bcdeda2a18485c05773546f81265bfcde3e`, onto main `ac6a26cd420bc11a84e52a890f2226bef850f6a1`. Evidence: [R2’s pass](TB-37B-review-handoff.md), and [all four jobs](https://github.com/asifff113/The-Boss/actions/runs/53292512493) passed on exactly this head and main. If this is still here, check whether #23 is merged before doing anything else. Before that, R2 has made four merges on 2027-01-02: [#51](https://github.com/asifff113/The-Boss/pull/51) as `3c1b77dd` at 05:42 UTC, [#18](https://github.com/asifff113/The-Boss/pull/18) as `0a31eb26` at 06:49, [#35](https://github.com/asifff113/The-Boss/pull/35) as `157d5782` at 07:17 and [#52](https://github.com/asifff113/The-Boss/pull/52) as [`ac6a26cd`](https://github.com/asifff113/The-Boss/commit/ac6a26cd420bc11a84e52a890f2226bef850f6a1) at 07:41. Main passed after each of them.
-- Last observed [main](https://github.com/asifff113/The-Boss/tree/ac6a26cd420bc11a84e52a890f2226bef850f6a1) — `ac6a26cd420bc11a84e52a890f2226bef850f6a1`. [All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53267616800).
+- Updated — 2027-01-02 12:10 UTC
+- Merge in progress — none. R2 has made five merges on 2027-01-02: [#51](https://github.com/asifff113/The-Boss/pull/51) as `3c1b77dd` at 05:42 UTC, [#18](https://github.com/asifff113/The-Boss/pull/18) as `0a31eb26` at 06:49, [#35](https://github.com/asifff113/The-Boss/pull/35) as `157d5782` at 07:17, [#52](https://github.com/asifff113/The-Boss/pull/52) as `ac6a26cd` at 07:41 and [#23](https://github.com/asifff113/The-Boss/pull/23) as [`f60f8a4c`](https://github.com/asifff113/The-Boss/commit/f60f8a4c2c88fa69dd7813d3cfb3bb077373d2c6) at 12:10. Main passed after the first four.
+- Last observed [main](https://github.com/asifff113/The-Boss/tree/f60f8a4c2c88fa69dd7813d3cfb3bb077373d2c6) — `f60f8a4c2c88fa69dd7813d3cfb3bb077373d2c6`. [Its test run](https://github.com/asifff113/The-Boss/actions/runs/53295377478) has started.
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
 
 ## Resume here
 
-**Main is green** at `ac6a26cd`. [All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53267616800). The queue is open. Merge one PR at a time and wait for main to pass after each.
+**Merge nothing until [main’s run](https://github.com/asifff113/The-Boss/actions/runs/53295377478) at `f60f8a4c` has passed all four jobs.** If it fails, stop the queue, find the cause and send it to the owner of that change.
 
-**Next is [#23](https://github.com/asifff113/The-Boss/pull/23).** Asif had it marked ready. Merge it if [its run](https://github.com/asifff113/The-Boss/actions/runs/53292512493) on main `ac6a26cd` is green. R2 has reviewed ten tool PRs for the first time, and all need changes: [nine from P](puku-tools-review-handoff.md) and [#48 from A](TB-33-review-handoff.md). Still unreviewed by R2: #33, #42 and #44, which depend on unfinished voice work, the drafts #37 and #39, and #25 with #49.
+**No PR is ready to merge right now.** The nearest one is [#26](https://github.com/asifff113/The-Boss/pull/26), a draft that contains #21. R2 has reviewed ten tool PRs for the first time, and all need changes: [nine from P](puku-tools-review-handoff.md) and [#48 from A](TB-33-review-handoff.md). Still unreviewed by R2: #33, #42 and #44, which depend on unfinished voice work, the drafts #37 and #39, and #25 with #49.
 
 **#35 went before #52** because it was green on the main of that moment first. Its Windows job killed TB right after Send, and the action still arrived exactly once. It contains #17, which GitHub now shows as merged. Its author says it also covers the useful parts of #8, so A or Asif can close #8.
 
@@ -38,7 +38,7 @@ Asif decided that “Hey TB” keeps working in Keep listening when its setting 
 | [#18](https://github.com/asifff113/The-Boss/pull/18) | `4cdde232cfae34f5ab022aef837384e26c2569f1` | **Merged** as `0a31eb26`. Main passed. |
 | [#52](https://github.com/asifff113/The-Boss/pull/52) | `3d552fa1bd7f7967cad3ba21065eac4896a76787` | **Merged** as `ac6a26cd`. Main passed. |
 | [#24](https://github.com/asifff113/The-Boss/pull/24) | `012400d114da5488d01b64331989763c39b2aff8` | R1 needs [changes](r1-verification-2027-01-02.md) to the scoring. P owns them. R2 hasn’t reviewed it. |
-| [#23](https://github.com/asifff113/The-Boss/pull/23) | `11140bcdeda2a18485c05773546f81265bfcde3e` | [Passed](TB-37B-review-handoff.md), 39 of 39 tests. Ready for review since 2 January 2027. Merge when its [fresh run](https://github.com/asifff113/The-Boss/actions/runs/53292512493) is green. |
+| [#23](https://github.com/asifff113/The-Boss/pull/23) | `11140bcdeda2a18485c05773546f81265bfcde3e` | **Merged** as `f60f8a4c`. Waiting for main’s run. |
 | [#35](https://github.com/asifff113/The-Boss/pull/35) | `f3db25293838abe62788a373b0c2a2d1ec278382` | **Merged** as `157d5782`. Main passed. Still open, as before: with a full list, a new request at the window question drops the oldest task. Decide with #26. |
 | [#38](https://github.com/asifff113/The-Boss/pull/38) | `ea9ced10ee1ae25fe112927d4b582c06447cd560` | R1 needs [two changes](r1-verification-2027-01-02.md) and R2 [two](TB-37C-review-handoff.md), one of them the same. A prompt can still be cut, a table row with a missing cell disappears, and an edit after the first approval can be refused. B owns them. |
 | [#27](https://github.com/asifff113/The-Boss/pull/27) | `b1e449682070ceb51c9c45d88d838259e507f794` | R1 needs [three changes](r1-verification-2027-01-02.md) on this corrected head. P owns them. R2 hasn’t checked it against [its own findings](TB-37D-review-handoff.md) yet. |
