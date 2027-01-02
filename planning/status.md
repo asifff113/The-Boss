@@ -16,7 +16,7 @@ A dash means no public task PR was identified in this repository snapshot. A PR 
 | [02](02.md) | Workflow preview | B | [#13](https://github.com/asifff113/The-Boss/pull/13), [#20](https://github.com/asifff113/The-Boss/pull/20) | Compare #20 against conflicting #13. Keep one path. |
 | [03](03.md) | Continuous voice and wake aliases | B | [#14](https://github.com/asifff113/The-Boss/pull/14), [#15](https://github.com/asifff113/The-Boss/pull/15) | Stacked. Verify first command and follow-ups. |
 | [04](04.md) | Voice evaluation | P | [#24](https://github.com/asifff113/The-Boss/pull/24) | Synthetic cases. Personal microphone unverified. |
-| [05](05.md) | Task list and named resume | C | [#21](https://github.com/asifff113/The-Boss/pull/21), [#26](https://github.com/asifff113/The-Boss/pull/26) | Both drafts. R2 findings on #26 fixed. #35 is merged. #21 conflicts with main. |
+| [05](05.md) | Task list and named resume | C | [#21](https://github.com/asifff113/The-Boss/pull/21), [#26](https://github.com/asifff113/The-Boss/pull/26) | Both drafts. #26 needs [one change](TB-05-review-handoff.md) and contains #21. |
 | [06](06.md) | Restart recovery | C | [#8](https://github.com/asifff113/The-Boss/pull/8), [#17](https://github.com/asifff113/The-Boss/pull/17), [#35](https://github.com/asifff113/The-Boss/pull/35) | **Merged** as `157d5782` on 2 January 2027. Main passed. #17 is included, and #8 can be closed. |
 | [07](07.md) | Timing | P | [#25](https://github.com/asifff113/The-Boss/pull/25), [#49](https://github.com/asifff113/The-Boss/pull/49) | Stacked. Verify matched trials. |
 | [08](08.md) | 90-minute endurance | A | — | Needs 05, 06, 15 |

@@ -1,6 +1,28 @@
 # TB-05 follow-up for Claude
 
-## Latest review · All four findings fixed
+## Latest review · One change needed · 2 January 2027
+
+R2 tested [#26](https://github.com/asifff113/The-Boss/pull/26) at `c634fbfa866ea3356c6155d9fa4ae78c34eabd01`, combined with main `f60f8a4c`. It merges cleanly. All 182 tests in the four affected files pass locally on Node 22. More probes ran in the test harness, with simulated windows, storage and AI.
+
+**An answer to the AI can restart another task instead.** To reproduce:
+
+1. Say “Search Google for ferry times”, then “Sign in to the bank”.
+2. The AI ends with “Continue with Google or with email?”.
+3. Say “continue with Google”.
+
+TB goes back to the ferry search. The AI never gets the answer, and the sign-in is no longer under way or in the list. The same happens with speech. On main, the answer goes to the AI and the ferry search stays paused. “Continue with email” works on #26 too, because no paused task has that word.
+
+The cause is `nameTask` in `app/main.js`. It looks for a task name before it considers that the AI has just asked something. After a question from the AI, only words that can’t mean anything else, such as “resume the ferry task”, should pick a task. Everything else is the answer. Add a failing test for typed and spoken answers first, and add this case to CMD-16 in PRODUCT.md.
+
+**What R2 also checked, without findings**
+
+- **Full list at the window question.** This settles the old point from #35. With 21 tasks, a new request is refused and all 21 stay. On main, the oldest is dropped.
+- **Queued behind a name.** “Email Sam after the report” and “call Kim after email Sam” ran in the right order, also after an interruption. None was lost or repeated.
+- **Unchecked actions.** Naming a task settles a doubtful action only after TB has inspected it, as with “carry on”.
+
+**Before it can merge.** Fix the finding, change the target of #26 from `claude/tb-05-show-tasks-c73855` to main, and mark it ready. It contains #21, so #21 can then be closed. R2 rechecks the new head and needs new runs, including two screens.
+
+## Earlier review · All four findings fixed
 
 Reviewed [#26](https://github.com/asifff113/The-Boss/pull/26) at `c634fbfa866ea3356c6155d9fa4ae78c34eabd01`, which now contains [#35](https://github.com/asifff113/The-Boss/pull/35). All 175 tests in the four affected files passed locally on Node 22.
 

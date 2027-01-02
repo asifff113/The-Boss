@@ -7,7 +7,7 @@
 [#35](https://github.com/asifff113/The-Boss/pull/35) is merged, so TB-06 below is done. Next, in this order:
 
 1. [#23](https://github.com/asifff113/The-Boss/pull/23) is merged. Nothing to do.
-2. Settle [#21](https://github.com/asifff113/The-Boss/pull/21) and [#26](https://github.com/asifff113/The-Boss/pull/26). #21 conflicts with main. #26 contains it and merges cleanly, so making #26 the one candidate on main is the shorter way. Return the SHA to R2.
+2. Fix [one finding](../TB-05-review-handoff.md) in [#26](https://github.com/asifff113/The-Boss/pull/26): an answer to the AI can restart another task. Then make #26 target main. It contains [#21](https://github.com/asifff113/The-Boss/pull/21), which conflicts with main and can be closed after that. Return the SHA to R2.
 
 ## Current priority · [TB-06](../06.md)
 
