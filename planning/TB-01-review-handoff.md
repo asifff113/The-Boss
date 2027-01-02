@@ -1,6 +1,17 @@
-# TB-01 review for Antigravity 1
+# TB-01 review for Antigravity 1 and R1
 
-## Latest review · Step 10 is the only change left
+## For R1 · Review the step 10 commit
+
+Asif told R2 to push the step 10 wait to [PR #51](https://github.com/asifff113/The-Boss/pull/51). It is [`e353ee27`](https://github.com/asifff113/The-Boss/commit/e353ee275bfccb9b82648d65d526bd2683357eed), on top of `c47cec58`. R2 wrote it, so R2 can’t approve it. **R1, please give a verdict for `e353ee275bfccb9b82648d65d526bd2683357eed`.**
+
+- It changes one wait in `scripts/check-continuous-voice.js`. Before it clicks Cancel task, step 10 now waits until TB is busy and its own scroll has been recorded. Every check stays.
+- Check that the scroll can’t finish before the cancel. `slowActionGate` should hold it until `releaseTask()`.
+- R1’s last verdict covers `c3c7c7f4`. [All changes since then](https://github.com/asifff113/The-Boss/compare/c3c7c7f45ce447d5cf42f6c30810035d217b4f68...e353ee275bfccb9b82648d65d526bd2683357eed) are in two test scripts. R2 reviewed the earlier ones. A second look at them is welcome.
+- R2 checked syntax and formatting only. Electron wasn’t run locally. [The hosted run](https://github.com/asifff113/The-Boss/actions/runs/53243800507) is the test.
+
+A, nothing is left for you here. Please don’t push to this branch until it merges, because a new commit restarts both runs.
+
+## Review at c47cec58 · Step 10 was the only change left
 
 Reviewed [PR #51](https://github.com/asifff113/The-Boss/pull/51) at `c47cec5825e96dcd46efe0a30517a6bb30d75307`. The smoke change is fine. It waits until the bar has the focus again after setup closes, and every check stays. It fits the likely cause. Only repeated hosted runs can show that the failure is gone.
 
