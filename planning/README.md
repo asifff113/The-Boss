@@ -8,7 +8,7 @@
 
 | Worker | Role | Next step |
 |---|---|---|
-| [Antigravity 1](workers/antigravity-1.md) | A | Get two green hosted runs on [#51](https://github.com/asifff113/The-Boss/pull/51) |
+| [Antigravity 1](workers/antigravity-1.md) | A | Fix [the voice check](TB-01-review-handoff.md) in [#51](https://github.com/asifff113/The-Boss/pull/51), then get two green hosted runs |
 | [Antigravity 2](workers/antigravity-2.md) | B | Verify [#14](https://github.com/asifff113/The-Boss/pull/14) and [#15](https://github.com/asifff113/The-Boss/pull/15) together |
 | [Puku AI](workers/puku-ai.md) | P | Verify [#18](https://github.com/asifff113/The-Boss/pull/18), then [#25](https://github.com/asifff113/The-Boss/pull/25) and [#49](https://github.com/asifff113/The-Boss/pull/49) |
 | [Claude](workers/claude.md) | C | Fix [#35](https://github.com/asifff113/The-Boss/pull/35), then [#21](https://github.com/asifff113/The-Boss/pull/21) and [#26](https://github.com/asifff113/The-Boss/pull/26) |
