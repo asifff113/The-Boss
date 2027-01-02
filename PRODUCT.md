@@ -1342,6 +1342,19 @@ For a release, the Mac and Windows downloads are signed, the Mac one is also che
 
 The [Windows launch check](scripts/test-windows-launch.ps1) uses a fresh temporary profile for each copy. If a helper still has a file open after the app exits, the check gives it up to five seconds to release the file. A profile that can’t be removed fails the check.
 
+## Research plan (design prototype)
+
+These screens are a design prototype for the TB-37C editable research plan table. The parser and review table exist as isolated contributor modules ([research-pdf.js](app/research-pdf.js) and [research-plan.js](app/research-plan.js)) and are not wired into the live app yet. Preview always makes zero outbound submissions.
+
+<table>
+<tr>
+<td valign="top"><img src="design/screens/research-plan.jpg" width="220" alt="Review research plan" /><br /><code>research-plan</code><br />Editable plan table with order, destination, mode, source pages, prompt preview, output folder and 0 sent yet.</td>
+<td valign="top"><img src="design/screens/research-plan-edit.jpg" width="220" alt="Review changed rows" /><br /><code>research-plan-edit</code><br />Post-edit re-review scope showing unchanged, skipped and revised rows.</td>
+<td valign="top"><img src="design/screens/research-plan-cancel.jpg" width="220" alt="Plan not started" /><br /><code>research-plan-cancel</code><br />Quiet exit confirming nothing was sent and keeping the draft.</td>
+<td valign="top"><img src="design/screens/research-plan-review.jpg" width="220" alt="Check brief before starting" /><br /><code>research-plan-review</code><br />Blocking review screen for unreadable pages or ambiguous recipients.</td>
+</tr>
+</table>
+
 ## What isn’t done yet
 
 Things we know about. [The roadmap](ROADMAP.md) says what comes next, and [the open issues](https://github.com/asifff113/The-Boss/issues) have the bugs.

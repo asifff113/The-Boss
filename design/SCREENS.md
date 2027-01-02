@@ -2,7 +2,7 @@
 
 # Every screen
 
-117 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
+121 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
 
 - [Setup](#setup) (8)
 - [Choose your AI](#choose-your-ai) (18)
@@ -15,6 +15,7 @@
 - [Menus](#menus) (6)
 - [When something is off](#when-something-is-off) (16)
 - [Updates](#updates) (5)
+- [Research plan](#research-plan) (4)
 - [Windows](#windows) (6)
 
 ## Setup
@@ -704,6 +705,32 @@
 `update-manual` · For a copy that runs from a disk image or an unpacked archive.
 
 <img src="screens/update-manual.jpg" width="500" alt="Can’t update itself" />
+
+## Research plan
+
+### Review research plan
+
+`research-plan` · Editable table showing exact prompts, pages, modes and 0 sent before start.
+
+<img src="screens/research-plan.jpg" width="500" alt="Review research plan" />
+
+### Review changed rows
+
+`research-plan-edit` · Shows which rows were skipped or revised before approving changes.
+
+<img src="screens/research-plan-edit.jpg" width="500" alt="Review changed rows" />
+
+### Plan not started
+
+`research-plan-cancel` · Confirms nothing was sent and keeps the plan.
+
+<img src="screens/research-plan-cancel.jpg" width="500" alt="Plan not started" />
+
+### Check brief before starting
+
+`research-plan-review` · Stops with 0 sent when a page is unreadable or a recipient is ambiguous.
+
+<img src="screens/research-plan-review.jpg" width="500" alt="Check brief before starting" />
 
 ## Windows
 

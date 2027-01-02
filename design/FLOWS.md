@@ -306,3 +306,21 @@ After any of these, the original request is kept, so nobody has to say it again.
 | They choose Later, or say nothing | Installs it when TB quits. The menu says **Restart to update** | |
 | This copy can’t replace itself | Says there’s a new version. **View release** or **Later** | `update-manual` |
 | The daily check or download fails | Says nothing and tries again the next day, or the next time TB starts | |
+
+## Research plan
+
+Prototype screens for the TB-37C editable research plan table. Not wired into the live app yet.
+
+```mermaid
+flowchart LR
+  research-plan-review -. "fixed" .-> research-plan
+  research-plan --> research-plan-edit --> research-plan
+  research-plan -. "Don’t start" .-> research-plan-cancel -. "Back to plan" .-> research-plan
+```
+
+| Step | TB | Screen |
+| --- | --- | --- |
+| Opens a readable brief | Shows every row, exact prompt preview, source pages, output folder and `0 sent yet` | `research-plan` |
+| Edits or skips rows after approval | Highlights skipped and revised rows and asks for re-review | `research-plan-edit` |
+| Chooses **Don’t start** | Confirms nothing was sent and keeps the plan | `research-plan-cancel` |
+| Brief has a scanned page or ambiguous bot | Stops before start with `0 sent` and names each problem | `research-plan-review` |
