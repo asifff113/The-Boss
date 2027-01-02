@@ -2,22 +2,18 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 05:42 UTC
-- Merge in progress — **[#51](https://github.com/asifff113/The-Boss/pull/51)**, head `b967a5695d89d7d8a831a84134539dfe03b10985`, onto main `30771ef2f21d28e58d5e7457e6113aa3baf1e702`. Evidence: [R1’s code pass](TB-01-review-handoff.md) and [two full green runs](https://github.com/asifff113/The-Boss/actions/runs/53251174595) on that head, including two screens. If this line is still here, check whether #51 is merged before doing anything else.
-- Last observed [main](https://github.com/asifff113/The-Boss/tree/30771ef2f21d28e58d5e7457e6113aa3baf1e702) — `30771ef2f21d28e58d5e7457e6113aa3baf1e702`
+- Updated — 2027-01-02 05:43 UTC
+- Merge in progress — none. R2 has made one merge, [#51](https://github.com/asifff113/The-Boss/pull/51) as [`3c1b77dd`](https://github.com/asifff113/The-Boss/commit/3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba), on 2027-01-02 05:42 UTC.
+- Last observed [main](https://github.com/asifff113/The-Boss/tree/3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba) — `3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba`. [Its test run](https://github.com/asifff113/The-Boss/actions/runs/53255676870) has started.
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
 
 ## Resume here
 
-**Next is the combined CI fix, [#51](https://github.com/asifff113/The-Boss/pull/51)**, on main `30771ef2`. The app changes passed R1 and R2 at `c3c7c7f4`. Asif told R2 to push the missing step 10 wait, so R2 added [`e353ee27`](https://github.com/asifff113/The-Boss/commit/e353ee275bfccb9b82648d65d526bd2683357eed) on top of `c47cec58`. R1 passed that commit, but macOS failed in attempt 2, so **don’t merge `e353ee27`**. [The cause and the next change](TB-01-review-handoff.md) are in the same test script. Asif told R2 to push it, and it is now [`b967a569`](https://github.com/asifff113/The-Boss/commit/b967a5695d89d7d8a831a84134539dfe03b10985), the current head. [R1 passed its code](TB-01-review-handoff.md). Only its own two green runs are left. No one else should push to this branch. Then merge with the head SHA guard and wait for main to pass.
+**Merge nothing until [main’s run](https://github.com/asifff113/The-Boss/actions/runs/53255676870) at `3c1b77dd` has passed all four jobs.** If it fails, stop the queue, find the cause and send it to the owner of that change.
 
-- [Run at `c3c7c7f4`](https://github.com/asifff113/The-Boss/actions/runs/53225674514). Ubuntu and two screens passed. Windows was cancelled by a new push. macOS timed out in the voice check, because the script slept for a fixed time.
-- [Run at `49e7350f`](https://github.com/asifff113/The-Boss/actions/runs/53228099260). Two screens passed. macOS and Windows failed in the voice check, this time because the script reads a count too early. Ubuntu failed too. R2 had passed this script change too soon.
-- [Run at `b5c4f2b8`](https://github.com/asifff113/The-Boss/actions/runs/53229030818). macOS, Windows and two screens passed in full. Ubuntu failed in the Electron smoke test, because Settings closed by itself. That step passed in the two earlier runs. The next revision waits for the bar’s focus.
-- [Run at `c47cec58`](https://github.com/asifff113/The-Boss/actions/runs/53231904782). All four jobs passed on attempts 1 and 2. The step 10 wait was missing at this revision, so these passes don’t count for the next one.
-- [Run at `e353ee27`](https://github.com/asifff113/The-Boss/actions/runs/53243800507). All four jobs passed on attempt 1. On attempt 2, Ubuntu, Windows and two screens passed and [macOS failed](https://github.com/asifff113/The-Boss/actions/runs/53243800507/job/164893426419) in step 12 of the voice check.
-- [Run at `b967a569`](https://github.com/asifff113/The-Boss/actions/runs/53251174595). All four jobs passed on attempts 1 and 2.
-- The first two runs passed the four tests that fail on main.
+The combined CI fix, [#51](https://github.com/asifff113/The-Boss/pull/51), is merged. Head `b967a5695d89d7d8a831a84134539dfe03b10985`, tested on main `30771ef2`. [R1 passed the code](TB-01-review-handoff.md), and [all four jobs passed twice](https://github.com/asifff113/The-Boss/actions/runs/53251174595) on that head. Main has the same files as the tested head. R2 made two of its commits, both in the voice check script, with Asif’s approval. Two small test gaps are left for a separate change: a Cancel task button that does nothing would still pass step 10, and an old Done on screen could pass for the new one. Its branch is kept. #16, #19 and #32 are included in it and can be closed by A or Asif.
+
+**When main is green,** every other PR needs new runs that include the new main. Start with [#18](https://github.com/asifff113/The-Boss/pull/18), then [#35](https://github.com/asifff113/The-Boss/pull/35). Both have passed R2’s review.
 
 R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They fail only in the four tests that #51 is meant to fix. Their two-screen jobs fail or are skipped. After #51 lands, they need new runs on the new main. Then continue with [#15](https://github.com/asifff113/The-Boss/pull/15) (`15edcc78`, includes #14) and [#20](https://github.com/asifff113/The-Boss/pull/20) (`f173557b`). R1 covers them first. Asif decided that “Hey TB” keeps working in Keep listening when its setting is off.
 
@@ -27,7 +23,7 @@ R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They f
 
 | PR | Reviewed head | Decision and next step |
 |---|---|---|
-| [#51](https://github.com/asifff113/The-Boss/pull/51) | `b967a5695d89d7d8a831a84134539dfe03b10985` | [R1 passed the code](TB-01-review-handoff.md) at this head, including R2’s two commits. Two green runs are left. The app changes passed, with 342 of 342 affected tests at `c3c7c7f4`. Workflow permissions and pinned actions are unchanged. |
+| [#51](https://github.com/asifff113/The-Boss/pull/51) | `b967a5695d89d7d8a831a84134539dfe03b10985` | **Merged** as `3c1b77dd`. Waiting for main’s run. |
 | [#18](https://github.com/asifff113/The-Boss/pull/18) | `4cdde232cfae34f5ab022aef837384e26c2569f1` | Passed, 29 of 29 tests. The validator caught all 20 changes R2 made to valid data. Merge after #51 with new runs. |
 | [#23](https://github.com/asifff113/The-Boss/pull/23) | `11140bcdeda2a18485c05773546f81265bfcde3e` | [Passed](TB-37B-review-handoff.md), 39 of 39 tests. Still a draft. C marks it ready. Merge after #51 and #18. |
 | [#35](https://github.com/asifff113/The-Boss/pull/35) | `f3db2529` | [Full list fixed](TB-06-review-handoff.md). Ready for review since this check. Hosted Windows passed, and macOS and Ubuntu fail only main’s four tests. Merge after #51 with new runs. Check how it replaces #17 and #8. |

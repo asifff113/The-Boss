@@ -12,7 +12,7 @@ A dash means no public task PR was identified in this repository snapshot. A PR 
 
 | Brief | Scope | Lead | PRs | Dependency or status |
 |---|---|---|---|---|
-| [01](01.md) | Shared CI | A | [#16](https://github.com/asifff113/The-Boss/pull/16), [#19](https://github.com/asifff113/The-Boss/pull/19), [#32](https://github.com/asifff113/The-Boss/pull/32) | Combined in [#51](https://github.com/asifff113/The-Boss/pull/51). R1 passed the code at `b967a569`. Needs two green runs. |
+| [01](01.md) | Shared CI | A | [#16](https://github.com/asifff113/The-Boss/pull/16), [#19](https://github.com/asifff113/The-Boss/pull/19), [#32](https://github.com/asifff113/The-Boss/pull/32) | Combined in [#51](https://github.com/asifff113/The-Boss/pull/51). **Merged** as `3c1b77dd` on 2 January 2027. Main’s run is being checked. |
 | [02](02.md) | Workflow preview | B | [#13](https://github.com/asifff113/The-Boss/pull/13), [#20](https://github.com/asifff113/The-Boss/pull/20) | Compare #20 against conflicting #13. Keep one path. |
 | [03](03.md) | Continuous voice and wake aliases | B | [#14](https://github.com/asifff113/The-Boss/pull/14), [#15](https://github.com/asifff113/The-Boss/pull/15) | Stacked. Verify first command and follow-ups. |
 | [04](04.md) | Voice evaluation | P | [#24](https://github.com/asifff113/The-Boss/pull/24) | Synthetic cases. Personal microphone unverified. |
