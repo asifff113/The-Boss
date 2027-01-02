@@ -609,7 +609,8 @@ function listTasks(
   const blocker = (item) =>
     item.after && entries.find((entry) => entry.item.id === item.after);
   const ready = next.filter((item) => !blocker(item));
-  const needsCheck = (task) => task.unverified > 0 || task.pending.length > 0;
+  const needsCheck = (task) =>
+    task.needsCheck || task.unverified > 0 || task.pending.length > 0;
   // A visible change isn’t proof that the step worked.
   const progress = (task) =>
     [
