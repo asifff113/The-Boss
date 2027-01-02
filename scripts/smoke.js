@@ -683,6 +683,9 @@ app
       `{const f=view.querySelector(".field");f.value="AIza"+"x".repeat(35);f.oninput();$("next").click()}`,
     );
     await until(() => !setupWindow(), "setup to close after connecting");
+    bar.show();
+    bar.focus();
+    await until(() => bar.isFocused(), "bar focus after setup closes");
     await check('prefs.provider === "gemini"');
     const google = await prefs();
     assert.equal(google.model, "gemini-4-live");
