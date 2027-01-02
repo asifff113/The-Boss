@@ -1652,9 +1652,9 @@ async function runWorkerMain(dir, mode) {
       "Rename the email task to Tell Sam",
       "Rename this task to Report",
       "Rename the tax task to Billing",
-      "Rename the invoices task to !!",
+      "Rename the invoices task to ??",
       "Rename the invoices task to " + "very long title ".repeat(9),
-      "Rename the billing task to June billing",
+      "Rename the very long title task to June billing",
     ]) {
       await say(text);
       said.push(listings.at(-1).text);

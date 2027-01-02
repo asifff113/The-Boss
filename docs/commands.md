@@ -122,6 +122,13 @@ This works with typed commands and with speech that becomes text on your compute
 - If more than one task fits, TB lists them and changes nothing. Answer with `resume` and the name, with `number 2` or `the second one` for its place in that list, or with more words, such as `the Sam one`. Your next request ends the question.
 - The same AI connection, window and safety checks apply as for `carry on`. Picking a task never approves or repeats a sensitive action.
 
+### Give a task a title
+
+Type `rename the invoices task to June billing`, or `rename this task to June billing` for the current one. The sentence has to say “task”, so `rename the file to invoices` still goes to your AI.
+
+- Only the title in TB’s list changes. Your request, its progress, its place and what’s queued after it stay as they are, and the AI never gets the title.
+- The title is saved with the task and can have up to 48 characters. You can find the task by it or by the words of your request.
+
 ### When the lists are full
 
 TB keeps up to 20 paused tasks besides the current one, and up to 20 queued ones. When a list is full, it doesn’t take another one. It says so and drops nothing. Say `carry on` to finish the current task, or `never mind` to drop it.

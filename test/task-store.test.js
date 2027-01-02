@@ -279,6 +279,29 @@ test("work queued behind a task keeps that task’s ID", (t) => {
   }
 });
 
+test("a task keeps its title, and a damaged title never costs the task", (t) => {
+  const file = path.join(makeTempDir(t), "tasks.json");
+  const store = new TaskStore({ file, storage: fakeStorage() });
+  for (const [name, kept] of [
+    ["June billing", "June billing"],
+    [undefined, undefined],
+    [5, undefined],
+    ["", undefined],
+    ["x".repeat(LIMITS.name + 1), "x".repeat(LIMITS.name)],
+  ]) {
+    store.save({
+      active: sampleTask({ name }),
+      paused: [],
+      next: [{ id: "b", text: "email it", name }],
+    });
+    const { status, state } = store.load();
+    assert.equal(status, "ok");
+    assert.equal(state.active.name, kept);
+    assert.equal(state.active.text, sampleTask().text);
+    assert.equal(state.next[0].name, kept);
+  }
+});
+
 test("every place for a task fits in the checkpoint, however long the words", (t) => {
   const file = path.join(makeTempDir(t), "tasks.json");
   const store = new TaskStore({ file, storage: fakeStorage() });
@@ -287,6 +310,7 @@ test("every place for a task fits in the checkpoint, however long the words", (t
     ...sampleTask(),
     id: String(id),
     text: long(LIMITS.text),
+    name: long(LIMITS.name),
     connection: long(LIMITS.connection),
     target: {
       handle: long(LIMITS.handle),
@@ -309,6 +333,7 @@ test("every place for a task fits in the checkpoint, however long the words", (t
     next: Array.from({ length: LIMITS.queue }, (_, i) => ({
       id: "queued-" + i,
       text: long(LIMITS.text),
+      name: long(LIMITS.name),
       after: "0",
     })),
   });

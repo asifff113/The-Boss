@@ -11,6 +11,7 @@ const LIMITS = {
   tasks: 20,
   queue: 20,
   text: 2000,
+  name: 200,
   connection: 1024,
   id: 64,
   since: 10,
@@ -119,6 +120,12 @@ function sanitizePending(raw, { observed = false } = {}) {
   return record;
 }
 
+// The title someone gave a task. A damaged one isn't worth losing the task for.
+function cleanName(raw) {
+  const name = boundString(raw.name, LIMITS.name, { allowEmpty: false });
+  return name ? { name } : {};
+}
+
 function sanitizeTask(raw, { strict = false } = {}) {
   if (!isPlainObject(raw)) return null;
   const id = boundString(raw.id ?? (strict ? null : randomUUID()), LIMITS.id, {
@@ -193,6 +200,7 @@ function sanitizeTask(raw, { strict = false } = {}) {
   return {
     id,
     text,
+    ...cleanName(raw),
     connection,
     target,
     since,
@@ -216,10 +224,11 @@ function sanitizeQueueItem(raw) {
     allowEmpty: false,
   });
   if (!id) return null;
-  if (raw.after === undefined) return { id, text };
+  const item = { id, text, ...cleanName(raw) };
+  if (raw.after === undefined) return item;
   // The task this one waits for.
   const after = boundString(raw.after, LIMITS.id, { allowEmpty: false });
-  return after ? { id, text, after } : null;
+  return after ? { ...item, after } : null;
 }
 
 function sanitizeState(raw, { strict = false } = {}) {

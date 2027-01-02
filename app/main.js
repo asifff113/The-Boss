@@ -121,6 +121,7 @@ const {
   corrects,
   taskCommand,
   findTasks,
+  givenTitle,
   namedTask,
   pickTask,
   titledTasks,
@@ -841,9 +842,10 @@ function sameTarget(a, b) {
     a.title === b.title
   );
 }
-const queuedItem = ({ id, text, after }) => ({
+const queuedItem = ({ id, text, name, after }) => ({
   id,
   text,
+  ...(name ? { name } : {}),
   ...(after ? { after } : {}),
 });
 function persistTasks({ active = underway } = {}) {
@@ -1303,11 +1305,8 @@ const fullQueue = () =>
     most: mostTasks,
   });
 // Work that leaves the queue keeps its ID, so that what waits for it still does.
-function queuedTask({ id, text }) {
-  const task = new Task(text, taskConnection());
-  task.id = id;
-  return task;
-}
+const queuedTask = ({ id, text, name }) =>
+  new Task(text, taskConnection(), { id, name });
 function rememberRequest(text, resuming) {
   const { side, lasting, separate } = startsApart(text);
   if (separate && !resuming) agenda.pause(underway);
@@ -1620,7 +1619,7 @@ function nameTask(text) {
   if (!command) return;
   // “Go back to the inbox” can be about the current work’s own screen.
   const pool =
-    command.kind === "queue"
+    command.kind !== "resume"
       ? entries
       : entries.filter(
           ({ where }) =>
@@ -1636,7 +1635,7 @@ function nameTask(text) {
     const values = { name: command.name };
     return {
       say:
-        command.kind === "queue"
+        command.kind !== "resume"
           ? tr(
               "No unfinished task matches “{name}”. Say “show tasks” to see them.",
               values,
@@ -1651,6 +1650,12 @@ function nameTask(text) {
     return {
       say: tr("Say what to queue, such as “queue email Sam after reports”."),
     };
+  if (command.kind === "rename" && !givenTitle(command.title))
+    return {
+      say: tr(
+        "Say the new title, such as “rename the invoices task to June billing”.",
+      ),
+    };
   if (matches.length === 1) return nameAction(command, matches[0]);
   const choices = matches.map((entry) => ({ ...entry, text: entry.item.text }));
   return {
@@ -1664,12 +1669,18 @@ const whichOne = (command, choices) =>
       ? tr(
           "More than one task matches, so nothing is queued yet. Say the name of one:",
         )
-      : tr("More than one task matches. Say “resume” and the name of one:"),
+      : command.kind === "rename"
+        ? tr(
+            "More than one task matches, so nothing is renamed yet. Say the name of one:",
+          )
+        : tr("More than one task matches. Say “resume” and the name of one:"),
     ...choices.map(({ title }, i) => i + 1 + ". **" + title + "**"),
   ].join("\n");
 function nameAction(command, { item, title }) {
   if (command.kind === "queue")
     return { go: () => queueBehind(command.text, item, title) };
+  if (command.kind === "rename")
+    return { go: () => renameTask(item, title, givenTitle(command.title)) };
   if (item.connection !== taskConnection())
     return {
       say: tr(
@@ -1716,6 +1727,25 @@ function queueBehind(text, target, title) {
         })
       : fullQueue(),
   );
+  // Opening the microphone had paused it.
+  if (current && !busy) return goBack(current);
+}
+// Changes only the title in TB's list. The request, its ID, its progress and
+// what waits for it stay, and no AI hears of it.
+function renameTask(item, title, name) {
+  const current = recovery ? null : underway;
+  adoptRecoveryIntoAgenda();
+  const before = item.name;
+  item.name = name;
+  const saved = persistTasks({ active: underway });
+  if (!saved.ok && hidesProgress(saved)) {
+    item.name = before;
+    tell(
+      tr("TB couldn’t save the new title, so “{task}” keeps its name.", {
+        task: title,
+      }),
+    );
+  } else tell(tr("Renamed “{task}” to “{name}”.", { task: title, name }));
   // Opening the microphone had paused it.
   if (current && !busy) return goBack(current);
 }

@@ -11,6 +11,8 @@ class Task {
   constructor(text, connection, options = {}) {
     this.id = options.id || randomUUID();
     this.text = text;
+    // The title the person gave it, only for TB's own list.
+    if (options.name) this.name = options.name;
     this.connection = connection;
     this.window = null;
     this.target = options.target ?? null;
@@ -164,6 +166,7 @@ class Task {
     return {
       id: this.id,
       text: this.text,
+      ...(this.name ? { name: this.name } : {}),
       connection: this.connection ?? "",
       target: this.target ?? null,
       since: this.since.slice(-10),
@@ -201,6 +204,7 @@ class Task {
   static fromJSON(data) {
     return new Task(data.text, data.connection, {
       id: data.id,
+      name: data.name,
       target: data.target ?? null,
       since: data.since,
       steps: data.steps,
@@ -432,7 +436,7 @@ function titledTasks({ active, paused = [], next = [] }) {
     ...[...paused].reverse().map((item) => ({ item, where: "paused" })),
     ...next.map((item) => ({ item, where: "queued" })),
   ];
-  const names = entries.map(({ item }) => taskTitle(item.text));
+  const names = entries.map(({ item }) => item.name ?? taskTitle(item.text));
   const total = new Map();
   for (const name of names) {
     const key = name.toLowerCase();
@@ -448,6 +452,12 @@ function titledTasks({ active, paused = [], next = [] }) {
   });
 }
 
+// A title someone typed, or nothing if there's nothing to read in it.
+function givenTitle(text) {
+  const title = taskTitle(text);
+  return allWords(title).length ? title : undefined;
+}
+
 // Naming a task, as in “resume invoices” or “queue email Sam after reports”.
 // Only whole sentences, and only the task list can say whether they mean one.
 const verbs =
@@ -456,6 +466,8 @@ const resumeNamed = new RegExp("^(" + verbs + ") (.+)$", "i");
 const queueAfter = /^queue (.+) after (.+)$/i;
 const afterNamed =
   /^(?:after|when|once) ((?:the|my) .*?\b(?:task|job))(?: is (?:done|finished))?,? (?:then )?(.+)$/i;
+const renameNamed =
+  /^(?:rename|retitle) (.+? (?:task|job)|(?:(?:the|my|this|that) )?(?:task|job) .+?) to (.+)$/i;
 const thisOne =
   /^(?:this|that|it|(?:this|that|the|my) (?:current )?(?:task|job|one))$/i;
 const article = /^(?:(?:the|my|that) )+/i;
@@ -500,6 +512,17 @@ function namedTask(text) {
     const back = /^(?:go|get|return)/i.test(resumed[1]);
     return named && { kind: "resume", ...named, back };
   }
+  const renamed = renameNamed.exec(words);
+  if (renamed) {
+    const [, phrase, title] = renamed;
+    const command = { kind: "rename", title, explicit: true };
+    if (thisOne.test(phrase))
+      return { ...command, name: phrase, current: true };
+    const named = spokenName(phrase);
+    return (
+      named && { ...command, name: named.name.replace(/^(?:task|job) /i, "") }
+    );
+  }
   const queued = queueAfter.exec(words);
   // “Queue … after this one” means the work under way.
   const current = !!queued && thisOne.test(queued[2]);
@@ -531,7 +554,7 @@ function findTasks(entries, name) {
   const wanted = nameWords(name);
   if (!wanted.length) return [];
   return entries.filter(({ item }) => {
-    const has = nameWords(item.text);
+    const has = nameWords(item.text + " " + (item.name ?? ""));
     return wanted.every((word) => has.some((other) => sameWord(word, other)));
   });
 }
@@ -691,6 +714,7 @@ function listTasks(
 module.exports = {
   most,
   findTasks,
+  givenTitle,
   namedTask,
   pickTask,
   titledTasks,
