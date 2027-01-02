@@ -22,6 +22,11 @@ class Task {
       ? options.pending.map((item) => ({ ...item }))
       : [];
     this.unverified = Math.max(this.pending.length, options.unverified ?? 0);
+    // Sensitive actions that visibly changed the app. That counts as progress
+    // here, but it doesn't prove that a message arrived or an order went through.
+    this.sent = Array.isArray(options.sent)
+      ? options.sent.map((item) => ({ ...item }))
+      : [];
     this.completed = options.completed ?? 0;
     this.segments = options.segments ?? 0;
     this.savedElapsedMs = Math.max(
@@ -31,6 +36,39 @@ class Task {
     this.sessionStarted = undefined;
     this.offered = options.offered === true;
     this.recovered = options.recovered === true;
+    // After a restart nobody here saw what became of them.
+    this.unsettled = this.recovered && this.sent.length > 0;
+    // Whether the person was shown a read-only check of them since.
+    this.inspected = false;
+  }
+  // Saved for its turn, but nothing of it reached an AI or an app.
+  get unstarted() {
+    return (
+      !this.segments &&
+      !this.completed &&
+      !this.steps.length &&
+      !this.target &&
+      !this.unverified &&
+      !this.needsCheck
+    );
+  }
+  // Whether TB may only look until the person has settled an earlier action.
+  get needsCheck() {
+    return (
+      this.recovered &&
+      (this.unsettled || this.unverified > 0 || this.pending.length > 0)
+    );
+  }
+  // Only for the person's own “carry on” after they saw the check. A model's
+  // answer, a timer or a visible change must never call this.
+  settle() {
+    if (!this.needsCheck || !this.inspected) return false;
+    for (const step of this.steps) if (step.effect) step.checked = true;
+    this.pending = [];
+    this.sent = [];
+    this.unverified = 0;
+    this.unsettled = this.inspected = false;
+    return true;
   }
   begin(now = performance.now()) {
     this.started ??= now;
@@ -73,6 +111,7 @@ class Task {
       observed: false,
       at: nowMs,
     };
+    this.inspected = false;
     this.noteStep(step);
     if (this.pending.length < recent) this.pending.push(step);
     this.unverified++;
@@ -97,9 +136,29 @@ class Task {
       );
       if (pendingIndex >= 0) this.pending.splice(pendingIndex, 1);
       if (this.unverified > this.pending.length) this.unverified--;
+      this.sent = [...this.sent, dispatch].slice(-recent);
     } else this.noteStep({ action, observed: true });
     this.completed++;
     this.lastVerified = now;
+  }
+  snapshot() {
+    return {
+      steps: this.steps.map((step) => ({ ...step })),
+      pending: this.pending.map((item) => ({ ...item })),
+      sent: this.sent.map((item) => ({ ...item })),
+      unverified: this.unverified,
+      completed: this.completed,
+      lastVerified: this.lastVerified,
+    };
+  }
+  restore(snap) {
+    if (!snap) return;
+    this.steps = snap.steps.map((step) => ({ ...step }));
+    this.pending = snap.pending.map((item) => ({ ...item }));
+    this.sent = snap.sent.map((item) => ({ ...item }));
+    this.unverified = snap.unverified;
+    this.completed = snap.completed;
+    this.lastVerified = snap.lastVerified;
   }
   toJSON(now = performance.now()) {
     return {
@@ -108,11 +167,14 @@ class Task {
       connection: this.connection ?? "",
       target: this.target ?? null,
       since: this.since.slice(-10),
-      steps: this.steps.slice(-recent).map(({ action, effect, observed }) => ({
-        action,
-        ...(effect ? { effect } : {}),
-        observed: observed === true,
-      })),
+      steps: this.steps
+        .slice(-recent)
+        .map(({ action, effect, observed, checked }) => ({
+          action,
+          ...(effect ? { effect } : {}),
+          observed: observed === true,
+          ...(checked ? { checked: true } : {}),
+        })),
       pending: this.pending
         .slice(-recent)
         .map(({ id, action, effect, at }) => ({
@@ -122,6 +184,13 @@ class Task {
           observed: false,
           at: at ?? 0,
         })),
+      sent: this.sent.map(({ id, action, effect, at }) => ({
+        id,
+        action,
+        ...(effect ? { effect } : {}),
+        observed: true,
+        at: at ?? 0,
+      })),
       unverified: Math.max(this.pending.length, this.unverified),
       completed: this.completed,
       segments: this.segments,
@@ -136,6 +205,7 @@ class Task {
       since: data.since,
       steps: data.steps,
       pending: data.pending,
+      sent: data.sent,
       unverified: data.unverified,
       completed: data.completed,
       segments: data.segments,
@@ -154,11 +224,15 @@ class Agenda {
     this.paused = [];
     this.next = [];
   }
+  // Whether there's a place for this one without dropping another.
+  fits(task) {
+    return this.paused.includes(task) || this.paused.length < most;
+  }
+  // Nothing is dropped to make room. Whoever adds a task checks `fits` first.
   pause(task) {
     this.paused = this.paused.filter((other) => other !== task);
     task.offered = false;
     this.paused.push(task);
-    this.paused = this.paused.slice(-most);
   }
   note(text) {
     for (const task of this.paused)
@@ -179,14 +253,38 @@ class Agenda {
   resume(task = this.last) {
     if (task === this.last) return this.paused.pop();
   }
-  queue(text) {
-    if (this.next.length < most) this.next.push({ id: randomUUID(), text });
+  // Takes a paused task out from any place. The others keep their order.
+  take(id) {
+    const at = this.paused.findIndex((task) => task.id === id);
+    if (at >= 0) return this.paused.splice(at, 1)[0];
+  }
+  // False when the queue is full. `after` is the ID of a task to wait for.
+  queue(text, after) {
+    if (this.next.length >= most) return false;
+    const item = { id: randomUUID(), text, ...(after ? { after } : {}) };
+    let at = this.next.length;
+    // Right behind a queued task, and whatever already waits for it.
+    if (this.next.some((other) => other.id === after))
+      at =
+        1 +
+        this.next.findLastIndex(
+          (other) => other.id === after || other.after === after,
+        );
+    this.next.splice(at, 0, item);
+    return true;
+  }
+  waits(item) {
+    return (
+      !!item.after &&
+      [...this.paused, ...this.next].some((other) => other.id === item.after)
+    );
   }
   get upcoming() {
-    return this.next[0];
+    return this.next.find((item) => !this.waits(item));
   }
   following(task) {
-    if (task === this.upcoming) return this.next.shift();
+    if (task && task === this.upcoming)
+      return this.next.splice(this.next.indexOf(task), 1)[0];
   }
 }
 
@@ -234,8 +332,16 @@ const corrects = (text) => {
 // Only the AI can tell from the words and the screen whether a later request
 // changed the earlier one, as “now bend it” does, or was something else.
 const over = "Nothing left";
-const stepText = ({ action, effect, observed }) =>
-  [action, effect, observed ? "visible change" : "result unconfirmed"]
+const stepText = ({ action, effect, observed, checked }) =>
+  [
+    action,
+    effect,
+    checked
+      ? "checked by the person"
+      : observed
+        ? "visible change"
+        : "result unconfirmed",
+  ]
     .filter(Boolean)
     .join(" / ");
 const pendingOutsideSteps = (steps, pending) => {
@@ -259,6 +365,9 @@ const goBackTo = (
     (steps.length
       ? `. Recent steps reported by TB in order: ${steps.map(stepText).join("; ")}. A visible change after a sensitive action doesn’t prove its final result. Check the current screen and continue from the first unfinished step. Never resend or repeat a sensitive step if you can’t establish that it did not happen; ask the person what happened`
       : "") +
+    (steps.some((step) => step.checked)
+      ? ". The person looked at the steps marked as checked after a restart and chose to carry on. Treat them as done and never repeat them. If the screen shows otherwise, ask the person"
+      : "") +
     (unresolved.length
       ? `. Unconfirmed sensitive actions: ${unresolved.map(stepText).join("; ")}`
       : "") +
@@ -269,10 +378,14 @@ const goBackTo = (
     text
   );
 };
-const inspectUncertain = (text, { steps = [], pending = [] } = {}) => {
-  const unresolved = pending.length
-    ? pending
-    : steps.filter((step) => !step.observed);
+const inspectUncertain = (
+  text,
+  { steps = [], pending = [], sent = [] } = {},
+) => {
+  const known = [...sent, ...pending];
+  const unresolved = known.length
+    ? known
+    : steps.filter((step) => !step.observed && !step.checked);
   const summary = unresolved.length
     ? ` Unconfirmed actions: ${unresolved.map(stepText).join("; ")}.`
     : "";
@@ -311,6 +424,149 @@ function taskTitle(text) {
   return title.join("").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
 }
 
+// A name for each task, in the order “show tasks” lists them: the current one,
+// paused ones latest first, then the queue. Equal names get numbers.
+function titledTasks({ active, paused = [], next = [] }) {
+  const entries = [
+    ...(active ? [{ item: active, where: "current" }] : []),
+    ...[...paused].reverse().map((item) => ({ item, where: "paused" })),
+    ...next.map((item) => ({ item, where: "queued" })),
+  ];
+  const names = entries.map(({ item }) => taskTitle(item.text));
+  const total = new Map();
+  for (const name of names) {
+    const key = name.toLowerCase();
+    total.set(key, (total.get(key) ?? 0) + 1);
+  }
+  const seen = new Map();
+  return entries.map((entry, i) => {
+    const key = names[i].toLowerCase();
+    if (total.get(key) < 2) return { ...entry, title: names[i] };
+    const number = (seen.get(key) ?? 0) + 1;
+    seen.set(key, number);
+    return { ...entry, title: names[i] + " (" + number + ")" };
+  });
+}
+
+// Naming a task, as in “resume invoices” or “queue email Sam after reports”.
+// Only whole sentences, and only the task list can say whether they mean one.
+const verbs =
+  "(?:resume|continue with|continue|carry on with|go back to|get back to|return to)";
+const resumeNamed = new RegExp("^(" + verbs + ") (.+)$", "i");
+const queueAfter = /^queue (.+) after (.+)$/i;
+const afterNamed =
+  /^(?:after|when|once) ((?:the|my) .*?\b(?:task|job))(?: is (?:done|finished))?,? (?:then )?(.+)$/i;
+const thisOne =
+  /^(?:this|that|it|(?:this|that|the|my) (?:current )?(?:task|job|one))$/i;
+const article = /^(?:(?:the|my|that) )+/i;
+const filler = new Set(
+  (
+    "a an the my your this that these those it its them there here me you " +
+    "about for to with of on in at and or please task job one"
+  ).split(" "),
+);
+const allWords = (text) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+const nameWords = (text) => allWords(text).filter((word) => !filler.has(word));
+const wholeName = (text) => allWords(text.replace(article, "")).join(" ");
+const sameWord = (a, b) => a === b || a === b + "s" || b === a + "s";
+
+// “The invoices task” and “the task about invoices” can only mean a task.
+function spokenName(phrase) {
+  let name = phrase;
+  let explicit = false;
+  const about =
+    /^(?:(?:the|my|that) )?(?:task|job) (?:about|for|to|with) (.+)$/i;
+  const suffix = /^(.+?) (task|job|one)$/i.exec(name);
+  if (about.test(name)) {
+    name = about.exec(name)[1];
+    explicit = true;
+  } else if (suffix) {
+    name = suffix[1];
+    explicit = suffix[2].toLowerCase() !== "one";
+  }
+  name = name.replace(article, "");
+  if (nameWords(name).length) return { name, explicit };
+}
+function namedTask(text) {
+  if (typeof text !== "string" || taskCommand(text)) return;
+  const words = withoutCommandPrefix(plain(text));
+  const resumed = resumeNamed.exec(words);
+  if (resumed) {
+    const named = spokenName(resumed[2]);
+    const back = /^(?:go|get|return)/i.test(resumed[1]);
+    return named && { kind: "resume", ...named, back };
+  }
+  const queued = queueAfter.exec(words);
+  // “Queue … after this one” means the work under way.
+  const current = !!queued && thisOne.test(queued[2]);
+  const behind = !queued && afterNamed.exec(words);
+  if (!queued && !behind) return;
+  const phrase = queued ? queued[2] : behind[1];
+  // TB answers about a queue, even if the name says nothing.
+  const named =
+    (!current && spokenName(phrase)) ||
+    (queued && { name: phrase, explicit: true });
+  const request = queued ? queued[1] : behind[2];
+  return (
+    named && {
+      kind: "queue",
+      // “Queue this after reports” doesn’t say what.
+      text: /^(?:this|that|it)$/i.test(request) ? undefined : request,
+      ...named,
+      ...(current ? { current } : {}),
+    }
+  );
+}
+
+// The tasks with every word of the name. A whole listed name wins.
+function findTasks(entries, name) {
+  const whole = entries.filter(
+    (entry) => wholeName(entry.title) === wholeName(name),
+  );
+  if (whole.length === 1) return whole;
+  const wanted = nameWords(name);
+  if (!wanted.length) return [];
+  return entries.filter(({ item }) => {
+    const has = nameWords(item.text);
+    return wanted.every((word) => has.some((other) => sameWord(word, other)));
+  });
+}
+
+// The answer to “which one?”. Nothing for words that aren’t an answer.
+const ordinals = "first second third fourth fifth sixth seventh eighth".split(
+  " ",
+);
+function pickTask(text, choices) {
+  let words = withoutCommandPrefix(plain(text)).replace(/^after /i, "");
+  const verb = new RegExp("^" + verbs + " ", "i").exec(words);
+  if (verb) words = words.slice(verb[0].length);
+  words = words.replace(article, "");
+  const whole = choices.filter(
+    (entry) => wholeName(entry.title) === wholeName(words),
+  );
+  if (whole.length) return whole;
+  const counted = new RegExp(
+    "^(?:number )?(\\d{1,2})$|^(" + ordinals.join("|") + ")(?: one| task)?$",
+    "i",
+  ).exec(words);
+  if (counted) {
+    const number = counted[1]
+      ? Number(counted[1])
+      : ordinals.indexOf(counted[2].toLowerCase()) + 1;
+    // The place in the list TB showed, whatever the names are.
+    return choices.slice(number - 1, number);
+  }
+  // “The Sam one” narrows the choice down.
+  const suffix = /^(.+?) (?:one|task|job)$/i.exec(words);
+  if (!suffix && !verb) return;
+  const matches = findTasks(choices, suffix ? suffix[1] : words);
+  if (matches.length) return matches;
+}
+
 // What “show tasks” says: the current task, paused ones latest first, and the
 // queue in the order it runs. It only reads. `saved` means the tasks wait for an
 // answer after a restart.
@@ -324,22 +580,14 @@ function listTasks(
       "TB has no unfinished tasks. It can keep {most} paused and {most} queued.",
       { most },
     );
-  const names = [active, ...held, ...next]
-    .filter(Boolean)
-    .map((item) => taskTitle(item.text));
-  const total = new Map();
-  for (const name of names) {
-    const key = name.toLowerCase();
-    total.set(key, (total.get(key) ?? 0) + 1);
-  }
-  const seen = new Map();
-  const titles = names.map((name) => {
-    const key = name.toLowerCase();
-    if (total.get(key) < 2) return name;
-    seen.set(key, (seen.get(key) ?? 0) + 1);
-    return name + " (" + seen.get(key) + ")";
-  });
-  const needsCheck = (task) => task.unverified > 0 || task.pending.length > 0;
+  const entries = titledTasks({ active, paused, next });
+  const titles = entries.map((entry) => entry.title);
+  // Queued work that waits for a task starts once that one is done.
+  const blocker = (item) =>
+    item.after && entries.find((entry) => entry.item.id === item.after);
+  const ready = next.filter((item) => !blocker(item));
+  const needsCheck = (task) =>
+    task.needsCheck || task.unverified > 0 || task.pending.length > 0;
   // A visible change isn’t proof that the step worked.
   const progress = (task) =>
     [
@@ -406,7 +654,7 @@ function listTasks(
           ? tr("TB asks before going back to it.")
           : i
             ? tr("Comes back after “{task}”.", { task: titles[index - 1] })
-            : next.length
+            : ready.length
               ? tr("Comes back after the queued tasks.")
               : active
                 ? tr("Comes back after the current task.")
@@ -422,12 +670,17 @@ function listTasks(
         most,
       }),
   );
-  next.forEach((item, i) => {
+  next.forEach((item) => {
     const status = saved ? tr("Saved") : tr("Queued");
+    const behind = blocker(item);
+    const before = ready[ready.indexOf(item) - 1];
+    const first = behind
+      ? behind.title
+      : before && entries.find((entry) => entry.item === before).title;
     const then = saved
       ? afterRestart(item)
-      : i
-        ? tr("Starts after “{task}”.", { task: titles[index - 1] })
+      : first
+        ? tr("Starts after “{task}”.", { task: first })
         : running
           ? tr("Starts when the current task is done.")
           : tr("Starts after the next request TB finishes.");
@@ -437,6 +690,11 @@ function listTasks(
 }
 
 module.exports = {
+  most,
+  findTasks,
+  namedTask,
+  pickTask,
+  titledTasks,
   listTasks,
   taskTitle,
   goBackTo,

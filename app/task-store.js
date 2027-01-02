@@ -5,8 +5,9 @@ const { saveFile } = require("./save-file");
 const VERSION = 1;
 const ENCODING = "safeStorage";
 const LIMITS = {
-  fileBytes: 128 * 1024,
-  plaintextBytes: 64 * 1024,
+  // Room for every place for a task, with each field as long as it may be.
+  fileBytes: 2 * 1024 * 1024,
+  plaintextBytes: 1024 * 1024,
   tasks: 20,
   queue: 20,
   text: 2000,
@@ -96,10 +97,11 @@ function sanitizeStep(raw, { forceUnobserved = false } = {}) {
   const observed = forceUnobserved ? false : raw.observed === true;
   const step = { action, observed };
   if (effect) step.effect = effect;
+  if (effect && raw.checked === true) step.checked = true;
   return step;
 }
 
-function sanitizePending(raw) {
+function sanitizePending(raw, { observed = false } = {}) {
   if (!isPlainObject(raw)) return null;
   const id = boundString(raw.id ?? randomUUID(), LIMITS.id, {
     allowEmpty: false,
@@ -112,7 +114,7 @@ function sanitizePending(raw) {
       : boundString(raw.effect, LIMITS.label);
   if (effect === null) return null;
   const at = boundInt(raw.at, 0, Number.MAX_SAFE_INTEGER, 0);
-  const record = { id, action, observed: false, at };
+  const record = { id, action, observed, at };
   if (effect) record.effect = effect;
   return record;
 }
@@ -166,6 +168,20 @@ function sanitizeTask(raw, { strict = false } = {}) {
     }
     pending.push(clean);
   }
+  if (strict && raw.sent !== undefined && !Array.isArray(raw.sent)) return null;
+  // Checkpoints up to 0.9.48 only kept these among the recent steps.
+  const rawSent = Array.isArray(raw.sent)
+    ? raw.sent
+    : steps.filter((step) => step.effect && step.observed && !step.checked);
+  const sent = [];
+  for (const item of rawSent.slice(-LIMITS.pending)) {
+    const clean = sanitizePending(item, { observed: true });
+    if (!clean) {
+      if (strict) return null;
+      continue;
+    }
+    sent.push(clean);
+  }
   const unverified = Math.max(
     pending.length,
     boundInt(raw.unverified, 0, LIMITS.unverified, 0),
@@ -182,6 +198,7 @@ function sanitizeTask(raw, { strict = false } = {}) {
     since,
     steps,
     pending,
+    sent,
     unverified,
     completed,
     segments,
@@ -199,7 +216,10 @@ function sanitizeQueueItem(raw) {
     allowEmpty: false,
   });
   if (!id) return null;
-  return { id, text };
+  if (raw.after === undefined) return { id, text };
+  // The task this one waits for.
+  const after = boundString(raw.after, LIMITS.id, { allowEmpty: false });
+  return after ? { id, text, after } : null;
 }
 
 function sanitizeState(raw, { strict = false } = {}) {
@@ -293,6 +313,10 @@ class TaskStore {
   }
 
   load() {
+    const unreadable = (reason) => {
+      this.lastError = reason;
+      return { status: "unreadable", state: null, reason };
+    };
     let stat;
     try {
       stat = fs.statSync(this.file);
@@ -305,28 +329,23 @@ class TaskStore {
       return { status: "unreadable", state: null, reason: "read_error" };
     }
     if (!stat.isFile() || stat.size === 0)
-      return { status: "unreadable", state: null, reason: "empty_or_invalid" };
-    if (stat.size > this.maxFileBytes)
-      return { status: "unreadable", state: null, reason: "oversized" };
+      return unreadable("empty_or_invalid");
+    if (stat.size > this.maxFileBytes) return unreadable("oversized");
     if (!isEncryptionUsable(this.storage))
-      return {
-        status: "unreadable",
-        state: null,
-        reason: "encryption_unavailable",
-      };
+      return unreadable("encryption_unavailable");
     let raw;
     try {
       raw = fs.readFileSync(this.file);
     } catch {
-      return { status: "unreadable", state: null, reason: "read_error" };
+      return unreadable("read_error");
     }
     if (raw.length === 0 || raw.length > this.maxFileBytes)
-      return { status: "unreadable", state: null, reason: "oversized" };
+      return unreadable("oversized");
     let envelope;
     try {
       envelope = JSON.parse(raw.toString("utf8"));
     } catch {
-      return { status: "unreadable", state: null, reason: "corrupt_json" };
+      return unreadable("corrupt_json");
     }
     if (
       !isPlainObject(envelope) ||
@@ -336,29 +355,28 @@ class TaskStore {
       !envelope.data ||
       !/^[A-Za-z0-9+/]+=*$/.test(envelope.data)
     )
-      return { status: "unreadable", state: null, reason: "incompatible" };
+      return unreadable("incompatible");
     let plaintext;
     try {
       plaintext = this.storage.decryptString(
         Buffer.from(envelope.data, "base64"),
       );
     } catch {
-      return { status: "unreadable", state: null, reason: "decrypt_failed" };
+      return unreadable("decrypt_failed");
     }
     if (
       typeof plaintext !== "string" ||
       Buffer.byteLength(plaintext, "utf8") > this.maxPlaintextBytes
     )
-      return { status: "unreadable", state: null, reason: "oversized" };
+      return unreadable("oversized");
     let parsed;
     try {
       parsed = JSON.parse(plaintext);
     } catch {
-      return { status: "unreadable", state: null, reason: "corrupt_payload" };
+      return unreadable("corrupt_payload");
     }
     const state = sanitizeState(parsed, { strict: true });
-    if (!state)
-      return { status: "unreadable", state: null, reason: "invalid_schema" };
+    if (!state) return unreadable("invalid_schema");
     this.lastError = null;
     if (!hasTasks(state)) return { status: "empty", state: null };
     return { status: "ok", state };

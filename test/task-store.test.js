@@ -128,6 +128,36 @@ test("saves and loads an encrypted, bounded checkpoint without leaking plaintext
   assert.deepEqual(store.load(), { status: "empty", state: null });
 });
 
+test("keeps visibly changed sensitive actions, including from older checkpoints", (t) => {
+  const store = new TaskStore({
+    file: path.join(makeTempDir(t), "tasks.json"),
+    storage: fakeStorage(),
+  });
+  const send = { action: "click", effect: "send", observed: true };
+  const load = (overrides) => {
+    assert.equal(store.save({ active: sampleTask(overrides) }).ok, true);
+    return store.load().state.active;
+  };
+  const many = Array.from({ length: 15 }, (_, i) => ({
+    ...send,
+    id: "sent-" + i,
+    at: i,
+    text: "PRIVATE",
+  }));
+  const kept = load({ sent: many }).sent;
+  assert.equal(kept.length, 12);
+  assert.deepEqual(kept.at(-1), { ...send, id: "sent-14", at: 14 });
+
+  // Before 0.9.49, only the recent steps told that something was sent.
+  const older = load({ steps: [send, { action: "scroll", observed: true }] });
+  assert.equal(older.sent.length, 1);
+  assert.equal(older.sent[0].effect, "send");
+  assert.equal(
+    load({ steps: [{ ...send, checked: true }], sent: [] }).sent.length,
+    0,
+  );
+});
+
 test("rejects unavailable or basic_text encryption and preserves prior valid checkpoint", (t) => {
   const dir = makeTempDir(t);
   const file = path.join(dir, "tasks.json");
@@ -233,6 +263,62 @@ test("queued tasks keep their IDs, and a checkpoint without them still loads", (
   assert.equal(write([{ id: 5, text: "x" }]).status, "unreadable");
 });
 
+test("work queued behind a task keeps that task’s ID", (t) => {
+  const file = path.join(makeTempDir(t), "tasks.json");
+  const store = new TaskStore({ file, storage: fakeStorage() });
+  const next = [{ id: "b", text: "email it", after: "a" }];
+  assert.equal(store.save({ active: sampleTask(), paused: [], next }).ok, true);
+  assert.deepEqual(store.load().state.next, next);
+  for (const after of [5, ""]) {
+    store.save({
+      active: sampleTask(),
+      paused: [],
+      next: [{ id: "b", text: "email it", after }],
+    });
+    assert.deepEqual(store.load().state.next, [], String(after));
+  }
+});
+
+test("every place for a task fits in the checkpoint, however long the words", (t) => {
+  const file = path.join(makeTempDir(t), "tasks.json");
+  const store = new TaskStore({ file, storage: fakeStorage() });
+  const long = (length) => "অ".repeat(length);
+  const task = (id) => ({
+    ...sampleTask(),
+    id: String(id),
+    text: long(LIMITS.text),
+    connection: long(LIMITS.connection),
+    target: {
+      handle: long(LIMITS.handle),
+      file: long(LIMITS.file),
+      exePath: long(LIMITS.exePath),
+      pid: 4242,
+      started: long(LIMITS.started),
+      title: long(LIMITS.title),
+    },
+    since: Array(LIMITS.since).fill(long(LIMITS.sinceText)),
+    steps: Array(LIMITS.steps).fill({
+      action: long(LIMITS.label),
+      effect: long(LIMITS.label),
+      observed: true,
+    }),
+  });
+  const saved = store.save({
+    active: task("active"),
+    paused: Array.from({ length: LIMITS.tasks }, (_, i) => task(i)),
+    next: Array.from({ length: LIMITS.queue }, (_, i) => ({
+      id: "queued-" + i,
+      text: long(LIMITS.text),
+      after: "0",
+    })),
+  });
+  assert.equal(saved.ok, true, saved.reason);
+  const loaded = store.load();
+  assert.equal(loaded.status, "ok", loaded.reason);
+  assert.equal(loaded.state.paused.length, LIMITS.tasks);
+  assert.equal(loaded.state.next.length, LIMITS.queue);
+});
+
 test("window matching rejects handle-only, title-only, process-only, and duplicate candidates", () => {
   const saved = sampleTask().target;
   const exact = { ...saved };
@@ -268,4 +354,29 @@ test("window matching rejects handle-only, title-only, process-only, and duplica
     matchTaskWindow({ ...saved, started: "" }, [exact]).status,
     "ambiguous",
   );
+});
+
+test("records lastError consistently on every unreadable load path", (t) => {
+  const dir = makeTempDir(t);
+  const file = path.join(dir, "tasks.json");
+  const storage = fakeStorage();
+  const store = new TaskStore({ file, storage });
+
+  fs.writeFileSync(file, "");
+  assert.equal(store.load().reason, "empty_or_invalid");
+  assert.equal(store.lastError, "empty_or_invalid");
+
+  fs.writeFileSync(file, "{not json");
+  assert.equal(store.load().reason, "corrupt_json");
+  assert.equal(store.lastError, "corrupt_json");
+
+  fs.writeFileSync(file, "x".repeat(LIMITS.fileBytes + 1));
+  assert.equal(store.load().reason, "oversized");
+  assert.equal(store.lastError, "oversized");
+
+  assert.equal(store.save({ active: sampleTask() }).ok, true);
+  assert.equal(store.lastError, null);
+  const otherKeyStore = new TaskStore({ file, storage: fakeStorage() });
+  assert.equal(otherKeyStore.load().reason, "decrypt_failed");
+  assert.equal(otherKeyStore.lastError, "decrypt_failed");
 });
