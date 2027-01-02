@@ -1,0 +1,48 @@
+{
+  "note": "Fictional text written by hand for TB-24. No real document, no screen capture.",
+  "documents": {
+    "mixed": {
+      "text": "Shopping list\nBuy milk and eggs\nআমি ভাত খাব\nRice 2 kg\nRice 3 kg\n",
+      "selections": {
+        "lines": { "start": 14, "end": 53 },
+        "bengali": { "start": 32, "end": 43 }
+      }
+    },
+    "table": {
+      "text": "Item\tQty\nRice\t2\nDal\t1\n",
+      "selections": {
+        "all": { "start": 0, "end": 22 }
+      }
+    },
+    "pipe": {
+      "text": "Name | Role\nAsha | Buyer\nBenu | Cook\n",
+      "selections": {
+        "all": { "start": 0, "end": 35 }
+      }
+    },
+    "spaced": {
+      "text": "City   Rain\nDhaka   12\n",
+      "selections": {
+        "all": { "start": 0, "end": 22 }
+      }
+    },
+    "formatted": {
+      "text": "  * first item\n\n  2) second item\n",
+      "selections": {
+        "all": { "start": 0, "end": 32 }
+      }
+    },
+    "ragged": {
+      "text": "Item\tQty\nRice\t2\tkg\n",
+      "selections": {
+        "all": { "start": 0, "end": 18 }
+      }
+    },
+    "single": {
+      "text": "Item\tQty\n",
+      "selections": {
+        "all": { "start": 0, "end": 8 }
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "note": "Hand-written expectations for TB-24, derived from the fixture text and the assignment. Not produced by app/selection-edit.js.",
+  "checklist": {
+    "mixedLines": "- [ ] Buy milk and eggs\n- [ ] আমি ভাত খাব\n- [ ] Rice 2 kg",
+    "formatted": "  - [ ] first item\n  - [ ] second item"
+  },
+  "table": {
+    "tabs": "| Item | Qty |\n| --- | --- |\n| Rice | 2 |\n| Dal | 1 |",
+    "pipes": "| Name | Role |\n| --- | --- |\n| Asha | Buyer |\n| Benu | Cook |",
+    "spaces": "| City | Rain |\n| --- | --- |\n| Dhaka | 12 |"
+  },
+  "mixedAfterChecklist": "Shopping list\n- [ ] Buy milk and eggs\n- [ ] আমি ভাত খাব\n- [ ] Rice 2 kg\nRice 3 kg\n",
+  "mixedAfterBengaliRewrite": "Shopping list\nBuy milk and eggs\nআমি খাব\nRice 2 kg\nRice 3 kg\n",
+  "mixedAfterBengaliTranslate": "Shopping list\nBuy milk and eggs\nI will eat rice\nRice 2 kg\nRice 3 kg\n"
+}
