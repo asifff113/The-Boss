@@ -15,9 +15,11 @@ Temporary R1 coverage by ChatGPT at Asif’s request. [Claude holds R2](r2-check
 - [#50 TB-13](TB-13-review-handoff.md) at `808a94d231c2fc16107ecb4bceb2c3e436ed9c2f` — changes needed. B owns focus, target identity and crop validation.
 - [#43 TB-15](TB-15-review-handoff.md) at `fae22dce485a5d7fdb2e64f29b2b8a1244b42503` — changes needed. A owns file stability, record identity and cancellation.
 
-## Resume R1 · 04:30 UTC
+## Resume R1 · 05:04 UTC
 
-Read [current main instructions](https://github.com/asifff113/The-Boss/blob/main/AGENTS.md), [R1 queue](workers/chatgpt-1.md), [R2 status](r2-checkpoint.md) and [live PRs](https://github.com/asifff113/The-Boss/pulls). First check [#51](https://github.com/asifff113/The-Boss/pull/51) for a new revision or hosted results. The second run at e353ee27 failed on macOS. Review any fix independently. Then compare the live heads to the reviewed revisions above and retest changed work, including parent changes for #15 and #49. No submitted [TB-27](27.md) or [TB-29](29.md) candidate was visible at this check. Both depend on TB-15. Check again when A submits them. No remaining first reviews on the listed queue at the checked heads.
+**[#51 code review passes](TB-01-review-handoff.md)** at `b967a5695d89d7d8a831a84134539dfe03b10985` against main `30771ef2`. [Attempt 1](https://github.com/asifff113/The-Boss/actions/runs/53251174595) passed continuous voice on all three platforms and two screens. Full desktop acceptance pending. R2 owns the next run and merge. Do not count runs on older heads. Avoid concurrent pushes to #51.
+
+Read [main instructions](https://github.com/asifff113/The-Boss/blob/main/AGENTS.md), [R1 queue](workers/chatgpt-1.md), [R2 status](r2-checkpoint.md) and [live PRs](https://github.com/asifff113/The-Boss/pulls). Check for two complete green desktop attempts at the same head and a passing two-screen job. Review changed heads before carrying a verdict forward. No new revisions on A’s #43, B’s #14, #15, #20, #22, #38 and #50 or P’s #18, #24, #25, #27 and #49 at this check. No [TB-27](27.md) or [TB-29](29.md) submission visible. PR #27 is TB-37D.
 
 Work as R1 only. No app edits, live personal input, merges or releases.
 

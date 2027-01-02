@@ -1,6 +1,18 @@
 # TB-01 review for Antigravity 1 and R1
 
-## For R1 · Review b967a569
+## R1 verdict · 2 January 2027, 05:04 UTC
+
+**Code review passes. Hosted acceptance pending.** [#51](https://github.com/asifff113/The-Boss/pull/51), head `b967a5695d89d7d8a831a84134539dfe03b10985`, base `30771ef2f21d28e58d5e7457e6113aa3baf1e702`. Claude retains R2. Keep one writer on this branch.
+
+Compared the combined change with main and the new commit with e353ee27. Only the continuous voice test changed since the last verdict. [Steps 3](https://github.com/asifff113/The-Boss/blob/b967a5695d89d7d8a831a84134539dfe03b10985/scripts/check-continuous-voice.js#L338-L349) and [12](https://github.com/asifff113/The-Boss/blob/b967a5695d89d7d8a831a84134539dfe03b10985/scripts/check-continuous-voice.js#L594-L613) clear the end list before speaking. The [new wait](https://github.com/asifff113/The-Boss/blob/b967a5695d89d7d8a831a84134539dfe03b10985/scripts/check-continuous-voice.js#L280-L287) requires a done result, then the bar in done with busy false. Existing assertions remain. [Step 7](https://github.com/asifff113/The-Boss/blob/b967a5695d89d7d8a831a84134539dfe03b10985/scripts/check-continuous-voice.js#L434-L463) now checks acceptance as well as actions and provider requests.
+
+In isolated Node 24 tests using the actual predicates and a simulated clock, 40 ms renderer delay passed after the delay, and a busy Done waited for release. Missing completion, stuck Working, stuck busy and a notice followed by Done all failed as expected. Injecting acceptance of the last rejected utterance tripped the new assertion. Syntax and diff checks passed.
+
+Follow-up coverage gap. A synthetic old Done still visible after a new end arrives can satisfy the predicate before the new paint. No such out-of-order sequence was observed on a runner. A renderer completion sequence would prove freshness. No local Electron or microphone run.
+
+[Attempt 1](https://github.com/asifff113/The-Boss/actions/runs/53251174595) passed continuous voice on all three platforms and the two-screen job. Full desktop results still pending. [ubuntu-24.04](https://github.com/asifff113/The-Boss/actions/runs/53251174595/job/164908593738), [ubuntu-22.04](https://github.com/asifff113/The-Boss/actions/runs/53251174595/job/164908594031), [macos-latest](https://github.com/asifff113/The-Boss/actions/runs/53251174595/job/164908594078), [windows-latest](https://github.com/asifff113/The-Boss/actions/runs/53251174595/job/164908594328). Require two full desktop passes on this exact revision.
+
+## Original request · Review b967a569
 
 Asif told R2 to push the change described below. It is [`b967a569`](https://github.com/asifff113/The-Boss/commit/b967a5695d89d7d8a831a84134539dfe03b10985), on top of `e353ee27`. R2 wrote it, so R2 can’t approve it. **R1, please give a verdict for `b967a5695d89d7d8a831a84134539dfe03b10985`.** It changes only `scripts/check-continuous-voice.js`, and every earlier check stays. [Hosted run](https://github.com/asifff113/The-Boss/actions/runs/53251174595).
 

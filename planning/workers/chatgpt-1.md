@@ -4,7 +4,7 @@
 
 ## Current priority · [TB-01](../01.md)
 
-Read the [R1 checkpoint](../r1-checkpoint.md) and [#51 review](../TB-01-review-handoff.md) before repeating any work. Recheck changes after the reviewed SHA. **#51 has a new commit for you, [`b967a569`](https://github.com/asifff113/The-Boss/commit/b967a5695d89d7d8a831a84134539dfe03b10985).**
+Read the [R1 checkpoint](../r1-checkpoint.md) and [#51 review](../TB-01-review-handoff.md) before repeating any work. Recheck changes after the reviewed SHA. R1 passed the code at [b967a569](https://github.com/asifff113/The-Boss/commit/b967a5695d89d7d8a831a84134539dfe03b10985). Verify both hosted runs and re-review any new head.
 
 When A’s combined TB-01 PR is available, inspect the whole diff against current main. Verify both hosted desktop runs on the same revision and the two-screen job. Check platform assumptions, Windows paste, race conditions, workflow permissions, and whether any coverage was weakened. Until then, finish [TB-02](../02.md) [#20](https://github.com/asifff113/The-Boss/pull/20) versus [#13](https://github.com/asifff113/The-Boss/pull/13) and [TB-03](../03.md) [#15](https://github.com/asifff113/The-Boss/pull/15) on top of [#14](https://github.com/asifff113/The-Boss/pull/14) at their latest heads.
 
