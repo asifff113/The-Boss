@@ -2,7 +2,7 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 06:10 UTC
+- Updated — 2027-01-02 06:14 UTC
 - Merge in progress — none. R2 has made one merge, [#51](https://github.com/asifff113/The-Boss/pull/51) as [`3c1b77dd`](https://github.com/asifff113/The-Boss/commit/3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba), on 2027-01-02 05:42 UTC.
 - Last observed [main](https://github.com/asifff113/The-Boss/tree/3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba) — `3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba`. [All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53255676870).
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
@@ -14,6 +14,8 @@
 The combined CI fix, [#51](https://github.com/asifff113/The-Boss/pull/51), is merged. Head `b967a5695d89d7d8a831a84134539dfe03b10985`, tested on main `30771ef2`. [R1 passed the code](TB-01-review-handoff.md), and [all four jobs passed twice](https://github.com/asifff113/The-Boss/actions/runs/53251174595) on that head. Main has the same files as the tested head. R2 made two of its commits, both in the voice check script, with Asif’s approval. Two small test gaps are left for a separate change: a Cancel task button that does nothing would still pass step 10, and an old Done on screen could pass for the new one. Its branch is kept. #16, #19 and #32 are included in it and can be closed by A or Asif.
 
 **Next is [#18](https://github.com/asifff113/The-Boss/pull/18)**, then [#35](https://github.com/asifff113/The-Boss/pull/35). Both passed R2’s review, and their tests pass locally on top of the new main. Merge #18 if [its current run](https://github.com/asifff113/The-Boss/actions/runs/53258355892) is green. Then start a fresh run of #35 on the main that includes #18.
+
+**#18’s Windows job failed once, in a test #18 doesn’t touch.** [Attempt 1](https://github.com/asifff113/The-Boss/actions/runs/53258355892/job/164931475787) tested the right main and failed three tests in `test/windows-rights.test.js`. The test makes up process IDs 501 to 504. If its own process gets ID 502 or 504, the check for administrator apps does nothing and exactly these three tests fail. R2 reproduced that with both IDs, and 500 and 508 pass. The log doesn’t show the real ID, so this cause is very likely but not proven. The app’s check itself works. R2 reruns only that job after the other three finish. This can fail on any PR. R2 has a small test fix ready and is asking Asif before opening a PR for it.
 
 **Ignore the earlier runs of 06:06 UTC**, [#18](https://github.com/asifff113/The-Boss/actions/runs/53257947334) and [#35](https://github.com/asifff113/The-Boss/actions/runs/53257948067). R2 reopened both PRs too early, so they tested the old main `30771ef2` and failed the four tests that #51 fixes. R2 cancelled the ones for #35. To start a fresh run safely:
 
