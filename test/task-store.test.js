@@ -194,6 +194,45 @@ test("reports corrupt, truncated, oversized, incompatible, and wrong-key records
   assert.equal(store.load().reason, "invalid_schema");
 });
 
+test("queued tasks keep their IDs, and a checkpoint without them still loads", (t) => {
+  const file = path.join(makeTempDir(t), "tasks.json");
+  const storage = fakeStorage();
+  const store = new TaskStore({ file, storage });
+  const next = [{ id: "queued-1", text: "send summary report" }];
+  assert.equal(store.save({ active: sampleTask(), next }).ok, true);
+  const loaded = store.load();
+  assert.equal(loaded.state.active.id, "task-1");
+  assert.deepEqual(loaded.state.next, next);
+
+  // Written by hand, as saving always adds an ID.
+  const write = (queued) => {
+    const data = storage.encryptString(
+      JSON.stringify({
+        version: VERSION,
+        savedAt: 1,
+        active: null,
+        paused: [],
+        next: queued,
+      }),
+    );
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        version: VERSION,
+        encoding: "safeStorage",
+        data: data.toString("base64"),
+      }),
+    );
+    return store.load();
+  };
+  const old = write([{ text: "send summary report" }]);
+  assert.equal(old.status, "ok");
+  assert.equal(old.state.next[0].text, "send summary report");
+  assert.match(old.state.next[0].id, /^[0-9a-f-]{36}$/);
+  assert.equal(write([{ id: "", text: "x" }]).status, "unreadable");
+  assert.equal(write([{ id: 5, text: "x" }]).status, "unreadable");
+});
+
 test("window matching rejects handle-only, title-only, process-only, and duplicate candidates", () => {
   const saved = sampleTask().target;
   const exact = { ...saved };

@@ -101,6 +101,14 @@ Check the steps below the bar. You can edit the whole command before you save it
 - **Stop**, Escape or `cancel workflow` discards the draft. Learning also ends after five idle minutes before review. **One window only** and the limited local mode on niri and Sway don’t support learning.
 - Learning starts with voice off. It uses only the actions TB performs. It keeps no personal keystrokes, original typed values, model replies, screen images or click coordinates in the draft. The learning commands and edits stay local. If you ask for an AI task during learning, your request and screen can still go to your chosen provider.
 
+## See unfinished tasks
+
+Type `show tasks`, `show my tasks`, `list tasks` or `what tasks are waiting`. TB lists the current task, then paused tasks with the latest first, then the ones you added with “after that”, in the order they run. For each it shows a short title, the status, how many steps changed something on the screen and what happens next. “A sensitive action needs checking” means that TB couldn’t confirm the result of a step such as a send. Check it yourself before you carry on. A visible change on its own doesn’t prove that a step worked.
+
+The list only reads. It doesn’t contact an AI, take a screenshot, send input or change any task. While TB works, the bar has no text field, so ask with “Hey TB” or **Keep listening until I stop**. Pressing the microphone pauses the work first, as it does for any request. After a restart, the list shows the saved tasks while **Carry on** or **Dismiss** still waits. Close the list with <kbd>Esc</kbd> or open TB again to get back to the question.
+
+This works with typed commands and with speech that becomes text on your computer. If **Settings → Voice** says an AI hears you directly, your words go to that AI. There’s no way yet to pick a task from the list by name.
+
 ## Open an app or a folder
 
 | Type | Result |

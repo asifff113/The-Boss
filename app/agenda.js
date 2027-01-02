@@ -1,6 +1,7 @@
 // Work that isn't finished. Someone can ask for something else meanwhile, and TB
 // goes back to it afterwards. Progress stays with the task across pauses and restarts.
 const { randomUUID } = require("node:crypto");
+const { withoutCommandPrefix } = require("./commands");
 const most = 20;
 const recent = 12;
 const continuationTime = 2 * 60 * 60 * 1000;
@@ -179,7 +180,7 @@ class Agenda {
     if (task === this.last) return this.paused.pop();
   }
   queue(text) {
-    if (this.next.length < most) this.next.push({ text });
+    if (this.next.length < most) this.next.push({ id: randomUUID(), text });
   }
   get upcoming() {
     return this.next[0];
@@ -203,12 +204,18 @@ const resume =
 const pause = /^pause(?: (?:this|the|current|the current) task)?$/i;
 const drop =
   /^(?:scratch that|never ?mind|forget (?:it|that|about (?:it|that)|the (?:last|previous|other) (?:task|one))|(?:don't|do not) (?:do|finish) (?:it|that|the (?:last|previous|other) (?:task|one)))$/i;
+// Asking what is unfinished. “Show tasks in Jira” is still a request.
+const list =
+  /^(?:(?:show|list)(?: me)?(?: (?:all )?my| the)? (?:tasks|task list)|(?:what|which) tasks are (?:waiting|paused|queued|pending))(?:,? please)?\??$/i;
 // What someone wants to happen with the work itself. Only whole sentences count,
 // so “Continue to the next page” is still a request.
 function taskCommand(text) {
   if (typeof text !== "string") return;
   const words = plain(text);
   const [, following] = after.exec(words) ?? [];
+  // A list only reads, so it never waits in the queue.
+  if (list.test(withoutCommandPrefix(following ?? words)))
+    return { kind: "list" };
   if (following) return { kind: "after", text: following };
   if (pause.test(words)) return { kind: "pause" };
   if (resume.test(words)) return { kind: "resume" };
@@ -283,7 +290,155 @@ const isOver = (answer) =>
     .trim()
     .toLowerCase() === over.toLowerCase();
 
+// A short name for a task, taken from what was asked.
+const longestTitle = 48;
+function taskTitle(text) {
+  const words = withoutCommandPrefix(
+    // No formatting, and no link that the cut could send elsewhere.
+    String(text)
+      .replaceAll("**", "")
+      .replaceAll("https://", "")
+      .replace(/\s+/g, " ")
+      .trim(),
+  ).replace(/[.!?…。]+$/u, "");
+  // Whole characters, so that an emoji isn’t cut in half.
+  let title = Array.from(words);
+  if (title.length > longestTitle) {
+    const cut = title.slice(0, longestTitle - 1);
+    const space = cut.lastIndexOf(" ");
+    title = [...(space >= longestTitle / 2 ? cut.slice(0, space) : cut), "…"];
+  }
+  return title.join("").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase());
+}
+
+// What “show tasks” says: the current task, paused ones latest first, and the
+// queue in the order it runs. It only reads. `saved` means the tasks wait for an
+// answer after a restart.
+function listTasks(
+  { active, running, paused = [], next = [], saved, connection },
+  tr,
+) {
+  const held = [...paused].reverse();
+  if (!active && !held.length && !next.length)
+    return tr(
+      "TB has no unfinished tasks. It can keep {most} paused and {most} queued.",
+      { most },
+    );
+  const names = [active, ...held, ...next]
+    .filter(Boolean)
+    .map((item) => taskTitle(item.text));
+  const total = new Map();
+  for (const name of names) {
+    const key = name.toLowerCase();
+    total.set(key, (total.get(key) ?? 0) + 1);
+  }
+  const seen = new Map();
+  const titles = names.map((name) => {
+    const key = name.toLowerCase();
+    if (total.get(key) < 2) return name;
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+    return name + " (" + seen.get(key) + ")";
+  });
+  const needsCheck = (task) => task.unverified > 0 || task.pending.length > 0;
+  // A visible change isn’t proof that the step worked.
+  const progress = (task) =>
+    [
+      task.completed === 0
+        ? tr("No visible changes yet")
+        : task.completed === 1
+          ? tr("1 visible change")
+          : tr("{count} visible changes", { count: task.completed }),
+      needsCheck(task) && tr("A sensitive action needs checking"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const otherConnection = (task) =>
+    connection !== undefined && task.connection !== connection;
+  const switchBack = () =>
+    tr("Switch back to the AI or model it started with to carry it on.");
+  // After a restart, “Carry on” starts with one task, and the rest wait.
+  const first = active ?? held[0] ?? next[0];
+  const afterRestart = (item) =>
+    item !== first
+      ? tr("Stays saved if you choose “Carry on”.")
+      : item.connection !== undefined && otherConnection(item)
+        ? switchBack()
+        : tr("“Carry on” starts here.");
+  const line = (item, title, status, done, then) =>
+    "- **" + title + "** · " + status + " · " + done + ". " + then;
+  let index = 0;
+  const sections = [];
+  if (saved)
+    sections.push(
+      tr("Saved before TB closed. Nothing runs until you answer the question."),
+    );
+  if (active) {
+    const status = saved ? tr("Saved") : running ? tr("Working") : tr("Paused");
+    const then = saved
+      ? afterRestart(active)
+      : running
+        ? tr("TB goes on until it’s done.")
+        : otherConnection(active)
+          ? switchBack()
+          : tr("Say “carry on” to go back to it.");
+    sections.push(
+      "**" + tr("Current") + "**",
+      line(active, titles[index++], status, progress(active), then),
+    );
+  }
+  sections.push(
+    "**" +
+      tr("Paused") +
+      "** · " +
+      tr("{count} of {most}", {
+        count: held.length,
+        most,
+      }),
+  );
+  // What TB does once it’s free: the queue first, then the latest paused.
+  held.forEach((task, i) => {
+    const status = saved ? tr("Saved") : tr("Paused");
+    const then = saved
+      ? afterRestart(task)
+      : otherConnection(task)
+        ? switchBack()
+        : needsCheck(task)
+          ? tr("TB asks before going back to it.")
+          : i
+            ? tr("Comes back after “{task}”.", { task: titles[index - 1] })
+            : next.length
+              ? tr("Comes back after the queued tasks.")
+              : active
+                ? tr("Comes back after the current task.")
+                : tr("Comes back after your next request, or say “carry on”.");
+    sections.push(line(task, titles[index++], status, progress(task), then));
+  });
+  sections.push(
+    "**" +
+      tr("Queued") +
+      "** · " +
+      tr("{count} of {most}", {
+        count: next.length,
+        most,
+      }),
+  );
+  next.forEach((item, i) => {
+    const status = saved ? tr("Saved") : tr("Queued");
+    const then = saved
+      ? afterRestart(item)
+      : i
+        ? tr("Starts after “{task}”.", { task: titles[index - 1] })
+        : running
+          ? tr("Starts when the current task is done.")
+          : tr("Starts after the next request TB finishes.");
+    sections.push(line(item, titles[index++], status, tr("Not started"), then));
+  });
+  return sections.join("\n");
+}
+
 module.exports = {
+  listTasks,
+  taskTitle,
   goBackTo,
   inspectUncertain,
   isOver,

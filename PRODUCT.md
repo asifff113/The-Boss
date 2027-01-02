@@ -512,6 +512,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 | Clicking | `click`, `double click`, `right click`, where your mouse is |
 | The screen | `screenshot`, `start screen recording`, `label Look here` |
 | Finding things | `point to the Search button`, `show numbers` |
+| Unfinished tasks | `show tasks`, `what tasks are waiting` |
 | Workflows | `learn workflow …`, `review workflow`, `save workflow …`, `run workflow …` |
 | [Separate browser window](#separate-browser-window) | `open browser https://example.org/`, `browser click Find`, `browser type Search = ferry tickets`, `close browser` |
 
@@ -535,6 +536,7 @@ TB understands many short requests by itself. They run at once, don’t need an 
 | **CMD-12** | The AI can scroll to the end of a page in one step, for up to 30 seconds. TB gives your mouse back after each part of it. It notices the end the same way as when it keeps scrolling. |
 | **CMD-13** | On Windows, opening Chrome, Edge, Word, Excel, VS Code or “browser” goes to the window that’s open, the one used last. It only starts the app if there’s none, so no extra tab or window appears. |
 | **CMD-14** | On Windows, “go to the second Grok tab in Brave” works without an AI in Brave, Chrome, Edge, Firefox, Opera and Vivaldi. TB reads the names of the open tabs from Windows, counts from the left and selects the tab itself, without the mouse. Nothing is clicked if no tab fits. An AI uses the same way instead of clicking on small tab icons. If it asks for a tab that isn’t there, or for a list, it gets the titles of up to 60 open tabs. |
+| **CMD-15** | “Show tasks”, “show my tasks” and “what tasks are waiting” list what isn’t finished: the current task, then paused ones, the latest first, then the ones queued with “after that”, in the order they run. Each has a short title taken from the request, its status, how many steps changed something on the screen, and what happens next. A sensitive action without a confirmed result is marked as needing a check, and a visible change is never called confirmed. The list shows how many of the 20 places for paused and for queued tasks are taken, and numbers tasks with the same title. It only reads: it asks no AI, takes no picture, sends no input, and doesn’t pause, reorder, resume, drop or save anything. Work under way goes on, and **Stop** stays in reach. Opening the microphone still pauses work, as for any spoken request. While **Carry on** or **Dismiss** waits after a restart, it lists the saved tasks and leaves the question and the saved record as they are. The whole sentence has to match, so “show tasks in Jira” goes to your AI. An AI that hears you directly gets these words like any others. |
 
 ### Screens
 

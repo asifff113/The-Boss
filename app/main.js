@@ -120,6 +120,7 @@ const {
   Task,
   corrects,
   taskCommand,
+  listTasks,
   goBackTo,
   inspectUncertain,
   isOver,
@@ -640,6 +641,7 @@ function hearPersistent({ text, session }) {
     hooks: {
       wakeCommand,
       knownCommand: (candidate) =>
+        taskCommand(candidate)?.kind === "list" ||
         !!shortcuts.match(candidate) ||
         !!quickCommand(candidate) ||
         drawing.clears(spoken(candidate)) ||
@@ -836,7 +838,7 @@ function persistTasks({ active = underway } = {}) {
   const snapshot = {
     active: active ? active.toJSON() : null,
     paused: agenda.paused.map((task) => task.toJSON()),
-    next: agenda.next.map((item) => ({ text: item.text })),
+    next: agenda.next.map(({ id, text }) => ({ id, text })),
   };
   const result = taskStore.save(snapshot);
   recoverySaveFailed = !result.ok;
@@ -869,7 +871,7 @@ function loadRecovery() {
   const { state } = loaded;
   const active = state.active ? Task.fromJSON(state.active) : null;
   const paused = state.paused.map((item) => Task.fromJSON(item));
-  const next = state.next.map((item) => ({ text: item.text }));
+  const next = state.next.map(({ id, text }) => ({ id, text }));
   const task = active ?? paused.at(-1) ?? null;
   recovery = {
     status: "ok",
@@ -1024,6 +1026,7 @@ async function carryOnRecovery({ pick } = {}) {
     recovery = null;
     persistTasks({ active: null });
     rememberRequest(first.text);
+    request.task.id = first.id;
     return run(first.text, request.number);
   }
   if (task.connection !== taskConnection()) {
@@ -1305,6 +1308,35 @@ function manageTask({ kind, text }) {
   if (!task) return;
   return goBack(task);
 }
+// “Show tasks” only reads. The work, the queue and a saved checkpoint stay as
+// they are, and no AI is asked.
+function describeTasks(running = false) {
+  if (recovery?.status === "unreadable")
+    return tr("TB couldn’t read the saved tasks, so it can’t list them.");
+  const { active, paused, next } = recovery ?? {
+    active: underway,
+    paused: agenda.paused,
+    next: agenda.next,
+  };
+  return listTasks(
+    {
+      active,
+      paused,
+      next,
+      running,
+      saved: !!recovery,
+      connection: taskConnection(),
+    },
+    tr,
+  );
+}
+// Beside work under way: it doesn’t end the request or change the bar’s state.
+function showTasks() {
+  ui("tasks", {
+    text: describeTasks(busy && !!underway),
+    ...(recovery ? { offer: recoveryOffer() } : {}),
+  });
+}
 // Once a request is finished, what was meant to follow it starts, and then the
 // work that was paused for it. After “never mind”, it only gets a button.
 const shorter = (task) => (task.length > 60 ? task.slice(0, 59) + "…" : task);
@@ -1321,6 +1353,7 @@ function moveOn(message, kind) {
       if (!agenda.following(next)) return;
       persistTasks({ active: null });
       rememberRequest(next.text);
+      request.task.id = next.id;
       run(next.text, request.number);
     });
     return false;
@@ -5279,6 +5312,7 @@ function connect() {
         forgetsAll(spoken(text)) ||
         !!shortcuts.keeps(text) ||
         drawing.clears(spoken(text)) ||
+        task?.kind === "list" ||
         !!(task && managesTasks(task)) ||
         numberCommand(text, numbers.active) !== undefined ||
         isWorkflow(text)
@@ -5319,6 +5353,13 @@ function connect() {
       if (forgetsAll(spoken(text))) return forgetConversation();
       const scrolls = shortcuts.keeps(text);
       const task = !scrolls?.sure && taskCommand(text);
+      if (task?.kind === "list") {
+        // Only this spoken request ends. Opening the microphone had already
+        // paused any work, which stays as it is.
+        managing = true;
+        acted = false;
+        return describeTasks();
+      }
       if (task && managesTasks(task)) {
         const token = epoch;
         managing = true;
@@ -6147,6 +6188,8 @@ function submitRequest(input, editor) {
   }
   if (drawing.clears(spoken(input))) return clearDrawing();
   const work = taskCommand(input);
+  // Before anything that would adopt saved tasks or start a request.
+  if (work?.kind === "list") return showTasks();
   if (recovery?.status === "ok") {
     if (work?.kind === "resume") return void carryOnRecovery();
     if (work?.kind === "drop") return void dismissRecovery();
