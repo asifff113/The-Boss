@@ -5,6 +5,7 @@ const {
   Task,
   corrects,
   goBackTo,
+  inspectUncertain,
   taskCommand,
 } = require("../app/agenda");
 
@@ -203,6 +204,67 @@ test("rehydrated task counts prior elapsed time without reusing old monotonic cl
   assert.equal(restored.canContinue(400), true);
   // 110 min prior + 10 min in the new process reaches the 2h limit.
   assert.equal(restored.canContinue(10 * 60_000 + 100), false);
+});
+
+test("a visible change keeps a sensitive action uncertain only after a restart", () => {
+  const task = new Task("Send the draft", "local");
+  task.verify("click", task.dispatch("click", "send"));
+  assert.equal(task.unverified, 0);
+  assert.equal(task.pending.length, 0);
+  assert.equal(task.needsCheck, false);
+  // Later steps can push the send out of the recent history.
+  for (let i = 0; i < 20; i++) task.verify("scroll");
+
+  const restored = Task.fromJSON(JSON.parse(JSON.stringify(task)));
+  assert.equal(restored.needsCheck, true);
+  assert.match(
+    inspectUncertain(restored.text, restored),
+    /Unconfirmed actions: click \/ send \/ visible change/,
+  );
+
+  // Progress alone never settles it, and ordinary steps need no check.
+  restored.verify("scroll");
+  assert.equal(restored.needsCheck, true);
+  const ordinary = new Task("Scroll down", "local");
+  ordinary.verify("scroll");
+  assert.equal(Task.fromJSON(ordinary.toJSON()).needsCheck, false);
+});
+
+test("the person settles restored actions, and a new one is uncertain again", () => {
+  const task = new Task("Send both drafts", "local");
+  task.verify("click", task.dispatch("click", "send"));
+  task.dispatch("press", "send");
+  const restored = Task.fromJSON(JSON.parse(JSON.stringify(task)));
+
+  // Nobody has seen the result of a check yet.
+  assert.equal(restored.settle(), false);
+  assert.equal(restored.needsCheck, true);
+  restored.inspected = true;
+  assert.equal(restored.settle(), true);
+  assert.equal(restored.needsCheck, false);
+  assert.equal(restored.unverified, 0);
+  assert.match(
+    goBackTo(restored.text, restored),
+    /click \/ send \/ checked by the person; press \/ send \/ checked by the person/,
+  );
+  assert.equal(Task.fromJSON(restored.toJSON()).needsCheck, false);
+
+  restored.dispatch("click", "send");
+  assert.equal(restored.inspected, false);
+  assert.equal(restored.needsCheck, true);
+  assert.equal(Task.fromJSON(restored.toJSON()).needsCheck, true);
+});
+
+test("a failed save puts a visibly changed action back to unconfirmed", () => {
+  const task = new Task("Send the draft", "local");
+  const send = task.dispatch("click", "send");
+  const before = task.snapshot();
+  task.verify("click", send);
+  assert.equal(task.sent.length, 1);
+  task.restore(before);
+  assert.equal(task.sent.length, 0);
+  assert.equal(task.pending.length, 1);
+  assert.equal(task.unverified, 1);
 });
 
 test("rollbackDispatch removes an unsent pending record cleanly", () => {
