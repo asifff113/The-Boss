@@ -166,7 +166,17 @@ vercel.CustomGateway = class extends vercel.CustomGateway {
 // WAV clips delivered from the bar's AudioWorklet over IPC.
 const transcriptQueue = [];
 let transcribeCalls = 0;
+let deliveredUtterances = 0;
 let delayedInferenceRelease = null;
+const { VoiceSession } = require("../app/voice-session");
+const realDeliver = VoiceSession.prototype.deliver;
+VoiceSession.prototype.deliver = async function (...args) {
+  try {
+    return await realDeliver.apply(this, args);
+  } finally {
+    deliveredUtterances++;
+  }
+};
 globalThis.fetch = async (address) => {
   const url = String(address);
   if (url.endsWith("/health")) return Response.json({ status: "ok" });
@@ -268,6 +278,7 @@ async function verify() {
   // Push one real spoken utterance burst (tone -> silence) through AudioWorklet.
   async function speak(transcript, { waitForTranscribe = true } = {}) {
     const before = transcribeCalls;
+    const deliveredBefore = deliveredUtterances;
     transcriptQueue.push(transcript);
     await run("__voiceGain.gain.value = 0.6; 0");
     await wait(350);
@@ -277,8 +288,10 @@ async function verify() {
         () => transcribeCalls > before,
         "transcription of " + JSON.stringify(transcript),
       );
-      // Allow end-of-utterance pause (1.2 s) and delivery to complete.
-      await wait(1400);
+      await until(
+        () => deliveredUtterances > deliveredBefore,
+        "delivery of " + JSON.stringify(transcript),
+      );
     }
   }
 
