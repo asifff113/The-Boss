@@ -2329,7 +2329,7 @@ test("spoken words manage the work like typed ones", async (t) => {
   assert.equal(asked.at(-1).text, "tell me a joke");
 });
 
-test("hearPersistent rejects disabled bare wakes and incidental mentions during initial arming while preserving manual commands and wake sequences", (t) => {
+test("hearPersistent keeps Hey TB and Hey TV working when wakeVoice is false, rejects TV talk and wake+noise while busy, and keeps task running when stopping listening", (t) => {
   const realNow = Date.now;
   let clock = 1000;
   Date.now = () => clock;
@@ -2345,48 +2345,10 @@ test("hearPersistent rejects disabled bare wakes and incidental mentions during 
   const p = command.bar.persistent;
   t.after(() => p.end());
 
-  // Wake listening disabled with initial explicit arming (now=1000, armedUntil=21000).
-  for (const text of [
-    "Hey TV",
-    "Hey TB",
-    "Hey TB, Hey TV",
-    "Hey TV, open TV settings",
-    "I told him Hey TV open calculator",
-    "She said 'Hey TV'",
-    "um",
-    "[BLANK_AUDIO]",
-  ]) {
-    const id = p.reset({
-      wakeEnabled: false,
-      wakeFree: true,
-      active: false,
-      armedUntil: 21000,
-    });
-    p.hear(text, id);
-    const st = p.state();
-    assert.deepEqual(st.submitted, [], `wake off should reject: ${text}`);
-    assert.equal(st.wakeUntil, 0, `wake off must not open window: ${text}`);
-  }
-
-  // Control: manual command still submits once with wake listening disabled.
-  {
-    const id = p.reset({
-      wakeEnabled: false,
-      wakeFree: true,
-      active: false,
-      armedUntil: 21000,
-    });
-    p.hear("Open Calculator", id);
-    const st = p.state();
-    assert.deepEqual(st.submitted, ["Open Calculator"]);
-    assert.equal(st.armedUntil, 0);
-    assert.equal(st.wakeUntil, 0);
-  }
-
-  // Wake listening enabled with initial explicit arming.
+  // 1. Per owner decision: Keep listening accepts both Hey TB and Hey TV even when wakeVoice is false.
   for (const bare of ["Hey TB", "Hey TV", "Hey TB, Hey TV"]) {
     const id = p.reset({
-      wakeEnabled: true,
+      wakeEnabled: false,
       wakeFree: true,
       active: false,
       armedUntil: 21000,
@@ -2396,7 +2358,6 @@ test("hearPersistent rejects disabled bare wakes and incidental mentions during 
     assert.deepEqual(armed.submitted, [], `bare wake submits nothing: ${bare}`);
     assert.equal(armed.wakeUntil, clock + 8000, bare);
     assert.equal(armed.armedUntil, 0, bare);
-    // One follow-up command inside the 8s window consumes wake window cleanly.
     p.hear("Open Calculator", id);
     const after = p.state();
     assert.deepEqual(after.submitted, ["Open Calculator"], bare);
@@ -2404,32 +2365,94 @@ test("hearPersistent rejects disabled bare wakes and incidental mentions during 
     assert.equal(after.wakeUntil, 0, bare);
   }
 
-  // Inline wake strips prefix and clears both timers.
-  {
+  for (const [input, expected] of [
+    ["Hey TB, open Chrome", "open Chrome"],
+    ["Hey TV, open TV settings", "open TV settings"],
+  ]) {
     const id = p.reset({
-      wakeEnabled: true,
+      wakeEnabled: false,
       wakeFree: true,
       active: false,
-      armedUntil: 21000,
+      armedUntil: 0,
     });
-    p.hear("Hey TV, open TV settings", id);
+    p.hear(input, id);
     const st = p.state();
-    assert.deepEqual(st.submitted, ["open TV settings"]);
-    assert.equal(st.armedUntil, 0);
-    assert.equal(st.wakeUntil, 0);
+    assert.deepEqual(st.submitted, [expected], `wakeVoice=false: ${input}`);
+    assert.equal(st.micOpen, true);
   }
 
-  // Incidental mention with wake enabled and initial arming submits nothing.
-  {
+  // 2. Clicked mic accepts requests with embedded or quoted wake phrases.
+  for (const request of [
+    "write an email that says hey TV fans welcome",
+    'write an email that says "Hey TB, welcome"',
+  ]) {
     const id = p.reset({
-      wakeEnabled: true,
+      wakeEnabled: false,
       wakeFree: true,
       active: false,
-      armedUntil: 21000,
+      armedUntil: clock + 20000,
     });
-    p.hear("I told him Hey TV open calculator", id);
+    p.hear(request, id);
+    assert.deepEqual(p.state().submitted, [request], `armed: ${request}`);
+  }
+
+  // 3. Rejects TV conversation, noise/filler after wake prefix, reported speech, and pure noise
+  // while busy, without interrupting the active task or losing a following command.
+  {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: true,
+      armedUntil: 0,
+    });
+    for (const ignored of [
+      "Hey TV show was great last night",
+      "Hey TB [noise]",
+      "Hey TV um",
+      "Hey TB, uh...",
+      "Hey TV (cough)",
+      "I told him Hey TV open calculator",
+      "She said 'Hey TV'",
+      "um",
+      "[BLANK_AUDIO]",
+    ]) {
+      p.hear(ignored, id);
+      assert.deepEqual(p.state().submitted, [], `busy ignored: ${ignored}`);
+      assert.equal(p.state().busy, true, `task stays busy after: ${ignored}`);
+      assert.equal(p.state().micOpen, true, `mic stays open after: ${ignored}`);
+    }
+    p.hear("Hey TV, open TV settings", id);
+    assert.deepEqual(p.state().submitted, ["open TV settings"]);
+    assert.equal(p.state().micOpen, true);
+  }
+
+  // 4. Extended idle (> 5 min): inline Hey TB and Hey TV commands still route cleanly.
+  {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: false,
+      armedUntil: 0,
+    });
+    clock += 6 * 60 * 1000;
+    p.hear("Hey TB, open Chrome", id);
+    p.hear("Hey TV, open TV settings", id);
+    assert.deepEqual(p.state().submitted, ["open Chrome", "open TV settings"]);
+    assert.equal(p.state().micOpen, true);
+  }
+
+  // 5. Stopping listening by either wake spelling closes capture without cancelling the running task.
+  for (const stopCmd of ["Hey TB, stop listening", "Hey TV, stop listening"]) {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: true,
+      armedUntil: 0,
+    });
+    p.hear(stopCmd, id);
     const st = p.state();
+    assert.equal(st.micOpen, false, `${stopCmd} closes mic`);
+    assert.equal(st.busy, true, `${stopCmd} keeps running task alive`);
     assert.deepEqual(st.submitted, []);
-    assert.equal(st.wakeUntil, 0);
   }
 });

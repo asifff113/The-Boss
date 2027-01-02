@@ -52,7 +52,15 @@ const sessionWindow = 5 * 60 * 1000;
 const longest = 220;
 const filler =
   /^(?:(?:u+[hm]+|a+h+|o+h+|e+h+|e+r+m?|h+m+|m+(?:-?h+m+)?)[\s.,!?…]*)+$/i;
-const noiseToken = /^(?:\[[^\]]+\]|\([^)]+\)|♪[\s♪]*)$/;
+const noiseToken = /^(?:(?:\[[^\]]+\]|\([^)]+\)|♪[\s♪]*)[\s.,!?…]*)+$/;
+const noiseOrFiller =
+  /^(?:(?:u+[hm]+|a+h+|o+h+|e+h+|e+r+m?|h+m+|m+(?:-?h+m+)?|\[[^\]]+\]|\([^)]+\)|♪[\s♪]*)[\s.,!?…]*)+$/i;
+// Pure reported speech or standalone quoted utterance, rejected even when the
+// microphone was explicitly clicked.
+const reportedSpeech =
+  /\b(?:he|she|they)\s+(?:said|asked|told|read)\b|\bi\s+(?:said|told)\s+(?:him|her|them)\b|\bread(?:s|ing)?\s+(?:out|aloud)\b/i;
+const standaloneQuote =
+  /^[\u201c\u201d"'\u2018].*[\u201c\u201d"'\u2019][.!?]*$/;
 
 const plain = (text) =>
   text
@@ -389,14 +397,21 @@ function directed(state, text, hooks = {}) {
   );
 }
 
-// Anything that must never be accepted, whatever method would have taken it.
-function disqualified(text) {
+function disqualifiedHard(text) {
+  const trimmed = text.trim();
   const said = plain(text);
   if (!said) return "empty";
-  if (filler.test(text.trim())) return "filler";
-  if (noiseToken.test(text.trim())) return "noise";
-  if (quoted.test(text)) return "quoted";
+  if (filler.test(trimmed)) return "filler";
+  if (noiseToken.test(trimmed) || noiseOrFiller.test(trimmed)) return "noise";
   if (overlap.test(text)) return "overlap";
+  return null;
+}
+
+// Anything that must never be accepted, whatever method would have taken it.
+function disqualified(text) {
+  const hard = disqualifiedHard(text);
+  if (hard) return hard;
+  if (quoted.test(text)) return "quoted";
   return null;
 }
 
@@ -410,31 +425,41 @@ function disqualified(text) {
 function gate({ text, state, hooks = {} }) {
   const now = state.now ?? Date.now();
   const said = typeof text === "string" ? text.trim() : "";
-  const why = disqualified(said);
-  if (why) return { accept: false, reason: why };
+  const hardWhy = disqualifiedHard(said);
+  if (hardWhy) return { accept: false, reason: hardWhy };
   const lower = plain(said);
 
   // Leading wake phrases run before explicit arming so a bare wake right
   // after clicking the mic arms the eight-second window instead of submitting
   // a task, an inline wake strips its prefix while preserving the rest, and
-  // disabled wake never lets a bare/repeated/inline wake slip into explicit
-  // arming as a literal command.
+  // noise/filler after removing the wake prefix never routes as a command.
   const parseWake = hooks.wakeCommand ?? defaultWakeCommand;
   const leadingWake = parseWake(said);
   if (leadingWake !== undefined) {
     if (!state.wakeEnabled) return { accept: false, reason: "not-addressed" };
     if (leadingWake === "")
       return { accept: false, reason: "wake-armed", wake: true };
+    const suffixWhy = disqualified(leadingWake);
+    if (suffixWhy) return { accept: false, reason: suffixWhy };
     return { accept: true, method: "wake", text: leadingWake, reason: "wake" };
   }
 
-  // Incidental wake mentions inside a sentence never act, even during explicit arming.
+  // 1. Explicit arming or a held button. One utterance, then it is spent.
+  // Allow user requests that embed or quote a wake phrase (e.g. "write an
+  // email that says hey TV fans welcome"), while still rejecting pure
+  // reported speech or standalone quoted utterances.
+  if (state.armedUntil > now) {
+    if (reportedSpeech.test(said) || standaloneQuote.test(said))
+      return {
+        accept: false,
+        reason: quoted.test(said) ? "quoted" : "not-addressed",
+      };
+    return { accept: true, method: "explicit", text: said, reason: "armed" };
+  }
+
+  if (quoted.test(said)) return { accept: false, reason: "quoted" };
   if (mentionsWake.test(said))
     return { accept: false, reason: "not-addressed" };
-
-  // 1. Explicit arming or a held button. One utterance, then it is spent.
-  if (state.armedUntil > now)
-    return { accept: true, method: "explicit", text: said, reason: "armed" };
 
   // 2. The eight-second wake window after a bare wake phrase.
   if (state.wakeEnabled) {
