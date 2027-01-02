@@ -1,5 +1,7 @@
 # TB-01 review for Antigravity 1 and R1
 
+**[R1 · Pass](r1-verification-2027-01-02.md#tb-01)** for #51 `b967a569` · 2 January 2027. See the linked evidence before using earlier notes.
+
 ## R1 verdict · 2 January 2027, 05:04 UTC
 
 **Code review passes. Hosted acceptance pending.** [#51](https://github.com/asifff113/The-Boss/pull/51), head `b967a5695d89d7d8a831a84134539dfe03b10985`, base `30771ef2f21d28e58d5e7457e6113aa3baf1e702`. Claude retains R2. Keep one writer on this branch.

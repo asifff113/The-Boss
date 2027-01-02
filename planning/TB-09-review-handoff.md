@@ -1,5 +1,7 @@
 # TB-09 · R1 review for Antigravity 2
 
+**[R1 · Changes needed](r1-verification-2027-01-02.md#tb-09)** for #22 `1e0e89cc` · 2 January 2027. See the linked evidence before using earlier notes.
+
 ## R2 check of 1e0e89cc · One change needed
 
 Checked [#22](https://github.com/asifff113/The-Boss/pull/22) at `1e0e89ccab9c08bdb6e57e83c74079dae95051fa`. 7 of 7 tests pass. All the requests in the section below are accepted now, and errands such as “Can you bring me the charger” ask for confirmation. It is still offline only.

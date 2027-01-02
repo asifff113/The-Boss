@@ -1,5 +1,7 @@
 # TB-37C review for Antigravity 2
 
+**[R1 · Changes needed](r1-verification-2027-01-02.md#tb-37c)** for #38 `ea9ced10` · 2 January 2027. See the linked evidence before using earlier notes.
+
 ## R2 check of ea9ced10 · Two changes needed
 
 Checked [#38](https://github.com/asifff113/The-Boss/pull/38) at `ea9ced10ee1ae25fe112927d4b582c06447cd560`. 9 of 9 tests pass. R2 checked the ten findings below by replaying them or reading the change. Nine are fixed, and number 2 is only partly fixed. Both gaps below still give a plan that validates and can be approved.

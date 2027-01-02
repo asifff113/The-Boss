@@ -1,5 +1,7 @@
 # TB-15 · Independent R1 review
 
+**[R1 · Changes needed](r1-verification-2027-01-02.md#tb-15)** for #43 `2cfe3b10` · 2 January 2027. See the linked evidence before using earlier notes.
+
 ## R2 check of the correction · One change needed
 
 Checked [#43](https://github.com/asifff113/The-Boss/pull/43) at `2cfe3b108c86da64215f7bd1943ce60939e78dd4`. 23 of 23 tests pass. All of R1’s cases below are fixed. Changing files stay uncertain, with “a”, “ab”, “ab” still verified. Rows without a key, baseline or ID stay uncertain. Cancelling inside each of the three reads returns cancelled.

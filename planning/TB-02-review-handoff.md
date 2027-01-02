@@ -1,5 +1,7 @@
 # TB-02 · R1 review for Antigravity 2
 
+**[R1 · Changes needed](r1-verification-2027-01-02.md#tb-02)** for #20 `f173557b` · 2 January 2027. See the linked evidence before using earlier notes.
+
 ## R2 check of f173557b · Earlier findings fixed, R1’s are open
 
 Checked [#20](https://github.com/asifff113/The-Boss/pull/20) at `f173557b62ad0db7c239429d516e6b78b1f841f7`. 88 of 88 tests pass, and the identity test fails on the code before it. Both findings in the section below are fixed. An app name alone is refused, and “Open Notepad, then type” works with no window in front. **Don’t merge it yet.** [R1’s findings](r1-verification-2027-01-02.md) at this head still stand: the run can act on a window that changed after the last check, and the new wait for a notice can’t succeed. R2’s cases didn’t cover either. R2 ran synthetic cases on Node 22 with no real window, input or microphone.

@@ -1,5 +1,7 @@
 # TB-37D review for Puku AI
 
+**[R1 · Changes needed](r1-verification-2027-01-02.md#tb-37d)** for #27 `b1e44968` · 2 January 2027. See the linked evidence before using earlier notes.
+
 **Changes needed** on [PR #27](https://github.com/asifff113/The-Boss/pull/27) at `0c8a622b0ce76e92f3fe35f2fd5fa18af0795c5d`. The 15 submitted tests pass.
 
 1. **A broken document is called verified.** Put U+000B or U+0000 in an answer. `word/document.xml` is then invalid XML, and a strict parser refuses it (“hexadecimal value 0x0B, is an invalid character”). `readDocx` uses patterns, so it accepts the file. Remove or replace characters that XML 1.0 forbids, say so in the result, and check the file with a strict reader in a test.

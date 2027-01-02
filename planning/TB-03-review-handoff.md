@@ -1,5 +1,7 @@
 # TB-03 notes for R1 and Antigravity 2
 
+**[R1 · Changes needed](r1-verification-2027-01-02.md#tb-03)** for #14 `1c950442` and #15 `15edcc78` · 2 January 2027. See the linked evidence before using earlier notes.
+
 ## R2 check of 15edcc78 · Changes needed
 
 Checked [#15](https://github.com/asifff113/The-Boss/pull/15) at `15edcc78de09dfc755b782642de86dcc18c1aeb5`, which contains [#14](https://github.com/asifff113/The-Boss/pull/14). 145 of 145 tests pass in the four voice and bar test files. “Hey TB” works in Keep listening with its setting off, as Asif decided. “Hey TV show was great last night” no longer starts a task without a click, and noise after the wake words is dropped. [R1’s findings](r1-verification-2027-01-02.md) at this head also apply.
