@@ -994,6 +994,23 @@ async function runWorkerMain(dir, mode) {
     throw Error("Process was not terminated");
   }
 
+  const corrections = {
+    "correct-crash": "No, only rows 1-15",
+    "correct-local-crash": "and keep scrolling",
+  };
+  if (corrections[mode]) {
+    void harness.submit("Complete rows 1-20");
+    await settle();
+    harness.recordRows(1, 10);
+    harness.duringRelease(never);
+    void harness.submit(corrections[mode]);
+    await settle();
+    assert.equal(requests.length, 1);
+    emit({ event: "crash-ready-corrected" });
+    await wait(20_000);
+    throw Error("Process was not terminated");
+  }
+
   if (mode === "local-step-crash") {
     require("../app/native").press = async (keyName) => {
       recordFixture({ kind: "press", keyName });
@@ -1006,7 +1023,11 @@ async function runWorkerMain(dir, mode) {
   }
 
   if (mode === "read-saved") {
-    emit({ ...saved(), offerTitle: initialOffer?.title ?? null });
+    emit({
+      ...saved(),
+      completed: harness.state().loaded.state?.active?.completed ?? null,
+      offerTitle: initialOffer?.title ?? null,
+    });
     return;
   }
 
@@ -1588,6 +1609,22 @@ if (process.argv[2] === "--worker") {
     const run = await runWorker(dir, "run-queue");
     assert.equal(run.code, 0, run.stderr);
     assert.deepEqual(run.lines.at(-1).prompts, rest["seed-queue-two"]);
+  });
+
+  test("a crash right after a correction keeps the task and its progress", async (t) => {
+    const dir = makeDir(t);
+    await runAndKill(dir, "correct-crash", "crash-ready-corrected");
+    const kept = await savedTasks(dir);
+    assert.deepEqual(kept.tasks, ["No, only rows 1-15"]);
+    assert.deepEqual(kept.targets, ["901"]);
+    assert.equal(kept.completed, 10);
+    assert.equal(kept.offerTitle, "Carry on with your last task?");
+  });
+
+  test("a crash during a built-in command never saves it for the AI", async (t) => {
+    const dir = makeDir(t);
+    await runAndKill(dir, "correct-local-crash", "crash-ready-corrected");
+    assert.deepEqual((await savedTasks(dir)).tasks, []);
   });
 
   test("queued work that was starting never moves to another AI by itself", async (t) => {
