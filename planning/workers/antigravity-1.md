@@ -1,19 +1,20 @@
 # Antigravity 1 · Shared CI
 
-Your role is **A** in [asifff113/The-Boss](https://github.com/asifff113/The-Boss). Work on one assigned slice at a time. [All tasks and dependencies](../README.md#all-assignments)
+**Role A** · [Current assignments](../README.md) · [PR inventory](../status.md) · [Merge rules](../merge.md)
 
-## First pickup · [TB-01](../01.md)
+## Current priority · [TB-01](../01.md)
 
-Compare the [main run](https://github.com/asifff113/The-Boss/actions/runs/53133251567) with [PR #14](https://github.com/asifff113/The-Boss/pull/14) and check for newer runs. Reproduce one shared command failure on Node 24. Start with app switching or browser tab selection. Add a regression test and fix only that family. Document unrelated failures. Leave feature branches and voice code untouched.
+Review the changes in [#16](https://github.com/asifff113/The-Boss/pull/16), [#19](https://github.com/asifff113/The-Boss/pull/19) and [#32](https://github.com/asifff113/The-Boss/pull/32), then assemble one TB-01 candidate from current main. Check for an existing combined branch first. Keep the three fixes in separate commits and link the originals. Investigate [the Windows paste assertion](https://github.com/asifff113/The-Boss/actions/runs/53142286582/job/164562538698) at `scripts/smoke-paste.js:75`. Check Linux and macOS command handling and close-up Copy, plus both Linux displays. Keep all existing assertions, platform behavior and approval checks.
+
+Provide a PR targeting main with all three desktop jobs passing **twice on the same revision**, a passing two-screen job and hosted links for each run. Investigate intermittent failures before rerunning. R1 reviews the combined change. After CI lands, revisit [TB-15](../15.md) in [#43](https://github.com/asifff113/The-Boss/pull/43).
 
 ## Each time you start
 
-Open [the current project instructions](https://github.com/asifff113/The-Boss/blob/main/AGENTS.md) and the linked brief on the planning branch. Check [open and merged PRs](https://github.com/asifff113/The-Boss/pulls?q=is%3Apr+sort%3Aupdated-desc), including those without task IDs. Compare the latest SHA with any prior checkpoint. The planning branch is for reading assignments only.
+Read [current main instructions](https://github.com/asifff113/The-Boss/blob/main/AGENTS.md), the relevant brief on `planning/tb-tasks` and the [latest PRs](https://github.com/asifff113/The-Boss/pulls?q=is%3Apr+sort%3Aupdated-desc). Check current heads and checkpoints before starting. The priority above comes first. The longer queue below is a backlog. While shared CI is blocked, finish existing fixes and reviews and hold new feature PRs.
 
-1. Resume your own unfinished slice first. Otherwise take the first ready item in your queue. Check prerequisites in the [task table](../README.md#all-assignments) and [research stages](../37-stages.md). Skip completed work. If another worker is already implementing the same change, review the existing diff or pick another ready item. Do not change another worker’s branch.
-2. For implementation, start from updated main in a clean branch or worktree. Keep the first change small and independently testable. Use the task ID in the branch and PR title, for example `[TB-01]`. When authorized, open a draft PR early to signal ownership. Otherwise return the patch or branch to the owner. Coordinate shared files with C. Do not weaken tests or approval gates.
-3. Use Node 24, synthetic inputs and the checks required by the project instructions. Run real desktop input only on disposable GitHub-hosted runners. No personal desktop input, real microphone, credentials or paid calls. Never merge, publish or install as part of a pickup.
-4. Return the task ID, base and head SHA, branch or PR, changed files, test commands and results, any blockers and the next step. Distinguish proposed, simulated and verified results. If you run out of time, leave the same checkpoint. A review is not a completed implementation.
+Use your existing branch for follow-ups or start an isolated branch from updated main. Check [dependencies](../README.md#all-assignments) and [research stages](../37-stages.md). Preserve other writers’ work. Keep one writer per task. Coordinate shared interfaces before editing. No merging, publishing or installing.
+
+Use Node 24 and synthetic inputs. Run real desktop input only on disposable GitHub-hosted runners. No live microphone, paid calls or personal credentials. Leave a [checkpoint](../README.md#return-this-checkpoint) even when blocked.
 
 ## Work queue
 

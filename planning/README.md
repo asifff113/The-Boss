@@ -1,35 +1,23 @@
 # TB development assignments
 
-## Pick up one assignment
+**Start here on `planning/tb-tasks`.** Open your worker page and follow its current priority. Check [live PRs](https://github.com/asifff113/The-Boss/pulls) before editing. The table is a work queue, not a live report of who is online.
 
-Give each worker its own link below. Use the same role when switching models on a machine. The two Antigravity workers need different numbers. Reviewers inspect changes without editing the implementation. The pages hold the assignment order. Check [live PRs](https://github.com/asifff113/The-Boss/pulls) and the latest checkpoint for progress.
+[All 37 tasks and PRs](status.md) · [Merge rules](merge.md) · [Worker prompt](handoff.md) · [Research stages](37-stages.md) · [PDF research requirements](37.md)
 
-| Worker | Open this page | First task |
-| --- | --- | --- |
-| Antigravity 1 | [A · Shared CI](workers/antigravity-1.md) | TB-01 |
-| Antigravity 2 | [B · Continuous voice](workers/antigravity-2.md) | TB-03 |
-| Puku AI | [P · Research test cases](workers/puku-ai.md) | TB-37A |
-| Claude | [C · Recovery design review](workers/claude.md) | TB-06 review |
-| ChatGPT 1 | [R1 · Independent workflow review](workers/chatgpt-1.md) | TB-02 review |
-| ChatGPT 2 | [R2 · Independent research verification](workers/chatgpt-2.md) | TB-37A review |
+## Current assignments
 
-Read planning files on `planning/tb-tasks`. Start implementation from current `main` in a separate branch. Keep one writer per assignment. Use [the full task table](#all-assignments) to check prerequisites. TB-37 is split across [nine stages](37-stages.md). Never assign the entire research feature to several workers at once.
+| Worker | Role | Next step |
+|---|---|---|
+| [Antigravity 1](workers/antigravity-1.md) | A | Combine [#16](https://github.com/asifff113/The-Boss/pull/16), [#19](https://github.com/asifff113/The-Boss/pull/19) and [#32](https://github.com/asifff113/The-Boss/pull/32) |
+| [Antigravity 2](workers/antigravity-2.md) | B | Verify [#14](https://github.com/asifff113/The-Boss/pull/14) and [#15](https://github.com/asifff113/The-Boss/pull/15) together |
+| [Puku AI](workers/puku-ai.md) | P | Verify [#18](https://github.com/asifff113/The-Boss/pull/18), then [#25](https://github.com/asifff113/The-Boss/pull/25) and [#49](https://github.com/asifff113/The-Boss/pull/49) |
+| [Claude](workers/claude.md) | C | Fix [#35](https://github.com/asifff113/The-Boss/pull/35), then [#21](https://github.com/asifff113/The-Boss/pull/21) and [#26](https://github.com/asifff113/The-Boss/pull/26) |
+| [ChatGPT 1](workers/chatgpt-1.md) | R1 | Review the combined CI candidate |
+| [ChatGPT 2](workers/chatgpt-2.md) | R2 | Check merge readiness and review [#23](https://github.com/asifff113/The-Boss/pull/23) |
 
-**[Copy the first assignments](handoff.md)** · [Research project stages](37-stages.md) · [Full PDF research requirements](37.md) · [Open pull requests](https://github.com/asifff113/The-Boss/pulls)
+**First merge candidate** — one combined TB-01 fix. Continue corrections and independent reviews in parallel. Hold new feature PRs until the combined fix lands and main passes. ChatGPT 2 (R2) is the sole delegated merge coordinator for this batch. No release or installation is included.
 
-The 37 numbered briefs are proposed work. The baseline is [TB 0.9.48 at a60ed52](https://github.com/asifff113/The-Boss/tree/a60ed529bd83658ae7c4b745998601900c0e7c8b). Verify current behavior and PR status before changing anything. The task numbers are stable identifiers, separate from GitHub issue and PR numbers.
-
-## Start here
-
-| Role | First assignment | Deliverable |
-| --- | --- | --- |
-| A · CI and execution | [01](01.md) | Reproduce and correct one failure shared with main. Start with app or browser commands. |
-| B · Desktop and voice | [03](03.md) | Review the existing wake alias PR. Report gaps without duplicating the implementation. |
-| P · Fixtures and isolated features | [37A](37-stages.md) | Produce a synthetic research fixture and independent expected results with no provider calls. |
-| C · Integration and recovery | [06](06.md) | Review the restart PR for ambiguous sends and define the minimal recovery contract. |
-| Independent review | [Review prompt](handoff.md) | Review the exact submitted SHA against the acceptance test. |
-
-The first four assignments have separate scopes. For the next batch, B can finish [02](02.md) after checking the preview author's status. P can take [04](04.md) and [07](07.md) one at a time. C coordinates [05](05.md) and [37B](37-stages.md) after the recovery design. Keep the first real provider separate from the offline end-to-end demo.
+Claude can pick up the [restart findings](TB-06-review-handoff.md) and [task switching findings](TB-05-review-handoff.md) directly here. Use the worker pages for current priorities and the table below for dependencies. GitHub PR numbers and TB task numbers are separate.
 
 ## Coordinate across machines
 
@@ -37,11 +25,11 @@ The first four assignments have separate scopes. For the next batch, B can finis
 2. Use a visible draft PR for work in progress when authorized. Include the task ID in its title, for example `[TB-37A] Add fictional research cases`. Search for that ID before starting. If another worker owns it, switch to review or a different assigned slice. Do not edit someone else's branch.
 3. Agree on the input and output contract before parallel changes. Reserve shared edits to `app/main.js`, IPC, persistence wiring and dependency manifests for one designated integrator at a time. If the model reaches a limit, leave a checkpoint with the exact branch, SHA, files, tests and next step.
 4. Use Node 24, synthetic fixtures and the checks in the repository instructions. Real desktop input belongs only on disposable GitHub-hosted runners. Keep private documents, credentials, microphone data and paid services out of automated tests. Review untrusted changes before running them. Keep existing approvals and checks intact.
-5. A second reviewer verifies each consequential change and compares failures with the base. Test reports must identify the SHA. Separate simulated results from genuine app runs. Do not treat missing, cancelled or skipped checks as passes. The maintainer controls merge, release and installation.
+5. A second reviewer verifies each consequential change and compares failures with the base. Test reports must identify the SHA. Separate simulated results from genuine app runs. Do not treat missing, cancelled or skipped checks as passes. Follow the [merge rules](merge.md). The maintainer retains release and installation decisions.
 
 ## All assignments
 
-The lead is a suggested role. Read the last column as a starting point or a dependency. “Independent” means a separate prototype can start without waiting for the core work. A listed PR may already have changed.
+The lead owns implementation coordination. Read the last column as a starting point or a dependency. “Independent” means a separate prototype can start without waiting for the core work. A listed PR may already have changed.
 
 | Task | Goal | Lead | Start or check first |
 | --- | --- | --- | --- |
