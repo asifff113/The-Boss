@@ -9,8 +9,10 @@ const { translate } = require("../app/i18n");
 function loadBar(options = {}) {
   const elements = new Map();
   const sent = [];
+  const resizes = [];
   const processors = [];
   let emit;
+  let observer = () => {};
   function element(id, children = []) {
     const classes = new Set();
     const attributes = {};
@@ -89,6 +91,9 @@ function loadBar(options = {}) {
     clearInterval,
     performance: { now: () => Date.now() },
     ResizeObserver: class {
+      constructor(fn) {
+        observer = fn;
+      }
       observe() {}
     },
     navigator: {
@@ -125,7 +130,8 @@ function loadBar(options = {}) {
     two: (...buttons) => h(".two", null, ...buttons),
     reason: (error) => error.message,
     sky: {
-      send: (name, ...args) => name !== "resize" && sent.push([name, ...args]),
+      send: (name, ...args) =>
+        name === "resize" ? resizes.push(args) : sent.push([name, ...args]),
       invoke:
         options.invoke ||
         (async (name) =>
@@ -162,6 +168,8 @@ function loadBar(options = {}) {
   return {
     get,
     sent,
+    resizes,
+    triggerResize: () => observer(),
     processors,
     active: () => sandbox.document.activeElement,
     text: (id) => text(get(id)),
@@ -1600,4 +1608,30 @@ test("keep-listening mode uses one control that becomes a square Stop listening 
   assert.equal(get("go").firstChild.id, "mic");
   assert.equal(get("stop").title, "Stop");
   assert.equal(get("stop").firstChild.id, "stop");
+});
+
+test("bar shrinks height immediately and finishes width shrink despite ResizeObserver ticks", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { get, ui, submit, resizes, triggerResize } = loadBar();
+
+  await submit();
+  get("bar").offsetHeight = 71;
+  await ui("partial", "Fill in the greeting");
+  await ui("status", "Looking at your screen");
+  assert.equal(resizes.at(-1)[1], 71);
+  assert.ok(resizes.at(-1)[0] > 240);
+
+  resizes.length = 0;
+  get("bar").offsetHeight = 42;
+  await ui("end", { kind: "note", text: "" });
+  await ui("reset");
+  assert.equal(resizes.at(-1)[1], 42);
+  assert.ok(resizes.at(-1)[0] > 240);
+
+  t.mock.timers.tick(150);
+  triggerResize();
+  t.mock.timers.tick(150);
+  triggerResize();
+  t.mock.timers.tick(150);
+  assert.deepEqual(resizes.at(-1), [240, 42]);
 });

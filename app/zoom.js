@@ -12,8 +12,12 @@ const pauses = require("./pauses");
 
 const zoomInstructions =
   ' If a small target is unclear, inspect it first. Use zoom alone in steps, for example [{"action":"zoom","x":400,"y":300,"w":200,"h":150,"effect":"none"}]. Give the top left and size as whole numbers on the 0–1000 full screen. Keep w and h between 10 and 500 and the rectangle inside the screen. This only reads the screen. At most three close-ups per request.';
-const detailPrompt =
-  "Close-up only. Use 0 to 1000 across this image, starting at its top left. Ignore earlier coordinates. Answer, give ONE action at a point in this image, or wait to return to the full screen. If you click a Copy button here, end the same call with keep and a short name. For a key, a scroll or anything else, wait first. Never guess.";
+const detailPrompt = (platform = process.platform) =>
+  "Close-up only. Use 0 to 1000 across this image, starting at its top left. Ignore earlier coordinates. Answer, give ONE action at a point in this image, or wait to return to the full screen." +
+  (platform === "win32"
+    ? " If you click a Copy button here, end the same call with keep and a short name."
+    : "") +
+  " For a key, a scroll or anything else, wait first. Never guess.";
 const fullPrompt = "Full screen again. Use full-screen coordinates.";
 const outdatedPrompt =
   "That part of the screen changed in the meantime, so there is no close-up. This is the full screen now. Decide again from it without the same close-up. Use full-screen coordinates.";
@@ -22,8 +26,12 @@ const wrongCloseup = {
     "A zoom comes alone in steps, with effect none and whole numbers for x, y, w and h. Keep w and h between 10 and 500, and x + w and y + h at most 1000. To enlarge something in the app itself, use the app's own button or shortcut.",
   nested:
     "This already is a close-up. Act at one point in it, or wait to return to the full screen.",
-  first:
-    "This is a close-up, so nothing but one action at a point in it can run, or a click on a Copy button and then keep. Use wait alone to return to the full screen, and do the rest from there.",
+  first: (platform = process.platform) =>
+    "This is a close-up, so nothing but one action at a point in it can run" +
+    (platform === "win32"
+      ? ", or a click on a Copy button and then keep"
+      : "") +
+    ". Use wait alone to return to the full screen, and do the rest from there.",
   used: "There are no close-ups left for this request. Decide from the full screen.",
 };
 const desktopTool = (client, canZoom = typeof client.zoom === "function") =>
@@ -133,13 +141,17 @@ const placed = [
 ];
 // What a close-up can answer: one action at a point in it. Keeping what a Copy
 // button copied belongs to that click and needs no place.
-const fits = ([step, next, ...rest]) =>
+const fits = ([step, next, ...rest], platform = process.platform) =>
   placed.includes(step.action) &&
   (!next ||
-    (step.action === "click" && next.action === "keep" && !rest.length));
+    (platform === "win32" &&
+      step.action === "click" &&
+      next.action === "keep" &&
+      !rest.length));
 
 class View {
   #client;
+  #platform;
   #source;
   #run;
   #bounds;
@@ -147,6 +159,7 @@ class View {
 
   constructor(client) {
     this.#client = client;
+    this.#platform = client?.platform ?? process.platform;
     this.count = 0;
   }
 
@@ -203,7 +216,7 @@ class View {
       throw Error("Paused · The target changed. Ask again.");
     if (!box && client.zoom) this.#source = frame;
     const prompt = box
-      ? detailPrompt
+      ? detailPrompt(this.#platform)
       : outdated
         ? outdatedPrompt
         : this.region
@@ -237,12 +250,17 @@ class View {
       batch,
       this.#client,
       this.region ? null : this.#run,
+      this.#platform,
     );
     if (!this.region) return { steps: checked };
-    if (!fits(checked)) throw new InvalidCloseup(wrongCloseup.first);
+    if (!fits(checked, this.#platform))
+      throw new InvalidCloseup(wrongCloseup.first(this.#platform));
     const [step, ...keep] = checked;
     return {
-      steps: validate([translate(step, this.region, this.#bounds), ...keep]),
+      steps: validate(
+        [translate(step, this.region, this.#bounds), ...keep],
+        this.#platform,
+      ),
     };
   }
 
