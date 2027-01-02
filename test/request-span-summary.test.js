@@ -1,0 +1,207 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  type,
+  routes,
+  phases,
+  runModes,
+  normalize,
+  summarize,
+} = require("../scripts/request-span-summary");
+const { buildRows } = require("./fixtures/request-spans");
+
+function row(overrides) {
+  return {
+    type,
+    route: "model-request",
+    run: "warm",
+    outcome: "finished",
+    totalMs: 100,
+    userWaitMs: 10,
+    machineWaitMs: 80,
+    costUsd: 0.002,
+    wrongAction: false,
+    transcriptMs: 5,
+    intentMs: 9,
+    firstFeedbackMs: 14,
+    screenMs: 20,
+    verifiedEffectMs: 30,
+    finalResultMs: 100,
+    skipped: [],
+    ...overrides,
+  };
+}
+
+test("a complete row keeps every phase and no skipped marker", () => {
+  const { row: normalized, error } = normalize(row());
+  assert.equal(error, undefined);
+  assert.deepEqual(normalized.skipped, []);
+  for (const phase of phases) assert.equal(normalized[phase], row()[phase]);
+});
+
+test("an unobserved phase must be marked skipped explicitly", () => {
+  const missing = row();
+  delete missing.verifiedEffectMs;
+  assert.deepEqual(normalize(missing), { error: "missing-verifiedEffectMs" });
+  const marked = row({
+    verifiedEffectMs: undefined,
+    skipped: ["verifiedEffectMs"],
+  });
+  const { row: normalized } = normalize(marked);
+  assert.deepEqual(normalized.skipped, ["verifiedEffectMs"]);
+  assert.equal("verifiedEffectMs" in normalized, false);
+});
+
+test("content, unknown routes, run modes and outcomes are rejected", () => {
+  assert.deepEqual(normalize({ ...row(), type: "tb-request-timing" }), {
+    error: "wrong-type",
+  });
+  assert.deepEqual(normalize({ ...row(), route: "shell" }), {
+    error: "unknown-route",
+  });
+  assert.deepEqual(normalize({ ...row(), run: "hot" }), {
+    error: "unknown-run-mode",
+  });
+  assert.deepEqual(normalize({ ...row(), outcome: "sample contents" }), {
+    error: "unknown-outcome",
+  });
+  assert.deepEqual(normalize({ ...row(), skipped: ["sample contents"] }), {
+    error: "unknown-skipped-phase",
+  });
+  assert.deepEqual(normalize(null), { error: "not-an-object" });
+});
+
+test("durations must be finite, non-negative and inside the total", () => {
+  assert.deepEqual(normalize({ ...row(), totalMs: -1 }), {
+    error: "invalid-total",
+  });
+  assert.deepEqual(normalize({ ...row(), screenMs: 500 }), {
+    error: "invalid-screenMs",
+  });
+  assert.deepEqual(normalize({ ...row(), costUsd: -1 }), {
+    error: "invalid-cost",
+  });
+  assert.deepEqual(normalize({ ...row(), userWaitMs: 60, machineWaitMs: 60 }), {
+    error: "wait-exceeds-total",
+  });
+});
+
+test("a local shortcut never needs a screen phase", () => {
+  const local = row({
+    route: "local-command",
+    screenMs: undefined,
+    skipped: ["screenMs"],
+    costUsd: 0,
+    userWaitMs: 0,
+  });
+  const { row: normalized, error } = normalize(local);
+  assert.equal(error, undefined);
+  assert.deepEqual(normalized.skipped, ["screenMs"]);
+  const summary = summarize([local]);
+  assert.equal(summary.routes["local-command"].warm.screenOptional, true);
+  assert.deepEqual(summary.routes["local-command"].warm.skipped, {
+    screenMs: 1,
+  });
+  assert.equal(summary.routes["local-command"].warm.screenMs, undefined);
+});
+
+test("30 paired cold and warm runs per route reach coverage", () => {
+  const summary = summarize(buildRows(30));
+  assert.deepEqual(summary.rejected, {});
+  assert.equal(summary.complete, true);
+  assert.deepEqual(summary.coverage, []);
+  for (const route of routes) {
+    for (const run of runModes) {
+      const bucket = summary.routes[route][run];
+      assert.equal(bucket.samples, 30);
+      assert.equal(typeof bucket.totalMs.p50, "number");
+      assert.equal(typeof bucket.totalMs.p95, "number");
+      assert.equal(typeof bucket.failures, "number");
+      assert.equal(typeof bucket.wrongActions, "number");
+      assert.equal(typeof bucket.costUsd, "number");
+    }
+  }
+});
+
+test("fewer than 30 pairs is reported as incomplete coverage", () => {
+  const summary = summarize(buildRows(5));
+  assert.equal(summary.complete, false);
+  assert.deepEqual(
+    summary.coverage.map((entry) => entry.route).sort(),
+    [...routes].sort(),
+  );
+  for (const entry of summary.coverage) {
+    assert.equal(entry.pairs, 5);
+    assert.equal(entry.required, 30);
+  }
+});
+
+test("rejected rows are counted and never summarized", () => {
+  const rows = [
+    row(),
+    { type, route: "shell" },
+    "sample contents",
+    { ...row(), totalMs: "fast" },
+  ];
+  const summary = summarize(rows);
+  assert.equal(summary.routes["model-request"].warm.samples, 1);
+  assert.deepEqual(summary.rejected, {
+    "unknown-route": 1,
+    "not-an-object": 1,
+    "invalid-total": 1,
+  });
+});
+
+test("median and p95 use the nearest-rank order of the observed values", () => {
+  const rows = [];
+  for (let index = 1; index <= 20; index += 1) {
+    rows.push(
+      row({
+        totalMs: index,
+        finalResultMs: index,
+        transcriptMs: 0,
+        intentMs: 0,
+        firstFeedbackMs: 0,
+        screenMs: 0,
+        verifiedEffectMs: 0,
+        userWaitMs: 0,
+        machineWaitMs: 0,
+      }),
+    );
+  }
+  const bucket = summarize(rows).routes["model-request"].warm;
+  assert.deepEqual(bucket.totalMs, { samples: 20, p50: 10, p95: 19 });
+  assert.equal(bucket.failures, 0);
+  assert.equal(bucket.wrongActions, 0);
+  assert.equal(bucket.costUsd, 0.04);
+});
+
+test("failures and wrong actions are counted per route and run mode", () => {
+  const rows = [
+    row({ outcome: "failed" }),
+    row({ outcome: "stopped", wrongAction: true }),
+    row({ outcome: "finished" }),
+  ];
+  const bucket = summarize(rows).routes["model-request"].warm;
+  assert.equal(bucket.samples, 3);
+  assert.equal(bucket.failures, 2);
+  assert.equal(bucket.wrongActions, 1);
+});
+
+test("user wait and machine wait are summarized separately", () => {
+  const bucket = summarize([
+    row({ userWaitMs: 0, machineWaitMs: 100 }),
+    row({ userWaitMs: 40, machineWaitMs: 50 }),
+  ]).routes["model-request"].warm;
+  assert.deepEqual(bucket.userWaitMs, { samples: 2, p50: 0, p95: 40 });
+  assert.deepEqual(bucket.machineWaitMs, { samples: 2, p50: 50, p95: 100 });
+});
+
+test("a route with no rows is absent and left in coverage", () => {
+  const summary = summarize([row({ route: "preview" })]);
+  assert.equal("workflow-replay" in summary.routes, false);
+  assert.equal(
+    summary.coverage.some((entry) => entry.route === "workflow-replay"),
+    true,
+  );
+});
