@@ -223,6 +223,10 @@ class Agenda {
     this.paused = [];
     this.next = [];
   }
+  // Whether there's a place for this one without dropping another.
+  fits(task) {
+    return this.paused.includes(task) || this.paused.length < most;
+  }
   pause(task) {
     this.paused = this.paused.filter((other) => other !== task);
     task.offered = false;

@@ -916,7 +916,9 @@ function adoptRecoveryIntoAgenda() {
   if (!recovery || recovery.status !== "ok") return false;
   const { active, paused, next } = recovery;
   agenda.paused = [...paused];
-  if (active) agenda.pause(active);
+  // With no place among the paused ones, it stays the current task.
+  if (active && !agenda.fits(active)) underway = active;
+  else if (active) agenda.pause(active);
   agenda.next = [...next];
   recovery = null;
   return true;
@@ -1068,6 +1070,7 @@ function dismissRecovery() {
   if (recovery?.later) {
     const { task } = recovery;
     agenda.paused = agenda.paused.filter((item) => item !== task);
+    if (underway === task) underway = null;
     recovery = null;
     return persistTasks({ active: underway });
   }
@@ -1184,9 +1187,8 @@ async function carryOnRecovery({ pick } = {}) {
   agenda.next = [...next];
   recovery = null;
   if (task.needsCheck) {
-    agenda.pause(task);
-    persistTasks({ active: null });
     rememberRequest(task.text, task);
+    setAside(task);
     request.readOnly = true;
     request.recoveryTask = task;
     return run(inspectUncertain(task.text, task));
@@ -1203,18 +1205,23 @@ function revalidateRecoveredTarget(task) {
   const match = matchTaskWindow(task.target, liveInfo ? [liveInfo] : []);
   return match.status === "matched";
 }
+// Recovered work that waits for a check or a window goes with the paused ones.
+// With no place there, it stays the current task, so that none is dropped.
+function setAside(task) {
+  underway = agenda.fits(task) ? null : task;
+  if (!underway) agenda.pause(task);
+  return persistTasks({ active: underway });
+}
 // The window the person approved isn't in front any more. Keep it with the task
 // and ask, instead of going on in whatever window came forward.
 function askForTarget(task) {
   if (quitting) return;
   task.window = null;
   task.reselect = true;
-  underway = null;
-  agenda.pause(task);
-  persistTasks({ active: null });
+  setAside(task);
   recovery = {
     status: "ok",
-    active: null,
+    active: underway,
     paused: [...agenda.paused],
     next: [...agenda.next],
     task,
@@ -1342,7 +1349,7 @@ async function goBack(task, foregroundOnly = false, settles = false) {
   // asked for first. Find it again, or ask, as the offer after a restart does.
   if (
     windows &&
-    fromAgenda &&
+    (fromAgenda || task === underway) &&
     !busy &&
     !lesson &&
     task.recovered &&
@@ -1351,7 +1358,7 @@ async function goBack(task, foregroundOnly = false, settles = false) {
   ) {
     recovery = {
       status: "ok",
-      active: null,
+      active: fromAgenda ? null : task,
       paused: [...agenda.paused],
       next: [...agenda.next],
       task,
@@ -1395,8 +1402,7 @@ async function goBack(task, foregroundOnly = false, settles = false) {
   persistTasks({ active: task });
   rememberRequest(text, task);
   if (task.needsCheck) {
-    agenda.pause(task);
-    persistTasks({ active: null });
+    setAside(task);
     request.readOnly = true;
     request.recoveryTask = task;
     return run(inspectUncertain(text, task));
@@ -1421,6 +1427,7 @@ function continueLongTask(message) {
     !windows ||
     !busy ||
     !task?.canContinue() ||
+    !agenda.fits(task) ||
     task.connection !== taskConnection() ||
     reviewing() ||
     guard.blocked ||
@@ -3495,16 +3502,18 @@ function finish(message, kind = "done") {
   } else if (request?.recoveryTask) {
     const kept = request.recoveryTask;
     request = undefined;
-    underway = null;
-    agenda.pause(kept);
-    persistTasks({ active: null });
+    setAside(kept);
     if (kind === "done" || kind === "reply") {
       kept.inspected = true;
       end("notice", {
         title: tr("Check your last action first"),
         text: message || tr("TB didn’t repeat the unconfirmed action."),
         left: { label: tr("Drop it"), act: "drop" },
-        right: { label: tr("OK"), act: "dismiss" },
+        // “Dismiss” would end a task that stayed the current one.
+        right: {
+          label: tr("OK"),
+          act: underway ? "recover:defer" : "dismiss",
+        },
       });
     } else {
       end(kind, message);
@@ -6637,12 +6646,18 @@ async function run(input, command) {
       }
       const client = connect();
       waiting = true;
-      // “Look again” only checks the last one.
-      underway = request?.readOnly ? null : (request?.task ?? null);
-      underway?.begin();
-      if (underway) {
-        rememberTaskWindow(underway);
-        if (!leaveQueue(underway)) return;
+      if (request?.readOnly) {
+        // “Look again” only checks the last one. A task being checked keeps
+        // its place as the current one if the paused ones have none.
+        const checked = request.recoveryTask;
+        underway = checked && !agenda.fits(checked) ? checked : null;
+      } else {
+        underway = request?.task ?? null;
+        underway?.begin();
+        if (underway) {
+          rememberTaskWindow(underway);
+          if (!leaveQueue(underway)) return;
+        }
       }
       requestTimings?.mark(token, "providerMs");
       const asking = client.ask(input);
