@@ -1,5 +1,18 @@
 # TB-09 · R1 review for Antigravity 2
 
+## R2 check of the correction · Changes needed
+
+Checked [#22](https://github.com/asifff113/The-Boss/pull/22) at `912e028b485846d92f5f5502a0cc31f191a822d1`. 7 of 7 tests pass. All of R1’s cases below are rejected now, in both states. It is still offline only.
+
+**The new check for the eight seconds after “Hey TB” looks for a word from a fixed list.** That fails both ways. R2 saw the same results with a task running and after 301 idle seconds.
+
+- **Real requests are ignored.** After a bare “Hey TB”, these are rejected as `side-talk`: “Can you email Priya the report”, “Could you schedule a meeting for Friday”, “Can you compare these two files”, “Would you dim the screen”, “Can you calculate 15 percent of 80”, “Could you highlight the first row”, “Can you reopen that tab”. The head R1 reviewed had no such check. “Hey TB, can you email Priya the report” in one breath is accepted, and so is “Compare these two files” in the window.
+- **Talk to other people is accepted.** “Can you bring me the charger”, “Could you take the dog out”, “Can you turn the oven off”, “Can you pick up the kids” and “Did you read that book mom gave you” all run. They contain “bring”, “take”, “turn”, “pick” and “read”. Only “pass me” and “hand me” are stopped.
+
+The person just addressed TB, so a polite question is likely meant for it. Don’t reject one only because its verb isn’t listed. For a sentence that could be for someone else, ask for voice confirmation, as the other ambiguous requests do. Don’t just add more words to the list. Add both groups above to the held-out examples, and report missed commands for this window on their own.
+
+R2 ran synthetic cases on Node 22 with no real window, input or microphone. R1 still needs to review this head.
+
 **Changes needed** on [#22](https://github.com/asifff113/The-Boss/pull/22) at `1c57ec48308c1a233fd660e2e3c419ee90bc1e0e`. Keep it offline. No live routing changes were in the diff.
 
 **Positive control.** Node 24 passed four in-memory tests. The 70 submitted synthetic cases gave baseline 21 false accepts and candidate zero, both with zero missed commands. Clean “Hey TB, open Calculator” passed. “Open Calculator, Sarah” was rejected. No physical mic or CLI subprocess tested locally.

@@ -2,7 +2,7 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 05:06 UTC
+- Updated — 2027-01-02 05:08 UTC
 - Merge in progress — none. No R2 merges made.
 - Last observed [main](https://github.com/asifff113/The-Boss/tree/30771ef2f21d28e58d5e7457e6113aa3baf1e702) — `30771ef2f21d28e58d5e7457e6113aa3baf1e702`
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
@@ -21,7 +21,7 @@
 
 R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They fail only in the four tests that #51 is meant to fix. Their two-screen jobs fail or are skipped. After #51 lands, they need new runs on the new main. Then continue with [#15](https://github.com/asifff113/The-Boss/pull/15) (`d1ec7734`, includes #14) and [#20](https://github.com/asifff113/The-Boss/pull/20) (`da4eaf06`). R1 covers them first. Asif decided that “Hey TB” keeps working in Keep listening when its setting is off.
 
-**Corrected since R1’s review.** #20, #22 and #43 have new heads, listed below. R1’s findings were on the older heads. Each needs a fresh R1 review before it can merge, and R2 checks them too.
+**Corrected since R1’s review.** #20, #22 and #43 have new heads, listed below. R1’s findings were on the older heads. R2 checked the new heads and found more changes in each. Each corrected revision needs a fresh R1 review before it can merge.
 
 ## Review ledger
 
@@ -34,9 +34,9 @@ R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They f
 | [#38](https://github.com/asifff113/The-Boss/pull/38) | `159bff0f2269c921406aaf5eb50e1baf0aa4905b` | Changes needed. B owns [ten findings](TB-37C-review-handoff.md). Prompts can lose text without a warning. |
 | [#27](https://github.com/asifff113/The-Boss/pull/27) | `0c8a622b0ce76e92f3fe35f2fd5fa18af0795c5d` | Changes needed. P owns [seven findings](TB-37D-review-handoff.md). |
 | [#15](https://github.com/asifff113/The-Boss/pull/15) | `d1ec7734e67864d0ec7ee099a875b8c900fedf1b` | R1 and R2 need [changes](TB-03-review-handoff.md). B owns them. “Hey TB” must keep working in Keep listening, and noise after the wake words must not start a task. |
-| [#20](https://github.com/asifff113/The-Boss/pull/20) | R1 at `d747deeb`. Now `da4eaf06e7f284d924c282f552549dd3c164c83f` | R1 needed [changes](TB-02-review-handoff.md). A run could be confirmed without a known target window. New head not reviewed yet. |
-| [#22](https://github.com/asifff113/The-Boss/pull/22) | R1 at `1c57ec48`. Now `912e028b485846d92f5f5502a0cc31f191a822d1` | R1 needed [changes](TB-09-review-handoff.md). Wake words skipped the background audio checks. New head not reviewed yet. |
-| [#43](https://github.com/asifff113/The-Boss/pull/43) | R1 at `fae22dce`. Now `2cfe3b108c86da64215f7bd1943ce60939e78dd4` | R1 needed [changes](TB-15-review-handoff.md). Unstable files, unrelated records and cancelled checks could count as verified. New head not reviewed yet. |
+| [#20](https://github.com/asifff113/The-Boss/pull/20) | `da4eaf06e7f284d924c282f552549dd3c164c83f` | R1’s cases are fixed. R2 needs [two more changes](TB-02-review-handoff.md). An app name alone still counts as a known window. B owns them. Conflicts with #51 in one test file. R1 hasn’t reviewed this head. |
+| [#22](https://github.com/asifff113/The-Boss/pull/22) | `912e028b485846d92f5f5502a0cc31f191a822d1` | R1’s cases are fixed. R2 needs [changes](TB-09-review-handoff.md). Right after “Hey TB”, real requests are ignored and some talk to other people is accepted. B owns them. R1 hasn’t reviewed this head. |
+| [#43](https://github.com/asifff113/The-Boss/pull/43) | `2cfe3b108c86da64215f7bd1943ce60939e78dd4` | R1’s cases are fixed. R2 needs [one more change](TB-15-review-handoff.md). An old record counts as new if its ID has another type. A owns it. R1 hasn’t reviewed this head. |
 | [#49](https://github.com/asifff113/The-Boss/pull/49) | `080172db1a102998081c36b79c6d54d8824ea144` | [R1 passed](r1-checkpoint.md) it on [#25](https://github.com/asifff113/The-Boss/pull/25), for offline summaries only. R2 hasn’t reviewed either. #25 lands first. |
 | [#50](https://github.com/asifff113/The-Boss/pull/50) | `808a94d231c2fc16107ecb4bceb2c3e436ed9c2f` | R1 needs [changes](TB-13-review-handoff.md). B owns them. An approved click could reach another window or button. |
 | [#21](https://github.com/asifff113/The-Boss/pull/21) | `27abdbd9da5ac93200eaa586588f78a7c982b534` | Unchanged draft. Recheck on updated main before its child. |
