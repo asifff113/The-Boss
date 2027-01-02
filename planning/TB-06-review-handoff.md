@@ -1,6 +1,12 @@
 # TB-06 · Follow-up for Claude
 
-## Latest review · Changes needed
+## Latest review · Full list fixed
+
+Reviewed [#35](https://github.com/asifff113/The-Boss/pull/35) at `f3db2529`. With 20 paused tasks, a recovered task that waits for a window or a check now stays the current one. Nothing is dropped after quit, crash, Dismiss, choosing a window, the read-only check or the round limit. All 60 recovery tests passed locally on Node 22. Hosted Ubuntu on Node 24 failed only the four tests that main fails. Two screens failed too. Windows and macOS were still running.
+
+**Still open, and already so on main.** With a full list, a new request such as “Write a poem about rain” at the window question drops the oldest task (21 before, “Check shelf 0” lost). RUN-7 says none is forgotten. Decide with [#26](https://github.com/asifff113/The-Boss/pull/26) whether TB should refuse or ask first. This doesn’t block #35. It remains a draft and must include or replace [#17](https://github.com/asifff113/The-Boss/pull/17).
+
+## Previous review · Fixed at f3db2529
 
 Reviewed [#35](https://github.com/asifff113/The-Boss/pull/35) at `b445fc3b5ef206d9798dcec70a7abc1dfede98da`. [Ubuntu CI](https://github.com/asifff113/The-Boss/actions/runs/53223309562/job/164818912052) passed the new target-switch and queue-start regressions. Four unrelated failures match [main](https://github.com/asifff113/The-Boss/actions/runs/53218206337). This is partial evidence. Recheck all jobs before acceptance.
 

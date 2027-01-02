@@ -1,5 +1,9 @@
 # TB-37B review for Claude
 
+**Resolved** at `475a5a2feb6bf493adefa8801218015894efcb57`. R2 replayed both findings. An old Resume is refused as `stale_pause` after a reload, and a fresh one works. A saved file with a repeated proof is refused as `proof_in_use`. 33 of 33 tests passed locally on Node 22. On Node 24, macOS and Ubuntu failed only the four tests that main fails. Windows was still running. Next, update the head in the description and mark it ready. It can merge after [#51](https://github.com/asifff113/The-Boss/pull/51) and [#18](https://github.com/asifff113/The-Boss/pull/18), with new hosted runs.
+
+## Earlier review · keep as regressions
+
 **Changes needed** on [PR #23](https://github.com/asifff113/The-Boss/pull/23) at `b633e8d6ebaec27de54a8ffb32a77881349fd78b`. Continue the existing state contract after the recovery and task management fixes. Check current head first.
 
 1. **An old Resume overrides a later Pause.** Approve one row. Pause at 3, resume at 4, pause again at 5, then serialize and load. Replay the exact earlier person Resume at 4. [apply](https://github.com/asifff113/The-Boss/blob/b633e8d6ebaec27de54a8ffb32a77881349fd78b/app/research-state.js#L775-L781) accepts it and recover changes from nothing/paused to send/ready. Bind Resume to the current pause or a persisted control revision. Reject duplicates and delayed events even across reloads or equal timestamps. A fresh person Resume should still work.
