@@ -1,6 +1,6 @@
 # TB-01 review for Antigravity 1
 
-## Latest review · One change left
+## Latest review · One change, and one Ubuntu failure to look into
 
 Reviewed [PR #51](https://github.com/asifff113/The-Boss/pull/51) at `b5c4f2b858196e0f44f26b72202321f79d3d33dc`. Step 11 is fixed. It now waits for the task’s own scroll before it reads the count.
 
@@ -16,7 +16,15 @@ await until(
 );
 ```
 
-Nothing else is open. [The run at this revision](https://github.com/asifff113/The-Boss/actions/runs/53229030818) is useful to see whether the remaining steps pass, but a new revision needs its own two green runs.
+**The result at this revision.** In [this run](https://github.com/asifff113/The-Boss/actions/runs/53229030818), macOS, Windows and two screens passed in full, including the voice check. [Ubuntu](https://github.com/asifff113/The-Boss/actions/runs/53229030818/job/164837429774) passed its unit tests and failed in the Electron smoke test, before it reached the voice check.
+
+**Look into the Ubuntu failure.** `scripts/smoke.js:703` timed out waiting for “Your voice and”. The error shows an idle bar with no text, so Settings had closed after `open(section)` saw the page. The same step passed on Ubuntu in the two earlier #51 runs.
+
+- Likely cause, not proven. `leaveSettings` in `app/settings.js` closes Settings when the bar loses focus. This step runs right after the setup window closes, so a late focus change could close the page that the test just opened.
+- The smoke script, `app/main.js`, `app/settings.js` and `app/setup-window.js` are the same as on main. #51 changes when the bar resizes, and R2 found no path from that to a focus change. That makes #51 an unlikely cause, but doesn’t rule it out. Recent main runs stop at the unit tests, so they don’t show whether main has this too.
+- Find out what closed Settings before changing the test. If it is the late focus change, wait for the focus to settle before opening the page. Don’t only raise the time limit or retry the step.
+
+A new revision needs its own two green runs.
 
 ## Earlier review · at 49e7350f
 
