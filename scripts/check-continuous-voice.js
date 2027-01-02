@@ -546,33 +546,49 @@ async function verify() {
     "Expired Hey TV window ignores unaddressed speech",
   );
 
-  // Negative TV cases never wake or submit.
+  // Negative TV cases (including TV conversation and wake+noise/filler) never wake or submit.
   const actionsBeforeNeg = routedActions.length;
-  for (const neg of ["The TV is on", "She said 'Hey TV'", "Hey TVGuide"]) {
+  for (const neg of [
+    "The TV is on",
+    "She said 'Hey TV'",
+    "Hey TVGuide",
+    "Hey TV show was great last night",
+    "Hey TB [noise]",
+    "Hey TV um",
+  ]) {
     await speak(neg);
   }
   assert.equal(
     routedActions.length,
     actionsBeforeNeg,
-    "Negative TV mentions cause zero requests",
+    "Negative TV mentions and wake+noise cause zero requests",
   );
 
-  // Disabling wakeVoice turns off the Hey TV alias completely while keeping mic open.
+  // Per owner decision, in Keep listening mode both "Hey TB" and "Hey TV" stay
+  // available as optional explicit addresses even when wakeVoice is false.
   await run('sky.invoke("set", "wakeVoice", false)');
   await wait(80);
   const actionsBeforeWakeOff = routedActions.length;
   await speak("Hey TV");
-  assert.equal(
-    (await controlState()).goArmed,
-    false,
-    "Hey TV inactive when wakeVoice is false",
+  await until(
+    async () => (await controlState()).goArmed,
+    "Hey TV stays active in Keep listening when wakeVoice is false",
   );
-  await speak("Hey TV, open Calculator");
   assert.equal(
     routedActions.length,
     actionsBeforeWakeOff,
-    "Hey TV inline inactive when wakeVoice is false",
+    "Bare Hey TV with wakeVoice false submits no task",
   );
+  ended.length = 0;
+  await speak("Hey TB, open Chrome");
+  await until(() => ended.length >= 1, "Hey TB inline with wakeVoice false");
+  assert.equal(routedActions.at(-1).kind, "ai");
+  assert.equal(routedActions.at(-1).text, "open Chrome");
+  ended.length = 0;
+  await speak("Hey TV, open TV settings");
+  await until(() => ended.length >= 1, "Hey TV inline with wakeVoice false");
+  assert.equal(routedActions.at(-1).kind, "ai");
+  assert.equal(routedActions.at(-1).text, "open TV settings");
   await run('sky.invoke("set", "wakeVoice", true)');
   await wait(80);
 

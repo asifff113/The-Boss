@@ -53,9 +53,75 @@ test("only a leading, separate Hey TB or Hey TV counts as addressing TB", () => 
     "Hey TVs",
     "Hey TBird",
     "hey, pause",
+    "Hey TV show was great last night",
+    "Hey, TV show was great last night",
+    "Hey TV channel 5 is on",
+    "Hey TV remote is missing",
   ]) {
     assert.equal(wakeCommand(text), undefined, text);
   }
+});
+
+test("WakePhrase rejects noise and filler after removing wake prefix without losing armed window or next command", async () => {
+  let now = 0;
+  const heard = [
+    "Hey TB [noise]",
+    "Hey TV um",
+    "Hey TB, uh...",
+    "Hey TV (cough)",
+    "Hey TB ♪",
+    "Hey TV, [noise] [cough]",
+    "Hey TB, um [noise]",
+    "Hey TV, open TV settings",
+  ];
+  const commands = [];
+  const states = [];
+  const listener = new WakePhrase({
+    transcribe: async () => heard.shift(),
+    command: (text) => commands.push(text),
+    armed: (value) => states.push(value),
+    now: () => now,
+  });
+
+  // Noise/filler after wake prefix produces zero commands and never arms.
+  const totalNoise = heard.length - 1;
+  for (let i = 0; i < totalNoise; i++) {
+    speak(listener);
+    await flush();
+  }
+  assert.deepEqual(commands, []);
+  assert.deepEqual(states, []);
+
+  // Control: real command immediately after still routes cleanly.
+  speak(listener);
+  await flush();
+  assert.deepEqual(commands, ["open TV settings"]);
+
+  // While wake window is already armed, wake+noise must not disarm or lose the following command.
+  const follow = ["Hey TB", "Hey TB [noise]", "Hey TV um", "scroll down"];
+  const followCmds = [];
+  const followStates = [];
+  const listener2 = new WakePhrase({
+    transcribe: async () => follow.shift(),
+    command: (text) => followCmds.push(text),
+    armed: (value) => followStates.push(value),
+    now: () => now,
+  });
+  speak(listener2);
+  await flush();
+  assert.deepEqual(followStates, [true]);
+  speak(listener2);
+  await flush();
+  speak(listener2);
+  await flush();
+  assert.deepEqual(followCmds, []);
+  assert.deepEqual(followStates, [true]);
+  speak(listener2);
+  await flush();
+  assert.deepEqual(followCmds, ["scroll down"]);
+  assert.deepEqual(followStates, [true, false]);
+  listener.reset();
+  listener2.reset();
 });
 
 test("WakePhrase handles Hey TV arming, inline command, repeated phrases, expiry, and negative cases", async () => {
