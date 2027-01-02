@@ -7,8 +7,9 @@
 // look, and it may ask, but it never sends that prompt again.
 const { createHash } = require("node:crypto");
 
-// 2 counts the Pauses. Nothing was ever saved as 1 outside the tests, so 1 is
-// refused instead of guessing which Resume it was waiting for.
+// 2 counts the Pauses, blocks and findings that the person answers. Nothing was
+// ever saved as 1 outside the tests, so 1 is refused instead of guessing which
+// answer it was waiting for.
 const VERSION = 2;
 const LIMITS = {
   bytes: 4 * 1024 * 1024,
@@ -216,6 +217,8 @@ const checkState = record({
             oneOf(["planned", "approved", "submitted", "collected"]),
           ),
           reason: maybe(words(LIMITS.reason)),
+          // How many times it was blocked. An unblock names the last one.
+          blocks: whole(0),
           stale: flag,
           content: checkContent,
           // The attempt this state is about.
@@ -238,12 +241,20 @@ const checkState = record({
             0,
             LIMITS.attempts,
           ),
+          // A finding gets a new number when it says something else than the one
+          // before. An accept names the last one.
           evidence: record({
             observedMode: maybe(
-              record({ value: maybe(oneOf(MODES)), accepted: flag }),
+              record({
+                value: maybe(oneOf(MODES)),
+                finding: whole(1),
+                accepted: flag,
+              }),
             ),
             responseComplete: maybe(record({ value: flag })),
-            briefSatisfied: maybe(record({ value: flag, accepted: flag })),
+            briefSatisfied: maybe(
+              record({ value: flag, finding: whole(1), accepted: flag }),
+            ),
             fileVerified: maybe(
               record({ value: flag, file: maybe(record(stored)) }),
             ),
@@ -326,6 +337,7 @@ function consistent(state, row, rev) {
   const effects = attempts.map((attempt) => attempt.effect);
   if (rev.state === "blocked" ? !rev.resume || !rev.reason : rev.resume)
     return false;
+  if (rev.state === "blocked" && !rev.blocks) return false;
   if (rev.reason && !["blocked", "skipped", "cancelled"].includes(rev.state))
     return false;
   if (active === undefined) return false;
@@ -470,6 +482,7 @@ const newRevision = (revision, content, at) => ({
   changedAt: at,
   resume: null,
   reason: null,
+  blocks: 0,
   stale: false,
   content,
   active: null,
@@ -664,9 +677,12 @@ const handlers = {
       state: "blocked",
       resume: rev.state,
       reason: event.reason,
+      blocks: rev.blocks + 1,
     });
   },
-  unblock({ rev }) {
+  unblock({ rev, event }) {
+    if (whole(1)(event.block, "block")) return "invalid_event";
+    if (event.block !== rev.blocks) return "stale_block";
     Object.assign(rev, { state: rev.resume, resume: null, reason: null });
   },
   intend({ state, row, rev, event }) {
@@ -745,22 +761,29 @@ const handlers = {
     )
       return "not_allowed";
     // The person accepted what was seen then, not whatever is seen later.
-    const accepted =
-      evidence[kind]?.value === value && evidence[kind].accepted === true;
+    const last = evidence[kind];
+    const same = last?.value === value;
     evidence[kind] = {
       value,
       ...(kind === "observedMode" || kind === "briefSatisfied"
-        ? { accepted }
+        ? {
+            finding: same ? last.finding : (last?.finding ?? 0) + 1,
+            accepted: same && last.accepted,
+          }
         : {}),
       ...(kind === "fileVerified" ? { file: event.file ?? null } : {}),
     };
   },
   accept({ rev, event }) {
     const open = { observedMode: modeMatters, briefSatisfied: briefMatters };
-    if (!Object.hasOwn(open, event.kind)) return "invalid_event";
-    if (!rev.evidence[event.kind] || !open[event.kind](rev))
-      return "nothing_to_accept";
-    rev.evidence[event.kind].accepted = true;
+    if (!Object.hasOwn(open, event.kind) || whole(1)(event.finding, "finding"))
+      return "invalid_event";
+    const found = rev.evidence[event.kind];
+    if (!found) return "nothing_to_accept";
+    if (event.finding !== found.finding) return "stale_finding";
+    if (found.accepted) return "duplicate";
+    if (!open[event.kind](rev)) return "nothing_to_accept";
+    found.accepted = true;
   },
   collect({ rev, event }) {
     if (!rev.evidence.responseComplete?.value) return "response_incomplete";

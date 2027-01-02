@@ -79,7 +79,7 @@ Every event has `{ type, projectId, by, at }`, where `by` is `"person"` or `"run
 | `skip` | Person | `reason?` | `planned`, `approved`, `intent_recorded`, `blocked` before sending → `skipped` |
 | `cancel` | Person | `reason?` | Any state except `verified`, `skipped`, `cancelled` → `cancelled` |
 | `block` | Either | `reason` | `planned`, `approved`, `submitted`, `collected` → `blocked` |
-| `unblock` | Person | | `blocked` → where it was |
+| `unblock` | Person | `block` | `blocked` → where it was |
 | `intend` | Either | `attemptId` | `approved` → `intent_recorded` |
 | `dispatch` | Either | `attemptId`, `promptSha256` | `intent_recorded` → `uncertain` |
 | `withdraw` | Either | `attemptId` | `intent_recorded` → `approved`. Only when `dispatch` was not accepted |
@@ -87,7 +87,7 @@ Every event has `{ type, projectId, by, at }`, where `by` is `"person"` or `"run
 | `check` | Either | `attemptId`, `result` | `uncertain` stays. `not_found` or `unavailable` lets TB ask. `failed` is refused and settles nothing |
 | `settle` | Person | `attemptId`, `outcome` | `uncertain` → `submitted` for `sent`. For `not_sent`, → `approved`, or `cancelled` if it was corrected meanwhile. Needs a finished `check` |
 | `observe` | Either | `attemptId`, `kind`, `value`, `file?` | `submitted`, `collected` stay |
-| `accept` | Person | `attemptId`, `kind` | `submitted`, `collected` stay |
+| `accept` | Person | `attemptId`, `kind`, `finding` | `submitted`, `collected` stay |
 | `collect` | Either | `attemptId`, `result: { ref, sha256, bytes }` | `submitted` → `collected` |
 | `verify` | Either | `attemptId` | `collected` → `verified` |
 | `pause` | Either | No row | Stops new sends and adds 1 to `state.pauses`. Reading and local work go on |
@@ -95,7 +95,18 @@ Every event has `{ type, projectId, by, at }`, where `by` is `"person"` or `"run
 
 To stop a project, apply `pause`, then `cancel` to each unfinished revision. Any other pair is refused. `TRANSITIONS` in the module holds the same table.
 
-- **Resume answers one Pause.** Its `pause` is the `state.pauses` that the person was looking at when they chose Resume. Keep that number with the button. Never fill it in from the newest state when the event arrives. A Resume for an earlier Pause is refused as `stale_pause`, and a repeat of one that worked as `duplicate`. The count is saved and `at` is never compared, so this also holds after a reload and when two events have the same time.
+- **An answer names what the person saw.** Three answers can come up more than once, so each carries a number from the saved state:
+
+  | Event | Field | Read it from | Goes up when |
+  | --- | --- | --- | --- |
+  | `resume` | `pause` | `state.pauses` | The project is paused, even if it already was |
+  | `unblock` | `block` | `blocks` of the revision | The revision is blocked |
+  | `accept` | `finding` | `evidence[kind].finding` | `observe` finds something other than last time |
+
+  Take the number when you show the question and keep it with the button. Never fill it in from the newest state when the event arrives. An answer to an earlier one is refused as `stale_pause`, `stale_block` or `stale_finding`. `at` is never compared, so this also holds after a reload and when two events have the same time.
+- **No answer from the person is taken twice.** A repeated `resume` or `accept` is refused as `duplicate`, and a repeated `unblock` as `not_allowed`. The other answers fit only once for the revision or attempt they name.
+- **Seeing the same thing again is not a new finding.** It keeps its number and what was accepted. If something else was seen in between, it’s new and the person is asked again.
+- **A blocked revision can’t be blocked again.** The first reason stays until the person answers it. If the new reason still holds after that, block it again.
 - **Pause is never refused as old or repeated.** Each one counts, also while the project is paused, so a Resume made before it no longer fits. A Pause that arrives late can only stop TB. The person then has to resume again.
 - **Proof** is a `providerReceipt` or a `messageIdentity`. The ID must belong to that one message or job, not to the thread. If it’s over 256 characters, use its hash. A model’s claim, elapsed time and a visible change are refused as `not_proof`.
 - **One proof confirms one attempt.** The same kind and ID can’t appear twice for one `identifier` and `account`, in any row, revision or attempt. It’s refused as `proof_in_use`, by `apply` for a new proof and by `load` and `serialize` for a saved one. Another account or destination may use the same ID.
@@ -108,9 +119,9 @@ To stop a project, apply `pause`, then `cancel` to each unfinished revision. Any
 | Kind | `value` | Who can accept it otherwise |
 | --- | --- | --- |
 | Requested mode | In `content.mode`. It’s never copied to the observed mode | |
-| `observedMode` | The mode that was seen, or `null` if it couldn’t be seen | Person |
+| `observedMode` | The mode that was seen, or `null` if it couldn’t be seen | Person, with its `finding` |
 | `responseComplete` | `true` or `false`. Required for `collect` | Nobody |
-| `briefSatisfied` | `true` or `false` | Person |
+| `briefSatisfied` | `true` or `false` | Person, with its `finding` |
 | `fileVerified` | `true` with `file: { ref, sha256, bytes }`, or `false` | Nobody |
 
 `verify` needs all four. Accepting a different mode keeps what was seen, so a report can still say so. A failed file is exported again from the saved answer. That never sends anything.
@@ -142,9 +153,13 @@ To stop a project, apply `pause`, then `cancel` to each unfinished revision. Any
 
 `reconcile` and `collect` only read or work locally. The runner can use the same answers while it runs.
 
-### State saved by version 1
+### State saved by an earlier draft
 
-`state.version` is now 2. Version 1, the first draft of this contract, had no `pauses` and let one saved proof confirm two attempts. `load` refuses it as `unknown_version` and changes nothing. There is no conversion, because the app has never saved a research project. Events made for version 1 don’t carry over either. A `resume` without `pause` is refused as `invalid_event`.
+`state.version` is now 2. Version 1, the first draft of this contract, had no `pauses`, `blocks` or `finding`, and let one saved proof confirm two attempts. `load` refuses it as `unknown_version` and changes nothing. There is no conversion, because the app has never saved a research project.
+
+`blocks` and `finding` were added to version 2 while it was still in review. A file made by the draft without them is refused as `invalid_field`. It’s never read as if nothing had been blocked or seen.
+
+Events made for version 1 don’t carry over either. A `resume`, `unblock` or `accept` without its number is refused as `invalid_event`.
 
 ## Save before you send
 
@@ -165,7 +180,8 @@ Save every answer from the person before acting on it. Save the answer’s text 
 ## Not covered
 
 - Storing the state, prompts, answers and files, and encrypting them. The loader finds broken or impossible state. It can’t detect an edit that is consistent, or an older file put back.
-- Repeats of other answers from the person. `unblock` doesn’t name the block it answers, and `accept` doesn’t name the value that was seen. An old one that arrives late can lift a later `block` or accept a later value. Until they’re bound like `resume`, the caller must drop an answer that was made on an older view.
+- Whether the number in an answer is the one the person really saw. Only the caller knows that.
+- The order of the runner’s own events. An old `observe` that is applied late replaces a newer one. The runner must apply what it finds in the order it found it, and drop what belongs to an earlier look.
 - Reading PDFs, output formats, changing the order of rows, and adding or removing rows after `create`.
 - Progress shown to the person, adapters, costs, time limits and remote cancelling.
 - The fixture’s `planRevision`, which counts reviews of the whole plan. Compare ledgers by row and row revision.
