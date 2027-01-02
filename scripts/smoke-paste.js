@@ -57,21 +57,22 @@ module.exports = async function testPaste({
     driver.press = async (keys) => pressed.push([keys, await words()]);
     bar.isFocused = () => false;
 
+    const done = () => check('!busy && mode === "done" && said === "Done"');
     const long = "A long prompt for deep research. ".repeat(8).trim();
     await send("type " + long);
-    await check('!busy && mode !== "working"');
+    await done();
     assert.deepEqual(pressed, [["ctrl+v", long]]);
     assert.equal(typed, "");
     assert.equal(await words(), own, "The clipboard was not put back");
     // A short text needs no clipboard.
     await send("type hello");
-    await check('!busy && mode !== "working"');
+    await done();
     assert.equal(typed, "hello");
     // Nor does any text if what's there can't be saved.
     typed = "";
     locked = true;
     await send("type " + long);
-    await check('!busy && mode !== "working"');
+    await done();
     assert.equal(typed, long);
     assert.equal(pressed.length, 1);
     locked = false;
