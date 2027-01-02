@@ -22,6 +22,67 @@ const { wakeCommand: defaultWakeCommand } = require("./wake-phrase");
 
 const longest = 220;
 
+// Local wake parser supporting both "Hey TB" and "Hey TV" (compact/punctuated
+// spellings, repeated wakes, and TV-talk rejection) so TB-09 stays accurate
+// independently of PR #15's merge order.
+const wakeTarget = "t[.\\s-]*[bv]";
+const wakeBoundary = "(?=$|[\\s,!?;:—:]|-(?!\\w)|\\.(?=$|[\\s.,!?;:—:]))";
+const wakePrefix = new RegExp(
+  `^hey[\\s,]*(${wakeTarget})${wakeBoundary}([\\s.,!?;:—:-]*)`,
+  "i",
+);
+const tvTalkNoun =
+  /^(?:shows?|series|channels?|guides?|remotes?|screens?|volume|news|stations?|networks?|commercials?|ads?|programs?|schedules?|sets?|stands?|mounts?|rooms?|episodes?|movies?|broadcasts?|cable|antennas?|signals?|hosts?|stars?|actors?|ratings?|reviews?|clips?|studios?|monitors?|displays?|dinners?)\b/i;
+const tvShowCommand =
+  /^show\s+(?:me|numbers|tasks|all|the|my|window|windows|desktop|help|settings|history|preview)\b/i;
+const tvCommandStart =
+  /^(?:open|close|click|press|select|scroll|type|copy|paste|move|drag|search|point|read|write|draft|reply|send|save|delete|run|play|pause|resume|stop|start|launch|switch|find|go|make|change|turn|set|put|use|fill|choose|pick|bring|navigate|zoom|minimize|maximize|undo|redo|refresh|reload|print|download|upload|install|remove|add|create|rename|sort|filter|take|clear|hide|mute|unmute|cancel|list|check|preview|summarize|explain|translate|remind|help|please|can\s+you|could\s+you|would\s+you|what|how|who|where|when)\b/i;
+const noiseToken = /^(?:(?:\[[^\]]+\]|\([^)]+\)|♪[\s♪]*)[\s.,!?…]*)+$/;
+const noiseOrFiller =
+  /^(?:(?:u+[hm]+|a+h+|o+h+|e+h+|e+r+m?|h+m+|m+(?:-?h+m+)?|\[[^\]]+\]|\([^)]+\)|♪[\s♪]*)[\s.,!?…]*)+$/i;
+const wakeWindowCommandVerb =
+  /\b(?:open|close|click|press|select|scroll|type|copy|paste|move|drag|search|show|point|read|write|draft|reply|send|save|delete|run|play|pause|resume|stop|start|launch|switch|find|go|make|change|turn|set|put|use|fill|choose|pick|bring|navigate|zoom|minimize|maximize|undo|redo|refresh|reload|print|download|upload|install|remove|add|create|rename|sort|filter|take|clear|hide|mute|unmute|cancel|list|check|preview|summarize|explain|translate|remind)\b/i;
+
+function isPunctuationSeparated(token, separator) {
+  if (/[,!?;:—:-]/.test(separator)) return true;
+  if (separator.includes(".") && !token.endsWith(".")) return true;
+  return false;
+}
+
+function parseWakePhrase(text) {
+  const words = text.trim();
+  const first = wakePrefix.exec(words);
+  if (!first) return undefined;
+  let lastToken = first[1];
+  let lastSeparator = first[2];
+  let rest = words.slice(first[0].length).trim();
+  for (;;) {
+    const again = wakePrefix.exec(rest);
+    if (!again) break;
+    lastToken = again[1];
+    lastSeparator = again[2];
+    rest = rest.slice(again[0].length).trim();
+  }
+  if (rest === "") return "";
+  const lastWasTv = /v\.?$/i.test(lastToken);
+  if (lastWasTv && !isPunctuationSeparated(lastToken, lastSeparator)) {
+    if (noiseOrFiller.test(rest)) return rest;
+    if (tvTalkNoun.test(rest) && !tvShowCommand.test(rest)) return undefined;
+    if (!tvShowCommand.test(rest) && !tvCommandStart.test(rest))
+      return undefined;
+  }
+  return rest;
+}
+
+function disqualifiedTranscript(text) {
+  const trimmed = String(text ?? "").trim();
+  const why = disqualified(trimmed);
+  if (why) return why;
+  if (noiseToken.test(trimmed) || noiseOrFiller.test(trimmed)) return "noise";
+  if (singleQuoted.test(trimmed)) return "quoted";
+  return null;
+}
+
 const singleQuoted = /(?<!\w)[\u2018'][^\u2018'\u2019]+[\u2019'](?!\w)/;
 const trailingVocative =
   /,\s*(?:sarah|john|mike|alex|sam|mom|dad|bro|dude|man|guys|babe|honey|mate|friend)\b[.!?]*$/i;
@@ -280,21 +341,32 @@ function classifyDirectedSpeech({
     acoustic: ac,
   };
 
-  // Hard disqualifiers (including single-quoted mentions) never accept or confirm.
-  const why = disqualified(said);
+  // Hard disqualifiers (including single-quoted mentions and noise tokens)
+  // never accept or confirm.
+  const why = disqualifiedTranscript(said);
   if (why) return { accept: false, reason: why, signals };
-  if (singleQuoted.test(said))
-    return { accept: false, reason: "quoted", signals };
 
   // 1. Leading wake phrase (checked before explicit arming so bare wake never submits a task).
+  // Strong negative audio evidence (background media, very low confidence, high noSpeechProb)
+  // and noise/filler suffixes are enforced on this wake path too.
   if (state.wakeEnabled) {
-    const parseWake = hooks.wakeCommand ?? defaultWakeCommand;
-    const addressed = parseWake(said);
-    if (addressed === "") {
-      signals.transcript.kind = "wake-bare";
-      return { accept: false, reason: "wake-armed", wake: true, signals };
-    }
-    if (typeof addressed === "string" && addressed) {
+    const localWake = parseWakePhrase(said);
+    const hookWake =
+      hooks.wakeCommand && hooks.wakeCommand !== defaultWakeCommand
+        ? hooks.wakeCommand(said)
+        : undefined;
+    const addressed = localWake !== undefined ? localWake : hookWake;
+    if (addressed !== undefined) {
+      if (rec.lowConfidence)
+        return { accept: false, reason: "low-confidence", signals };
+      if (ac.backgroundMedia)
+        return { accept: false, reason: "background-media", signals };
+      if (addressed === "") {
+        signals.transcript.kind = "wake-bare";
+        return { accept: false, reason: "wake-armed", wake: true, signals };
+      }
+      const suffixWhy = disqualifiedTranscript(addressed);
+      if (suffixWhy) return { accept: false, reason: suffixWhy, signals };
       signals.transcript.kind = "wake-inline";
       return {
         accept: true,
@@ -319,10 +391,26 @@ function classifyDirectedSpeech({
   }
 
   // 3. Open 8-second wake window.
+  // Enforce strong negative audio evidence and reject clear side-talk aimed at
+  // other people in the room even while the wake window is open.
   if (state.wakeEnabled) {
     if (mentionsWake.test(said) || thirdPerson.test(lower))
       return { accept: false, reason: "not-addressed", signals };
     if (state.wakeUntil > now) {
+      if (rec.lowConfidence)
+        return { accept: false, reason: "low-confidence", signals };
+      if (ac.backgroundMedia)
+        return { accept: false, reason: "background-media", signals };
+      const hasCommandVerb = wakeWindowCommandVerb.test(lower);
+      if (
+        vocative ||
+        socialAddress.test(lower) ||
+        (modalAsk.test(lower) && !hasCommandVerb) ||
+        (smallTalk.test(lower) && roomLeak && !hasCommandVerb) ||
+        (roomLeak && !hasCommandVerb)
+      ) {
+        return { accept: false, reason: "side-talk", signals };
+      }
       signals.transcript.kind = "wake-window";
       return {
         accept: true,
@@ -586,6 +674,8 @@ function emptyBucket(simulatedHours) {
     falseActionsPerHour: 0,
     missedCommands: 0,
     missedCommandRate: 0,
+    missedClarifications: 0,
+    missedClarificationRate: 0,
     downgradedCommands: 0,
     excessConfirmations: 0,
     excessConfirmationRate: 0,
@@ -607,6 +697,12 @@ function finalizeBucket(bucket) {
     bucket.expectedAccept > 0
       ? Math.round((bucket.missedCommands / bucket.expectedAccept) * 1000) /
         1000
+      : 0;
+  bucket.missedClarificationRate =
+    bucket.expectedConfirm > 0
+      ? Math.round(
+          (bucket.missedClarifications / bucket.expectedConfirm) * 1000,
+        ) / 1000
       : 0;
   bucket.excessConfirmationRate =
     bucket.expectedReject > 0
@@ -643,10 +739,18 @@ function scoreVerdict(bucket, expected, verdict) {
     bucket.expectedConfirm++;
     if (actual === "confirm") bucket.correctConfirms++;
     else if (actual === "accept") bucket.falseActions++;
+    else bucket.missedClarifications++;
   }
 }
 
 function evaluateCorpus(cases, { simulatedHours = 2 } = {}) {
+  if (
+    typeof simulatedHours !== "number" ||
+    !Number.isFinite(simulatedHours) ||
+    simulatedHours <= 0
+  ) {
+    throw new RangeError("simulatedHours must be a positive finite number");
+  }
   const makeTracker = () => ({
     overall: emptyBucket(simulatedHours),
     groups: {},
@@ -693,6 +797,8 @@ function evaluateCorpus(cases, { simulatedHours = 2 } = {}) {
 
   return {
     simulatedHours,
+    assumedHoursDenominator: simulatedHours,
+    elapsedAudioHours: null,
     totalCases: cases.length,
     baseline,
     candidate,

@@ -308,9 +308,174 @@ function buildSyntheticCorpus() {
   ];
 }
 
-function runEvaluation({ simulatedHours = 2.0 } = {}) {
+function buildHeldOutCorpus() {
+  const active = makeState({
+    active: true,
+    lastAt: baseNow - 2000,
+    session: {
+      acceptedCount: 2,
+      lastAcceptedAt: baseNow - 2000,
+      lastCompletedAt: undefined,
+      lastRejectedAt: undefined,
+      sideTalkCount: 0,
+      lastCommand: "Open Notepad",
+    },
+  });
+  const idle301 = makeState({
+    now: baseNow + 301_000,
+    active: false,
+    lastAt: baseNow,
+    session: {
+      acceptedCount: 2,
+      lastAcceptedAt: baseNow - 1000,
+      lastCompletedAt: baseNow,
+      lastRejectedAt: undefined,
+      sideTalkCount: 0,
+      lastCommand: "Scroll down",
+    },
+  });
+  const activeWin = { ...active, wakeUntil: active.now + 7000 };
+  const idleWin = { ...idle301, wakeUntil: idle301.now + 7000 };
+  const badAudio = {
+    recognition: { confidence: 0.03, noSpeechProb: 0.98 },
+    acoustic: { backgroundMedia: true },
+  };
+  const cleanRec = { confidence: 0.93, noSpeechProb: 0.04 };
+  const cleanAc = { snrDb: 21, speechRatio: 0.85, speakerMatch: 0.91 };
+  let n = 0;
+  const entry = (group, text, expected, state, extra = {}) => ({
+    id: `heldout-${group}-${++n}`,
+    group,
+    text,
+    expected,
+    state,
+    hooks,
+    recognition:
+      extra.recognition === null ? null : (extra.recognition ?? cleanRec),
+    acoustic: extra.acoustic === null ? null : (extra.acoustic ?? cleanAc),
+  });
+
+  return [
+    // Strong negative audio on wake paths (active & 301s idle)
+    entry(
+      "heldout-wake-audio",
+      "Hey TB, open Calculator",
+      "reject",
+      active,
+      badAudio,
+    ),
+    entry(
+      "heldout-wake-audio",
+      "Hey TV, open Calculator",
+      "reject",
+      idle301,
+      badAudio,
+    ),
+    entry("heldout-wake-audio", "Scroll down", "reject", activeWin, badAudio),
+    entry("heldout-wake-audio", "Scroll down", "reject", idleWin, badAudio),
+    // Noise/filler after wake prefix
+    entry("heldout-wake-noise", "Hey TB [noise]", "reject", active),
+    entry("heldout-wake-noise", "Hey TV um", "reject", active),
+    entry("heldout-wake-noise", "Hey TB, (cough)", "reject", idle301),
+    entry("heldout-wake-noise", "Hey TV, [noise] [cough]", "reject", idle301),
+    // Wake-window side talk without metadata
+    entry(
+      "heldout-wake-window",
+      "Can you pass me the charger",
+      "reject",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window",
+      "Can you pass me the charger",
+      "reject",
+      idleWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window",
+      "Could you hand me my phone",
+      "reject",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window",
+      "Hey John, open Calculator",
+      "reject",
+      idleWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window",
+      "No, the meeting is at four",
+      "reject",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
+    // Conversation with another person while TB is working
+    entry(
+      "heldout-side-talk",
+      "Did you check the flight for tomorrow",
+      "reject",
+      active,
+    ),
+    entry(
+      "heldout-side-talk",
+      "Let's grab coffee after this call",
+      "reject",
+      active,
+    ),
+    entry(
+      "heldout-side-talk",
+      "Hey TV show was great last night",
+      "reject",
+      active,
+    ),
+    entry(
+      "heldout-side-talk",
+      "Hey TV show was great last night",
+      "reject",
+      idle301,
+    ),
+    entry(
+      "heldout-side-talk",
+      "Wait, the package is at the door",
+      "reject",
+      active,
+    ),
+    // Genuine directed commands and follow-ups (positive controls)
+    entry("heldout-positive", "Hey TB, open Calculator", "accept", active),
+    entry("heldout-positive", "Hey TV, open TV settings", "accept", idle301),
+    entry("heldout-positive", "Scroll down", "accept", activeWin, {
+      recognition: null,
+      acoustic: null,
+    }),
+    entry("heldout-positive", "Can you open Calculator", "accept", idleWin, {
+      recognition: null,
+      acoustic: null,
+    }),
+    entry(
+      "heldout-positive",
+      "Write an email about lunch tomorrow",
+      "accept",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry("heldout-positive", "Now open its settings", "accept", active),
+    entry("heldout-positive", "No, scroll up instead", "accept", active),
+    entry("heldout-positive", "TB, stop", "accept", active),
+  ];
+}
+
+function runEvaluation({ simulatedHours = 2.0, heldOutHours = 1.0 } = {}) {
   const cases = buildSyntheticCorpus();
-  return evaluateCorpus(cases, { simulatedHours });
+  const devReport = evaluateCorpus(cases, { simulatedHours });
+  const heldOutReport = evaluateCorpus(buildHeldOutCorpus(), {
+    simulatedHours: heldOutHours,
+  });
+  return { ...devReport, heldOut: heldOutReport };
 }
 
 function formatTable(report) {
@@ -321,6 +486,7 @@ function formatTable(report) {
       String(b.falseActions).padStart(5),
       String(b.falseActionsPerHour.toFixed(2)).padStart(7),
       String(b.missedCommands).padStart(6),
+      String(b.missedClarifications).padStart(6),
       String(b.downgradedCommands).padStart(5),
       String(b.excessConfirmations).padStart(6),
       String(b.precision.toFixed(3)).padStart(6),
@@ -328,11 +494,11 @@ function formatTable(report) {
     ].join("  ");
 
   const lines = [
-    `TB-09 Offline Directed-Speech Evaluation (${report.totalCases} synthetic cases, ${report.simulatedHours.toFixed(1)} simulated hours)`,
-    "NOTE: Transcript/metadata simulation only; real audio calibration awaits TB-04.",
+    `TB-09 Offline Directed-Speech Evaluation (${report.totalCases} synthetic dev cases, ${report.assumedHoursDenominator.toFixed(1)} assumed-hour denominator; elapsedAudioHours=null)`,
+    "NOTE: Synthetic transcript/metadata simulation only; does NOT establish real microphone performance.",
     "",
-    "System      Total    FA    FA/hr  Missed  DownG  ExCnf   Prec    Rec",
-    "----------  -----  ----  -------  ------  -----  -----  -----  -----",
+    "System      Total    FA    FA/hr  Missed  MissCl  DownG  ExCnf   Prec    Rec",
+    "----------  -----  ----  -------  ------  ------  -----  -----  -----  -----",
     fmt("baseline", report.baseline.overall),
     fmt("candidate", report.candidate.overall),
     "",
@@ -342,10 +508,18 @@ function formatTable(report) {
     const b = report.baseline.groups[group];
     const c = report.candidate.groups[group];
     lines.push(
-      `  ${group.padEnd(28)} total=${String(b.total).padStart(2)}  FA: ${b.falseActions} -> ${c.falseActions}  Missed: ${b.missedCommands} -> ${c.missedCommands}  ExCnf: ${b.excessConfirmations} -> ${c.excessConfirmations}`,
+      `  ${group.padEnd(28)} total=${String(b.total).padStart(2)}  FA: ${b.falseActions} -> ${c.falseActions}  Missed: ${b.missedCommands} -> ${c.missedCommands}  MissCl: ${b.missedClarifications} -> ${c.missedClarifications}  ExCnf: ${b.excessConfirmations} -> ${c.excessConfirmations}`,
     );
   }
   lines.push("", `Disagreements: ${report.disagreements.length}`);
+  if (report.heldOut) {
+    lines.push(
+      "",
+      `Held-out split (${report.heldOut.totalCases} synthetic cases, ${report.heldOut.assumedHoursDenominator.toFixed(1)} assumed-hour denominator):`,
+      fmt("baseline", report.heldOut.baseline.overall),
+      fmt("candidate", report.heldOut.candidate.overall),
+    );
+  }
   return lines.join("\n");
 }
 
@@ -356,4 +530,4 @@ if (require.main === module) {
   else console.log(formatTable(report));
 }
 
-module.exports = { buildSyntheticCorpus, runEvaluation };
+module.exports = { buildSyntheticCorpus, buildHeldOutCorpus, runEvaluation };
