@@ -487,10 +487,63 @@ test("leading wake phrase runs before explicit arming on the first utterance", (
     );
   }
 
-  // Disabled wake never arms even when explicitly armed or in an established session.
-  const wakeOffArmed = { wakeEnabled: false, armedUntil: now + 20000 };
-  const wakeOffBare = run("Hey TV", wakeOffArmed);
-  assert.notEqual(wakeOffBare.wake, true);
+  // Disabled wake never arms or submits bare/repeated/inline wakes or incidental mentions,
+  // even when explicitly armed or in an established session; manual commands still route.
+  const wakeOffArmed = {
+    wakeEnabled: false,
+    armedUntil: now + 20000,
+    wakeFree: true,
+    active: false,
+  };
+  for (const text of [
+    "Hey TV",
+    "Hey TB",
+    "HeyTB",
+    "HeyTV",
+    "Hey, T.B.",
+    "Hey, T.V.",
+    "Hey TB, Hey TV",
+    "Hey TV, Hey TB",
+    "Hey TV, open TV settings",
+    "Hey TB, open Calculator",
+    "I told him Hey TV open calculator",
+    "She said 'Hey TV'",
+    "um",
+    "",
+    "...",
+    "[BLANK_AUDIO]",
+    "(background noise)",
+    "♪",
+  ]) {
+    const verdict = run(text, wakeOffArmed);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+    assert.notEqual(verdict.confirm, true, text);
+  }
+  assert.deepEqual(run("Open Calculator", wakeOffArmed), {
+    accept: true,
+    method: "explicit",
+    text: "Open Calculator",
+    reason: "armed",
+  });
+
+  // Incidental wake mentions and recognizer noise tokens are rejected even while explicitly armed.
+  for (const text of [
+    "I told him Hey TV open calculator",
+    "I told him HeyTB open calculator",
+    "I told him hey TB open calculator",
+    "[BLANK_AUDIO]",
+    "(background noise)",
+    "♪",
+    "um",
+    "",
+    "...",
+  ]) {
+    const verdict = run(text, firstTurn);
+    assert.equal(verdict.accept, false, text);
+    assert.notEqual(verdict.wake, true, text);
+    assert.notEqual(verdict.confirm, true, text);
+  }
 
   const wakeOffEstablished = {
     wakeEnabled: false,

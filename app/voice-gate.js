@@ -52,6 +52,7 @@ const sessionWindow = 5 * 60 * 1000;
 const longest = 220;
 const filler =
   /^(?:(?:u+[hm]+|a+h+|o+h+|e+h+|e+r+m?|h+m+|m+(?:-?h+m+)?)[\s.,!?…]*)+$/i;
+const noiseToken = /^(?:\[[^\]]+\]|\([^)]+\)|♪[\s♪]*)$/;
 
 const plain = (text) =>
   text
@@ -393,6 +394,7 @@ function disqualified(text) {
   const said = plain(text);
   if (!said) return "empty";
   if (filler.test(text.trim())) return "filler";
+  if (noiseToken.test(text.trim())) return "noise";
   if (quoted.test(text)) return "quoted";
   if (overlap.test(text)) return "overlap";
   return null;
@@ -414,15 +416,21 @@ function gate({ text, state, hooks = {} }) {
 
   // Leading wake phrases run before explicit arming so a bare wake right
   // after clicking the mic arms the eight-second window instead of submitting
-  // a task, and an inline wake strips its prefix while preserving the rest.
-  if (state.wakeEnabled) {
-    const parseWake = hooks.wakeCommand ?? defaultWakeCommand;
-    const addressed = parseWake(said);
-    if (addressed === "")
+  // a task, an inline wake strips its prefix while preserving the rest, and
+  // disabled wake never lets a bare/repeated/inline wake slip into explicit
+  // arming as a literal command.
+  const parseWake = hooks.wakeCommand ?? defaultWakeCommand;
+  const leadingWake = parseWake(said);
+  if (leadingWake !== undefined) {
+    if (!state.wakeEnabled) return { accept: false, reason: "not-addressed" };
+    if (leadingWake === "")
       return { accept: false, reason: "wake-armed", wake: true };
-    if (typeof addressed === "string" && addressed)
-      return { accept: true, method: "wake", text: addressed, reason: "wake" };
+    return { accept: true, method: "wake", text: leadingWake, reason: "wake" };
   }
+
+  // Incidental wake mentions inside a sentence never act, even during explicit arming.
+  if (mentionsWake.test(said))
+    return { accept: false, reason: "not-addressed" };
 
   // 1. Explicit arming or a held button. One utterance, then it is spent.
   if (state.armedUntil > now)
@@ -431,7 +439,7 @@ function gate({ text, state, hooks = {} }) {
   // 2. The eight-second wake window after a bare wake phrase.
   if (state.wakeEnabled) {
     // The phrase inside a sentence is somebody talking about it.
-    if (mentionsWake.test(said) || thirdPerson.test(lower))
+    if (thirdPerson.test(lower))
       return { accept: false, reason: "not-addressed" };
     if (state.wakeUntil > now)
       return {

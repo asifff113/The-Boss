@@ -217,6 +217,56 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
         for (const action of actions) underway.verify(action);
         if (pending) underway.dispatch("press", "send");
       };
+      if (fakeBar.options.persistentHarness) {
+        const submitted = [];
+        const realSubmit = submitRequest;
+        submitRequest = (text) => {
+          submitted.push(text);
+        };
+        fakeBar.persistent = {
+          reset({
+            wakeEnabled = false,
+            wakeFree = true,
+            active = false,
+            armedUntil = 0,
+            wakeUntil = 0,
+          } = {}) {
+            clearWakeWindow();
+            clearPersistentConfirm(true);
+            config = {
+              ...config,
+              wakeVoice: wakeEnabled,
+              wakeFree,
+            };
+            busy = active;
+            persistentQuestion = null;
+            persistentConfirm = null;
+            persistentSession = freshPersistentSession();
+            persistentFailures = 0;
+            const id = persistentMic.start(epoch);
+            persistentArmed = armedUntil;
+            persistentWakeUntil = wakeUntil;
+            submitted.length = 0;
+            return id;
+          },
+          hear(text, session = persistentMic.id) {
+            return hearPersistent({ text, session });
+          },
+          state() {
+            return {
+              submitted: [...submitted],
+              wakeUntil: persistentWakeUntil,
+              armedUntil: persistentArmed,
+              micOpen: persistentMic.open,
+              busy,
+            };
+          },
+          end() {
+            submitRequest = realSubmit;
+            endPersistent();
+          },
+        };
+      }
       fakeBar.uncertain = () => {
         guard.unverified = true;
         guard.reason = "scroll";
@@ -2277,4 +2327,109 @@ test("spoken words manage the work like typed ones", async (t) => {
   asked.at(-1).finish("Drawn");
   await soon();
   assert.equal(asked.at(-1).text, "tell me a joke");
+});
+
+test("hearPersistent rejects disabled bare wakes and incidental mentions during initial arming while preserving manual commands and wake sequences", (t) => {
+  const realNow = Date.now;
+  let clock = 1000;
+  Date.now = () => clock;
+  t.after(() => {
+    Date.now = realNow;
+  });
+
+  const { Client } = assistant();
+  const command = loadCommand(t, Client, {}, () => ({ x: 0, y: 0 }), {
+    config: { wakeVoice: false, wakeFree: true },
+    persistentHarness: true,
+  });
+  const p = command.bar.persistent;
+  t.after(() => p.end());
+
+  // Wake listening disabled with initial explicit arming (now=1000, armedUntil=21000).
+  for (const text of [
+    "Hey TV",
+    "Hey TB",
+    "Hey TB, Hey TV",
+    "Hey TV, open TV settings",
+    "I told him Hey TV open calculator",
+    "She said 'Hey TV'",
+    "um",
+    "[BLANK_AUDIO]",
+  ]) {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: false,
+      armedUntil: 21000,
+    });
+    p.hear(text, id);
+    const st = p.state();
+    assert.deepEqual(st.submitted, [], `wake off should reject: ${text}`);
+    assert.equal(st.wakeUntil, 0, `wake off must not open window: ${text}`);
+  }
+
+  // Control: manual command still submits once with wake listening disabled.
+  {
+    const id = p.reset({
+      wakeEnabled: false,
+      wakeFree: true,
+      active: false,
+      armedUntil: 21000,
+    });
+    p.hear("Open Calculator", id);
+    const st = p.state();
+    assert.deepEqual(st.submitted, ["Open Calculator"]);
+    assert.equal(st.armedUntil, 0);
+    assert.equal(st.wakeUntil, 0);
+  }
+
+  // Wake listening enabled with initial explicit arming.
+  for (const bare of ["Hey TB", "Hey TV", "Hey TB, Hey TV"]) {
+    const id = p.reset({
+      wakeEnabled: true,
+      wakeFree: true,
+      active: false,
+      armedUntil: 21000,
+    });
+    p.hear(bare, id);
+    const armed = p.state();
+    assert.deepEqual(armed.submitted, [], `bare wake submits nothing: ${bare}`);
+    assert.equal(armed.wakeUntil, clock + 8000, bare);
+    assert.equal(armed.armedUntil, 0, bare);
+    // One follow-up command inside the 8s window consumes wake window cleanly.
+    p.hear("Open Calculator", id);
+    const after = p.state();
+    assert.deepEqual(after.submitted, ["Open Calculator"], bare);
+    assert.equal(after.armedUntil, 0, bare);
+    assert.equal(after.wakeUntil, 0, bare);
+  }
+
+  // Inline wake strips prefix and clears both timers.
+  {
+    const id = p.reset({
+      wakeEnabled: true,
+      wakeFree: true,
+      active: false,
+      armedUntil: 21000,
+    });
+    p.hear("Hey TV, open TV settings", id);
+    const st = p.state();
+    assert.deepEqual(st.submitted, ["open TV settings"]);
+    assert.equal(st.armedUntil, 0);
+    assert.equal(st.wakeUntil, 0);
+  }
+
+  // Incidental mention with wake enabled and initial arming submits nothing.
+  {
+    const id = p.reset({
+      wakeEnabled: true,
+      wakeFree: true,
+      active: false,
+      armedUntil: 21000,
+    });
+    p.hear("I told him Hey TV open calculator", id);
+    const st = p.state();
+    assert.deepEqual(st.submitted, []);
+    assert.equal(st.wakeUntil, 0);
+  }
 });
