@@ -506,10 +506,12 @@ async function verify() {
   slowActionGate = new Promise((resolve) => {
     releaseTask = resolve;
   });
+  const actionsBeforeCancel = routedActions.length;
   await speak("Scroll down");
   await until(
-    async () => (await controlState()).busy,
-    "busy before task cancel",
+    async () =>
+      (await controlState()).busy && routedActions.length > actionsBeforeCancel,
+    "scroll under way before task cancel",
   );
   await run('$("stop").click()');
   releaseTask();
