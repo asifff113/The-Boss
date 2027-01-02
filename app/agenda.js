@@ -40,6 +40,17 @@ class Task {
     // Whether the person was shown a read-only check of them since.
     this.inspected = false;
   }
+  // Saved for its turn, but nothing of it reached an AI or an app.
+  get unstarted() {
+    return (
+      !this.segments &&
+      !this.completed &&
+      !this.steps.length &&
+      !this.target &&
+      !this.unverified &&
+      !this.needsCheck
+    );
+  }
   // Whether TB may only look until the person has settled an earlier action.
   get needsCheck() {
     return (

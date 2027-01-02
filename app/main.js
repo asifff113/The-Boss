@@ -848,6 +848,11 @@ function persistTasks({ active = underway } = {}) {
   if (result.ok) dismissedSaveError = null;
   return result;
 }
+// Whether a failed save leaves an older record that would mislead a restart. On
+// Linux desktops without an OS keyring, there never is one.
+const hidesProgress = ({ reason }) =>
+  reason !== "encryption_unavailable" ||
+  (!!taskStore && fs.existsSync(taskStore.file));
 function clearPersistedTasks() {
   if (quitting) return { ok: false, reason: "quitting" };
   const result = taskStore ? taskStore.clear() : { ok: true };
@@ -935,8 +940,8 @@ function recoveryOffer() {
       right: { label: tr("Dismiss"), act: "recover:dismiss" },
     };
   const { task, next } = recovery;
-  if (!task) {
-    const queued = next[0];
+  if (!task || (task.unstarted && recovery.mode === "offer")) {
+    const queued = task ?? next[0];
     return {
       title: tr("Carry on with queued work?"),
       text: tr("“{task}” is waiting to run.", { task: shorter(queued.text) }),
@@ -1039,6 +1044,25 @@ function listTaskWindows() {
   }
   return found;
 }
+function likelyWindows(task, live) {
+  const match = matchTaskWindow(
+    task.target,
+    live.map((entry) => entry.info),
+  );
+  return {
+    matched: match.status === "matched" ? match.window : null,
+    entries: match.candidates
+      .map((info) =>
+        live.find(
+          (entry) =>
+            entry.info.handle === info.handle &&
+            entry.info.pid === info.pid &&
+            entry.info.started === info.started,
+        ),
+      )
+      .filter(Boolean),
+  };
+}
 function dismissRecovery() {
   // Asked while going back to one task, so the others stay.
   if (recovery?.later) {
@@ -1060,18 +1084,22 @@ async function carryOnRecovery({ pick } = {}) {
   const { task, active, paused, next } = recovery;
   if (!task) {
     if (!next.length) return dismissRecovery();
-    const first = next[0];
     agenda.paused = [];
     agenda.next = next.slice(1);
     recovery = null;
-    persistTasks({ active: null });
-    rememberRequest(first.text);
-    return run(first.text, request.number);
+    return startWaiting(new Task(next[0].text, taskConnection()), true);
   }
   if (task.connection !== taskConnection()) {
     recovery.mode = "connection";
     showRecoveryNotice();
     return;
+  }
+  // It never ran, so there's no window to go back to.
+  if (task.unstarted) {
+    agenda.paused = paused.filter((item) => item !== task);
+    agenda.next = [...next];
+    recovery = null;
+    return startWaiting(task);
   }
   const token = epoch;
   let chosen = null;
@@ -1111,26 +1139,14 @@ async function carryOnRecovery({ pick } = {}) {
         return;
       }
     } else {
-      const match = matchTaskWindow(
-        task.target,
-        liveWindows.map((entry) => entry.info),
-      );
-      if (match.status !== "matched") {
+      const { matched, entries } = likelyWindows(task, liveWindows);
+      if (!matched || task.reselect) {
         recovery.mode = "target";
-        recovery.candidates = match.candidates
-          .map((info) =>
-            liveWindows.find(
-              (entry) =>
-                entry.info.handle === info.handle &&
-                entry.info.pid === info.pid &&
-                entry.info.started === info.started,
-            ),
-          )
-          .filter(Boolean);
+        recovery.candidates = entries;
         showRecoveryNotice();
         return;
       }
-      chosen = liveWindows.find((entry) => entry.info === match.window) ?? null;
+      chosen = liveWindows.find((entry) => entry.info === matched) ?? null;
     }
     if (!chosen) {
       recovery.mode = "target";
@@ -1160,6 +1176,7 @@ async function carryOnRecovery({ pick } = {}) {
     task.window = { window: chosen.window, file: chosen.file };
     task.target = liveInfo;
     task.needsTargetCheck = true;
+    task.reselect = false;
   }
   const restPaused =
     active === task ? [...paused] : paused.filter((item) => item !== task);
@@ -1178,6 +1195,7 @@ async function carryOnRecovery({ pick } = {}) {
   rememberRequest(task.text, task);
   return run(goBackTo(task.text, task, false));
 }
+const targetChanged = "Paused · The target changed. Ask again.";
 function revalidateRecoveredTarget(task) {
   if (!windows || !task?.needsTargetCheck || !task.target) return true;
   const activeWin = openWindows.active();
@@ -1185,8 +1203,39 @@ function revalidateRecoveredTarget(task) {
   const match = matchTaskWindow(task.target, liveInfo ? [liveInfo] : []);
   return match.status === "matched";
 }
+// The window the person approved isn't in front any more. Keep it with the task
+// and ask, instead of going on in whatever window came forward.
+function askForTarget(task) {
+  if (quitting) return;
+  task.window = null;
+  task.reselect = true;
+  underway = null;
+  agenda.pause(task);
+  persistTasks({ active: null });
+  recovery = {
+    status: "ok",
+    active: null,
+    paused: [...agenda.paused],
+    next: [...agenda.next],
+    task,
+    candidates: likelyWindows(task, listTaskWindows()).entries,
+    mode: "target",
+    later: true,
+  };
+  stop(targetChanged);
+  request = undefined;
+}
+// Whether the request on its way lost its approved window. Ask this after every
+// wait, until the first input.
+function lostTarget() {
+  const task = request?.task;
+  if (!busy || !task || revalidateRecoveredTarget(task)) return false;
+  askForTarget(task);
+  return true;
+}
 function rememberTaskWindow(task, { persist = true } = {}) {
-  if (!windows || !task) return;
+  // An approved window stays until input has reached it.
+  if (!windows || !task || task.needsTargetCheck) return;
   const window = openWindows.active();
   if (task.window?.window === window && task.target?.handle) return;
   const found = openWindows.list().find((open) => open.window === window);
@@ -1227,6 +1276,44 @@ function rememberRequest(text, resuming) {
     number: numberCommand(text, numbers.active),
     task,
   };
+}
+// Built-in commands and workflows, which never go to the AI.
+const runsHere = (text, number) =>
+  number !== undefined ||
+  !!shortcuts.keeps(text) ||
+  !!shortcuts.match(text) ||
+  isWorkflow(text);
+// Starts queued work. It leaves the queue in the same save that makes it the
+// active task, so a crash before it starts neither loses nor repeats it.
+function startWaiting(task, first = false) {
+  // Paused work hears about it once.
+  if (first && !recording.recordingCommand(spoken(task.text)))
+    agenda.note(task.text);
+  rememberRequest(task.text, task);
+  request.waiting = true;
+  persistTasks({ active: task });
+  const { text, number } = request;
+  const running = run(
+    task.since.length && !runsHere(text, number) ? goBackTo(text, task) : text,
+    number,
+  );
+  // TB turned it down at once. Without an AI, it stays for the next start.
+  if (!busy && configured()) persistTasks({ active: null });
+  return running;
+}
+// Call this right before waiting work does anything. From then on, a crash must
+// not offer it as if it had never run.
+function leaveQueue(active) {
+  const saved = persistTasks({ active });
+  if (!request?.waiting) return true;
+  if (!saved.ok && hidesProgress(saved)) {
+    underway = request.task;
+    stop(tr("Paused · Couldn’t save the task checkpoint."));
+    return false;
+  }
+  request.waiting = false;
+  underway = active;
+  return true;
 }
 const managesTasks = ({ kind }) =>
   !!underway || (!["after", "pause"].includes(kind) && !!agenda.last);
@@ -1312,6 +1399,12 @@ async function goBack(task, foregroundOnly = false, settles = false) {
     request.readOnly = true;
     request.recoveryTask = task;
     return run(inspectUncertain(text, task));
+  }
+  // Queued work can be interrupted before it starts.
+  if (task.unstarted) {
+    request.waiting = true;
+    const { number } = request;
+    if (runsHere(text, number)) return run(text, number);
   }
   return run(
     shortcuts.keeps(text)?.sure ? text : goBackTo(text, task, foregroundOnly),
@@ -1404,9 +1497,7 @@ function moveOn(message, kind) {
     setImmediate(() => {
       if (token !== epoch || busy || waiting || reviewing()) return;
       if (!agenda.following(next)) return;
-      persistTasks({ active: null });
-      rememberRequest(next.text);
-      run(next.text, request.number);
+      void startWaiting(new Task(next.text, taskConnection()), true);
     });
     return false;
   }
@@ -1479,6 +1570,8 @@ const paused = (message) => {
 };
 function problem(message) {
   const original = originals.get(message) || message;
+  if (original === targetChanged && recovery?.mode === "target")
+    return end("notice", recoveryOffer());
   if (original === lostWindow || original === unsupported) {
     request = undefined;
     return end("note", tr(original));
@@ -4331,12 +4424,10 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
     throw Error("Paused · Another action is pending.");
   const token = (executing = epoch);
   const task = !localOnly && !resolveStep ? underway : null;
-  if (
-    task?.needsTargetCheck &&
-    steps.some(mutates) &&
-    !revalidateRecoveredTarget(task)
-  )
-    throw Error(tr("Paused · The target changed. Ask again."));
+  if (steps.some(mutates) && !revalidateRecoveredTarget(task)) {
+    askForTarget(task);
+    throw Error(tr(targetChanged));
+  }
   countInput();
   try {
     const hiding = hideThinkingBar();
@@ -4344,7 +4435,7 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
     if (token !== epoch || reviewing()) throw Error("Cancelled");
     const progress = { index: 0, result: "" };
     try {
-      return await execute(
+      const result = await execute(
         steps,
         localOnly,
         resolveStep,
@@ -4352,6 +4443,9 @@ async function runBatch(steps, localOnly, resolveStep, checkCapture) {
         progress,
         task,
       );
+      if (task && steps.slice(0, progress.index + 1).some(mutates))
+        task.needsTargetCheck = false;
+      return result;
     } catch (error) {
       // Only an AI that looks at the result can decide again.
       const ai = !localOnly && !resolveStep && checkCapture;
@@ -4593,11 +4687,16 @@ async function execute(
     }
     const a = s.action;
     if (token !== epoch) throw Error("Cancelled");
-    if (task?.needsTargetCheck && mutates(s)) {
-      if (!revalidateRecoveredTarget(task))
-        throw Error(tr("Paused · The target changed. Ask again."));
+    // Once input has reached the approved window, it may open others.
+    if (task && steps.slice(0, index).some(mutates))
       task.needsTargetCheck = false;
-    }
+    // Until then, every wait can bring another window forward.
+    const approved = () => {
+      if (!mutates(s) || revalidateRecoveredTarget(task)) return;
+      askForTarget(task);
+      throw Error(tr(targetChanged));
+    };
+    approved();
     const pointerInput = a.includes("click") || a === "scroll";
     physical = pointerInput || ["press", "type", "move", "open"].includes(a);
     // What TB does next can change the page under its drawing.
@@ -4664,6 +4763,7 @@ async function execute(
       a === "type" || a === "press"
         ? await keyboardTarget(signal, check)
         : null;
+    approved();
     // An AI's text there would open Windows Search.
     if (!localOnly && a === "type" && driver.passing?.(target))
       throw Error(needsFocus);
@@ -4748,6 +4848,7 @@ async function execute(
           onDispatch:
             task &&
             ((kind) => {
+              approved();
               rememberTaskWindow(task, { persist: false });
               if (!dispatch) {
                 const pending = task.dispatch(a, kind);
@@ -4766,6 +4867,8 @@ async function execute(
     if (windowOnly.active && a === "click" && !before.pressed)
       throw Error(unsupported);
     if (background && !before.pressed) throw Error(needsFocus);
+    // A question to the person can take a while.
+    if (!before.pressed) approved();
     let arrived = false,
       still;
     // What the person does from here on isn't part of this step. `own` is what
@@ -4807,6 +4910,7 @@ async function execute(
       const double = a === "double_click" ? 2 : 1;
       // Windows tells that a button went down, not how often.
       starts({ clicks: mac ? double : 1 });
+      approved();
       before.dispatch?.();
       await driver.click(place, a === "right_click" ? "right" : "left", double);
       hand.at = performance.now();
@@ -4834,16 +4938,10 @@ async function execute(
             const saved = persistTasks({ active: task });
             if (!saved.ok) {
               task.restore(prior);
-              // On Linux desktops without an OS keyring (basic_text),
-              // safeStorage is unavailable from the start. Keep surfacing
-              // recoverySaveFailed when idle without breaking ordinary
-              // non-sensitive actions; always pause if a sensitive action is
-              // pending, a prior checkpoint exists, or a real write failed.
-              if (
-                dispatch ||
-                saved.reason !== "encryption_unavailable" ||
-                (taskStore && fs.existsSync(taskStore.file))
-              )
+              // Keep surfacing recoverySaveFailed when idle without breaking
+              // ordinary actions where nothing can be saved. Always pause if a
+              // sensitive action is pending.
+              if (dispatch || hidesProgress(saved))
                 throw Error(tr("Paused · Couldn’t save the task checkpoint."));
             }
           }
@@ -5014,7 +5112,10 @@ async function execute(
       const send = (place) => {
         checkCapture?.();
         checkDisplay();
-        if (a === "scroll") return driver.scroll(s.dy);
+        if (a === "scroll") {
+          approved();
+          return driver.scroll(s.dy);
+        }
         tapPointer();
         return clicking(place);
       };
@@ -5023,6 +5124,7 @@ async function execute(
         const roll = () => {
           checkCapture?.();
           checkDisplay();
+          approved();
           return driver.scroll(step.dy);
         };
         const why = await scrollToEnd({
@@ -5481,8 +5583,10 @@ function connect() {
       const token = epoch;
       const hiding = hideThinkingBar();
       if (hiding) await hiding;
-      if (token !== epoch || reviewing()) throw Error("Cancelled");
+      if (token !== epoch || reviewing() || lostTarget())
+        throw Error("Cancelled");
       const shot = await bound.zoom(box);
+      if (token !== epoch || lostTarget()) throw Error("Cancelled");
       offerStop(token);
       return shot;
     },
@@ -5592,7 +5696,7 @@ function connect() {
         await voiceHandoff;
         await rested();
       }
-      if (token !== epoch || reviewing()) return "";
+      if (token !== epoch || reviewing() || lostTarget()) return "";
       const count = reviewCount();
       countInput();
       // Only a continuous Live session has idle samples before a request.
@@ -5611,6 +5715,8 @@ function connect() {
         hands: guard.hands(),
         frame: await media("frame", phase),
       };
+      // It can show the window that came forward meanwhile.
+      if (token === epoch && lostTarget()) return "";
       if (version !== displayVersion || idleLiveFrame()) return "";
       if (token === epoch && (background !== true || working))
         guard.saw(frame, hands);
@@ -6438,7 +6544,7 @@ async function run(input, command) {
   requestTimings?.start(token);
   busy = true;
   waiting = false;
-  if (!saved && !step && !scrolls && !request?.readOnly)
+  if (request?.waiting || (!saved && !step && !scrolls && !request?.readOnly))
     underway = request?.task ?? null;
   ui("busy", true);
   try {
@@ -6453,7 +6559,7 @@ async function run(input, command) {
     // dialog just to report that a number command has no matching control.
     if (!localWorkflow && (command === undefined || !compositor))
       ({ window, forced } = (await release()) ?? {});
-    if (token !== epoch) return;
+    if (token !== epoch || lostTarget()) return;
     // Keys must reach the window people came from, however they sent this.
     if (
       enterHeld ||
@@ -6471,7 +6577,7 @@ async function run(input, command) {
     await followScreen({
       pointer: !!scrolls || (!!step && atPointer([step])),
     });
-    if (token !== epoch) return;
+    if (token !== epoch || lostTarget()) return;
     if (windowOnly.active) {
       await rested();
       if (token !== epoch) return;
@@ -6481,12 +6587,14 @@ async function run(input, command) {
     if (scrolls) {
       await delay(35);
       if (token !== epoch) return;
+      if (request?.waiting && !leaveQueue(null)) return;
       if (scrolls.sure) underway = request?.task ?? null;
       const result = await scrollOn(scrolls);
       if (token === epoch) finish(result);
     } else if (saved) {
       await delay(35);
       if (token !== epoch) return;
+      if (request?.waiting && !leaveQueue(null)) return;
       const { signal } = guard;
       let kind = "done";
       const result = await runWorkflow(input, false, () => (kind = "reply"));
@@ -6497,6 +6605,7 @@ async function run(input, command) {
     } else if (step) {
       if (!["label", "open", "record"].includes(step.action)) await delay(35);
       if (token !== epoch) return;
+      if (request?.waiting && !leaveQueue(null)) return;
       const result =
         step.action === "numbers"
           ? await navigate(step.command)
@@ -6520,7 +6629,7 @@ async function run(input, command) {
         if (token === epoch) finish(tr("Marked"));
         return;
       }
-      if (token !== epoch) return;
+      if (token !== epoch || lostTarget()) return;
       if (!configured()) {
         finish(tr("Couldn’t find that on your screen."), "reply");
         return;
@@ -6532,7 +6641,7 @@ async function run(input, command) {
       underway?.begin();
       if (underway) {
         rememberTaskWindow(underway);
-        persistTasks({ active: underway });
+        if (!leaveQueue(underway)) return;
       }
       requestTimings?.mark(token, "providerMs");
       const asking = client.ask(input);
