@@ -106,6 +106,23 @@ const resume = (state, at = 2) => ({
   ...person,
   pause: state.pauses,
 });
+// The same for the person's other answers: which block, and which finding.
+const unblock = (state, rowId, revision = 1, at = 2) =>
+  event("unblock", rowId, revision, {
+    ...person,
+    at,
+    block: rev(state, rowId, revision).blocks,
+  });
+const accept = (state, rowId, kind, more = {}) => {
+  const { active, evidence } = rev(state, rowId, 1);
+  return event("accept", rowId, 1, {
+    ...person,
+    attemptId: active,
+    kind,
+    finding: evidence[kind]?.finding,
+    ...more,
+  });
+};
 const shaOf = (state, rowId, revision) =>
   rev(state, rowId, revision).content.prompt.sha256;
 
@@ -307,7 +324,7 @@ function attemptsAt(state, type) {
     skip: () => [{ ...person, reason: "user request" }],
     cancel: () => [{ ...person, reason: null }],
     block: () => [{ reason: "quota" }],
-    unblock: () => [person],
+    unblock: () => [{ ...person, block: target.blocks }],
     intend: () => [{ attemptId: "row-1-1-fresh" }],
     dispatch: () =>
       some(
@@ -342,7 +359,14 @@ function attemptsAt(state, type) {
       ),
     accept: () =>
       some(
-        each((attemptId) => [{ ...person, attemptId, kind: "observedMode" }]),
+        each((attemptId) => [
+          {
+            ...person,
+            attemptId,
+            kind: "observedMode",
+            finding: target.evidence.observedMode?.finding ?? 1,
+          },
+        ]),
       ),
     collect: () =>
       some(each((attemptId) => [{ attemptId, result: answer("matrix") }])),
@@ -902,7 +926,7 @@ test("a late receipt stops a second send that has not gone out yet", () => {
     again,
     event("block", r, 1, { reason: "quota" }),
     steps.confirm(r),
-    event("unblock", r, 1, person),
+    event("unblock", r, 1, { ...person, block: 1 }),
   );
   assert.equal(rev(blocked, r).state, "submitted");
 });
@@ -1205,10 +1229,8 @@ test("each kind of evidence is separate and verification needs all of them", () 
   state = must(state, steps.observe(r, "observedMode", "Search"));
   refuses(state, steps.verify(r), "mode_not_confirmed");
   assert.equal(advice(state, r).reason, "mode_not_confirmed");
-  const accept = (kind, who = person) =>
-    event("accept", r, 1, { attemptId, kind, ...who });
-  refuses(state, accept("observedMode", runner), "person_required");
-  state = must(state, accept("observedMode"));
+  refuses(state, accept(state, r, "observedMode", runner), "person_required");
+  state = must(state, accept(state, r, "observedMode"));
   assert.deepEqual(
     [
       rev(state, r).evidence.observedMode.value,
@@ -1216,15 +1238,20 @@ test("each kind of evidence is separate and verification needs all of them", () 
     ],
     ["Search", true],
   );
-  refuses(state, accept("observedMode"), "nothing_to_accept");
-  refuses(state, accept("fileVerified"), "invalid_event");
+  refuses(state, accept(state, r, "observedMode"), "duplicate");
+  refuses(state, accept(state, r, "fileVerified"), "invalid_event");
+  refuses(
+    state,
+    accept(state, r, "briefSatisfied", { finding: 1 }),
+    "nothing_to_accept",
+  );
   refuses(state, steps.verify(r), "brief_not_satisfied");
   state = must(state, steps.observe(r, "briefSatisfied", false));
   assert.deepEqual(
     [advice(state, r).action, advice(state, r).reason],
     ["ask", "brief_not_satisfied"],
   );
-  state = must(state, accept("briefSatisfied"));
+  state = must(state, accept(state, r, "briefSatisfied"));
   refuses(state, steps.verify(r), "file_not_verified");
   // A failed export is tried again from the saved answer.
   state = must(state, steps.observe(r, "fileVerified", false));
@@ -1254,8 +1281,8 @@ test("a blocked row goes back to where it was only when the person says so", () 
       [advice(state, r).action, advice(state, r).reason],
       ["ask", "blocked"],
     );
-    refuses(state, event("unblock", r, 1), "person_required");
-    state = must(state, event("unblock", r, 1, person));
+    refuses(state, { ...unblock(state, r), ...runner }, "person_required");
+    state = must(state, unblock(state, r));
     assert.equal(rev(state, r).state, rev(before, r).state);
   }
   // Something already sent is cancelled, not skipped.
@@ -1264,6 +1291,117 @@ test("a blocked row goes back to where it was only when the person says so", () 
     event("block", r, 1, { reason: "provider asks" }),
   );
   refuses(running, event("skip", r, 1, person), "already_sent");
+});
+
+test("an old unblock never lifts a later block, even after a reload or at the same time", () => {
+  const r = "row-1";
+  const block = (reason, at) => event("block", r, 1, { reason, at });
+  for (const make of [
+    (state) => state,
+    (state) => approved(state, r),
+    (state) => submitted(approved(state, r), r),
+    (state) => collected(approved(state, r), r),
+  ])
+    for (const [first, second, third] of [
+      [3, 4, 5],
+      [4, 4, 4],
+    ])
+      for (const back of [reload, (state) => state]) {
+        const before = make(project());
+        const one = must(before, block("sign in again", first));
+        const old = unblock(one, r, 1, second);
+        const going = back(must(one, old));
+        assert.equal(advice(going, r).action, advice(before, r).action);
+        refuses(going, old, "not_allowed");
+        const two = back(must(going, block("over the quota", third)));
+        refuses(two, old, "stale_block");
+        // A later clock doesn't make it a new decision.
+        refuses(two, { ...old, at: 99 }, "stale_block");
+        assert.equal(advice(two, r).reason, "blocked");
+        // The person still can, by answering the block in force.
+        const fresh = unblock(two, r, 1, third);
+        const on = back(must(two, fresh));
+        assert.equal(rev(on, r).state, rev(before, r).state);
+        refuses(on, fresh, "not_allowed");
+        refuses(on, old, "not_allowed");
+      }
+});
+
+test("an unblock must name the block it answers", () => {
+  const r = "row-1";
+  const blocked = must(project(), event("block", r, 1, { reason: "quota" }));
+  for (const bad of [undefined, null, "1", 1.5, -1, 0, true])
+    refuses(blocked, { ...unblock(blocked, r), block: bad }, "invalid_event");
+  refuses(blocked, { ...unblock(blocked, r), block: 2 }, "stale_block");
+});
+
+test("an old accept never accepts a later finding, even after a reload or at the same time", () => {
+  const r = "row-1";
+  const base = collected(approved(project(), r), r);
+  const values = {
+    // Back to the first value is a new finding too. The person was last told
+    // something else.
+    observedMode: ["Search", "Chat", "Search"],
+    briefSatisfied: [false, true, false],
+  };
+  for (const [kind, [one, two, three]] of Object.entries(values))
+    for (const times of [
+      [3, 4, 5],
+      [4, 4, 4],
+    ])
+      for (const back of [reload, (state) => state]) {
+        const see = (value, at) => ({ ...steps.observe(r, kind, value), at });
+        const accepted = (state) => rev(state, r).evidence[kind].accepted;
+        const first = back(must(base, see(one, times[0])));
+        const old = accept(first, r, kind, { at: times[1] });
+        const taken = back(must(first, old));
+        assert.equal(accepted(taken), true);
+        for (const from of [first, taken]) {
+          const second = back(must(from, see(two, times[2])));
+          refuses(second, old, "stale_finding");
+          const third = back(must(second, see(three, times[2])));
+          refuses(third, old, "stale_finding");
+          refuses(third, { ...old, at: 99 }, "stale_finding");
+          assert.equal(accepted(third), false);
+          // The person still can, by answering the finding in force.
+          const fresh = accept(third, r, kind, { at: times[2] });
+          const done = back(must(third, fresh));
+          assert.equal(accepted(done), true);
+          refuses(done, fresh, "duplicate");
+          refuses(done, old, "stale_finding");
+        }
+        refuses(taken, old, "duplicate");
+        // Looking again and finding the same is still what was accepted.
+        const same = must(taken, see(one, times[2]));
+        assert.equal(accepted(same), true);
+        refuses(same, old, "duplicate");
+      }
+});
+
+test("an accept on its way still fits when the same thing is seen again", () => {
+  const r = "row-1";
+  const see = (value) => steps.observe(r, "observedMode", value);
+  for (const value of ["Search", null]) {
+    const first = must(submitted(approved(project(), r), r), see(value));
+    const late = accept(first, r, "observedMode");
+    const again = must(reload(first), see(value), late);
+    assert.equal(rev(again, r).evidence.observedMode.accepted, true);
+  }
+});
+
+test("an accept must name the finding it answers", () => {
+  const r = "row-1";
+  const state = must(
+    submitted(approved(project(), r), r),
+    steps.observe(r, "observedMode", "Chat"),
+  );
+  const good = accept(state, r, "observedMode");
+  for (const bad of [undefined, null, "1", 1.5, -1, 0, true])
+    refuses(state, { ...good, finding: bad }, "invalid_event");
+  refuses(state, { ...good, finding: 2 }, "stale_finding");
+  // The requested mode needs no accepting.
+  const right = must(state, steps.observe(r, "observedMode", "Deep Research"));
+  refuses(right, accept(right, r, "observedMode"), "nothing_to_accept");
 });
 
 // --- Saved state -----------------------------------------------------------------
@@ -1390,6 +1528,18 @@ test("the loader refuses unknown versions, oversized input and anything altered"
     "limit raised": (s) => (s.maxUnresolved = 99),
     "paused without a Pause": (s) => (s.paused = true),
     "Pause not counted": (s) => delete s.pauses,
+    "block not counted": (s, one) => delete one.blocks,
+    "blocked without a block": (s) =>
+      Object.assign(s.rows[1].revisions[0], {
+        ...project().rows[1].revisions[0],
+        content: s.rows[1].revisions[0].content,
+        state: "blocked",
+        resume: "planned",
+        reason: "quota",
+      }),
+    "finding not counted": (s, one) => delete one.evidence.observedMode.finding,
+    "finding number zero": (s, one) =>
+      (one.evidence.briefSatisfied.finding = 0),
     "Pause count below zero": (s) => (s.pauses = -1),
     "path as reference": (s, one) => (one.result.ref = "../../x"),
   };
@@ -1652,4 +1802,87 @@ test("random crashes, corrections and late receipts never send a revision twice 
   // The run is only worth something if these really happened.
   for (const [name, count] of Object.entries(seen))
     assert.ok(count > 50, `${name}: ${count}`);
+});
+
+test("no answer from the person is ever taken twice, whatever happened in between", () => {
+  const r = "row-1";
+  const kinds = ["observedMode", "briefSatisfied"];
+  const taken = {};
+  for (let seed = 1; seed <= 50; seed++) {
+    const next = random(seed);
+    const pick = (items) => items[Math.floor(next() * items.length)];
+    let state = project(["One"]);
+    const answers = [];
+    for (let turn = 0; turn < 40; turn++) {
+      const n = pick(row(state, r).revisions).revision;
+      const { active, state: now, evidence, blocks } = rev(state, r, n);
+      const a = active ?? "none";
+      const said = (type, more) => event(type, r, n, { ...person, ...more });
+      // One of the events that fit now.
+      const fits = [
+        steps.approve(r, n),
+        said("unblock", { block: blocks }),
+        ...kinds.map((kind) =>
+          said("accept", {
+            attemptId: a,
+            kind,
+            finding: evidence[kind]?.finding,
+          }),
+        ),
+        steps.settle(r, pick(["sent", "not_sent"]), n, a),
+        resume(state),
+        steps.intend(r, n, `a-${turn}`),
+        steps.dispatch(state, r, n, a),
+        steps.check(r, n, a),
+        steps.observe(r, "observedMode", pick(["Chat", "Search"]), n, a),
+        steps.observe(r, "responseComplete", true, n, a),
+        steps.observe(r, "briefSatisfied", pick([true, false]), n, a),
+        steps.collect(r, n, a),
+      ]
+        .concat(
+          next() < 0.1
+            ? [
+                said("revise", { content: content("New") }),
+                said("skip", { reason: null }),
+                said("cancel", { reason: null }),
+              ]
+            : [],
+          // Less often, so that the row also gets somewhere.
+          next() < 0.3
+            ? [
+                pause(),
+                event("block", r, n, { reason: "quota" }),
+                steps.confirm(r, n, a),
+              ]
+            : [],
+        )
+        .filter((item) => apply(state, item).ok);
+      if (!fits.length) continue;
+      const item = pick(fits);
+      state = must(state, item);
+      if (item.by === "person") {
+        answers.push(item);
+        taken[item.type] = (taken[item.type] ?? 0) + 1;
+      }
+      if (next() < 0.1) state = reload(state);
+      for (const old of answers)
+        assert.equal(
+          apply(state, old).ok,
+          false,
+          `seed ${seed}: ${old.type} was taken twice from ${now}`,
+        );
+    }
+  }
+  // The run is only worth something if each kind of answer really happened.
+  for (const type of [
+    "accept",
+    "approve",
+    "cancel",
+    "resume",
+    "revise",
+    "settle",
+    "skip",
+    "unblock",
+  ])
+    assert.ok(taken[type] >= 5, `${type}: ${taken[type]}`);
 });
