@@ -1270,12 +1270,13 @@ function rememberRequest(text, resuming) {
   choice = redrawn = undefined;
   underway = null;
   if (!side && !resuming) agenda.note(text);
-  if (separate || (!side && !resuming)) persistTasks({ active: null });
-  request = {
-    text,
-    number: numberCommand(text, numbers.active),
-    task,
-  };
+  const number = numberCommand(text, numbers.active);
+  // A correction goes on with the same task, so a crash before the AI hears it
+  // must not lose the progress. Built-in commands are never saved for the AI.
+  const corrected = same && !resuming && !runsHere(text, number);
+  if (separate || (!side && !resuming))
+    persistTasks({ active: corrected ? task : null });
+  request = { text, number, task };
 }
 // Built-in commands and workflows, which never go to the AI.
 const runsHere = (text, number) =>
