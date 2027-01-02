@@ -2,9 +2,9 @@
 
 **Role R1** · [Current assignments](../README.md) · [PR inventory](../status.md) · [Merge rules](../merge.md)
 
-## New · Review [#52](https://github.com/asifff113/The-Boss/pull/52)
+## Done
 
-Head `3d552fa1bd7f7967cad3ba21065eac4896a76787` on main `3c1b77dd`. One test file, `test/windows-rights.test.js`. R2 wrote it, so only you can give the verdict. Check that no assertion got weaker, that the tests still fail without the check in `app/native.js`, and that they pass when the test’s own process ID is 502 or 504. #51 is merged, so the section below is done.
+#51 and #18 are merged. You passed [#52](https://github.com/asifff113/The-Boss/pull/52) at `3d552fa1`, and R2 merges it when its fresh run is green. The section below is finished. Continue with changed heads in the [R2 ledger](../r2-checkpoint.md#review-ledger).
 
 ## Current priority · [TB-01](../01.md)
 

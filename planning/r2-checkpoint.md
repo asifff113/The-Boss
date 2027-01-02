@@ -2,28 +2,31 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 06:49 UTC
-- Merge in progress — **[#18](https://github.com/asifff113/The-Boss/pull/18)**, head `4cdde232cfae34f5ab022aef837384e26c2569f1`, onto main `3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba`. Evidence: R2’s pass, and [all four jobs](https://github.com/asifff113/The-Boss/actions/runs/53258355892) passed on exactly this head and main, Windows on attempt 2. Earlier merge: [#51](https://github.com/asifff113/The-Boss/pull/51) as `3c1b77dd`. If this line is still here, check whether #18 is merged before doing anything else.
-- Last observed [main](https://github.com/asifff113/The-Boss/tree/3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba) — `3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba`. [All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53255676870).
+- Updated — 2027-01-02 06:52 UTC
+- Merge in progress — none. R2 has made two merges, [#51](https://github.com/asifff113/The-Boss/pull/51) as [`3c1b77dd`](https://github.com/asifff113/The-Boss/commit/3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba) at 05:42 UTC and [#18](https://github.com/asifff113/The-Boss/pull/18) as [`0a31eb26`](https://github.com/asifff113/The-Boss/commit/0a31eb265672714bff752026cfdbe9e1cc5e2f23) at 06:49 UTC on 2027-01-02.
+- Last observed [main](https://github.com/asifff113/The-Boss/tree/0a31eb265672714bff752026cfdbe9e1cc5e2f23) — `0a31eb265672714bff752026cfdbe9e1cc5e2f23`. [Its test run](https://github.com/asifff113/The-Boss/actions/runs/53262359718) has started.
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
 
 ## Resume here
 
-**Main is green** at `3c1b77dd`. [All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53255676870) after #51. The queue is open. Merge one PR at a time and wait for main to pass after each.
+**Merge nothing until [main’s run](https://github.com/asifff113/The-Boss/actions/runs/53262359718) at `0a31eb26` has passed all four jobs.** If it fails, stop the queue, find the cause and send it to the owner of that change.
 
-The combined CI fix, [#51](https://github.com/asifff113/The-Boss/pull/51), is merged. Head `b967a5695d89d7d8a831a84134539dfe03b10985`, tested on main `30771ef2`. [R1 passed the code](TB-01-review-handoff.md), and [all four jobs passed twice](https://github.com/asifff113/The-Boss/actions/runs/53251174595) on that head. Main has the same files as the tested head. R2 made two of its commits, both in the voice check script, with Asif’s approval. Two small test gaps are left for a separate change: a Cancel task button that does nothing would still pass step 10, and an old Done on screen could pass for the new one. Its branch is kept. #16, #19 and #32 are included in it and can be closed by A or Asif.
+**Next is [#52](https://github.com/asifff113/The-Boss/pull/52)**, a fix to one test file. R2 wrote it with Asif’s approval and [R1 passed it](r1-verification-2027-01-02.md). Merge it when main and [its run](https://github.com/asifff113/The-Boss/actions/runs/53262551270) are green. It fixes a chance failure in `test/windows-rights.test.js` that can hit the Windows job of any PR. If exactly three tests fail there, that is the cause.
 
-**Next is [#18](https://github.com/asifff113/The-Boss/pull/18)**, then [#35](https://github.com/asifff113/The-Boss/pull/35). Both passed R2’s review, and their tests pass locally on top of the new main. Merge #18 if [its current run](https://github.com/asifff113/The-Boss/actions/runs/53258355892) is green. Then start a fresh run of #35 on the main that includes #18.
+**Then [#35](https://github.com/asifff113/The-Boss/pull/35).** R2 passed it. Its runs on `0a31eb26` are [CI](https://github.com/asifff113/The-Boss/actions/runs/53262551758) and [Windows ARM](https://github.com/asifff113/The-Boss/actions/runs/53262551554). They only show problems early, because #35 needs another fresh run on the main that includes #52. Check how it replaces #17 and #8.
 
-**#18’s Windows job failed once, in a test #18 doesn’t touch.** [Attempt 1](https://github.com/asifff113/The-Boss/actions/runs/53258355892/job/164931475787) tested the right main and failed three tests in `test/windows-rights.test.js`. The test makes up process IDs 501 to 504. If its own process gets ID 502 or 504, the check for administrator apps does nothing and exactly these three tests fail. R2 reproduced that with both IDs, and 500 and 508 pass. The log doesn’t show the real ID, so this cause is very likely but not proven. The app’s check itself works. The other three jobs passed, and attempt 2 is rerunning the Windows job. This can fail on any PR. The fix is [#52](https://github.com/asifff113/The-Boss/pull/52), one test file, opened by R2 with Asif’s approval. **R1 must review it**, because R2 wrote it. R2 can’t pass its own change.
+**After that**, [#23](https://github.com/asifff113/The-Boss/pull/23) can go as soon as C marks it ready, because #18 is in main. #15 (includes #14) and #20 follow once B has fixed them and R1 has passed them.
 
-**Ignore the earlier runs of 06:06 UTC**, [#18](https://github.com/asifff113/The-Boss/actions/runs/53257947334) and [#35](https://github.com/asifff113/The-Boss/actions/runs/53257948067). R2 reopened both PRs too early, so they tested the old main `30771ef2` and failed the four tests that #51 fixes. R2 cancelled the ones for #35. To start a fresh run safely:
+**To start a fresh run on the current main:**
 
-1. Read `merge_commit_sha` of the PR and check that its parents are the current main and the reviewed head. Reading the PR makes GitHub rebuild it, so read it again until it matches.
-2. Close and reopen the PR. A plain rerun reuses the old main.
-3. Before merging, find “Merge … into …” in the job logs and check that it names the current main.
+1. Close and reopen the PR. This makes GitHub rebuild the test commit, but the run it starts can still use the old one.
+2. Read `merge_commit_sha` of the PR and check that its parents are the current main and the reviewed head.
+3. Close and reopen it once more, and cancel the outdated run. A plain rerun reuses the old main.
+4. Before merging, find “Merge … into …” in the job logs and check that it names the current main.
 
-R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They fail only in the four tests that #51 is meant to fix. Their two-screen jobs fail or are skipped. After #51 lands, they need new runs on the new main. Then continue with [#15](https://github.com/asifff113/The-Boss/pull/15) (`15edcc78`, includes #14) and [#20](https://github.com/asifff113/The-Boss/pull/20) (`f173557b`). R1 covers them first. Asif decided that “Hey TB” keeps working in Keep listening when its setting is off.
+**From #51.** Two small test gaps are left for a separate change. A Cancel task button that does nothing would still pass step 10 of the voice check, and an old Done on screen could pass for the new one. #16, #19 and #32 are included in #51 and can be closed by A or Asif.
+
+Asif decided that “Hey TB” keeps working in Keep listening when its setting is off.
 
 **Corrected heads.** R1 has [reviewed](r1-verification-2027-01-02.md) the new heads of #14, #15, #20, #22, #27, #38, #43 and #50. Every one needs changes, listed below. Each new revision needs a fresh R1 review before it can merge.
 
@@ -32,9 +35,10 @@ R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They f
 | PR | Reviewed head | Decision and next step |
 |---|---|---|
 | [#51](https://github.com/asifff113/The-Boss/pull/51) | `b967a5695d89d7d8a831a84134539dfe03b10985` | **Merged** as `3c1b77dd`. Main passed. |
-| [#18](https://github.com/asifff113/The-Boss/pull/18) | `4cdde232cfae34f5ab022aef837384e26c2569f1` | Passed, 29 of 29 tests. The validator caught all 20 changes R2 made to valid data. Merge after #51 with new runs. |
-| [#52](https://github.com/asifff113/The-Boss/pull/52) | `3d552fa1bd7f7967cad3ba21065eac4896a76787` | Written by R2, so R2 gives no verdict. Needs R1’s review and green hosted jobs. Changes only `test/windows-rights.test.js`. |
-| [#23](https://github.com/asifff113/The-Boss/pull/23) | `11140bcdeda2a18485c05773546f81265bfcde3e` | [Passed](TB-37B-review-handoff.md), 39 of 39 tests. Still a draft. C marks it ready. Merge after #51 and #18. |
+| [#18](https://github.com/asifff113/The-Boss/pull/18) | `4cdde232cfae34f5ab022aef837384e26c2569f1` | **Merged** as `0a31eb26`. Waiting for main’s run. |
+| [#52](https://github.com/asifff113/The-Boss/pull/52) | `3d552fa1bd7f7967cad3ba21065eac4896a76787` | [R1 passed it](r1-verification-2027-01-02.md). R2 wrote it. Merge when main and its fresh run are green. |
+| [#24](https://github.com/asifff113/The-Boss/pull/24) | `012400d114da5488d01b64331989763c39b2aff8` | R1 needs [changes](r1-verification-2027-01-02.md) to the scoring. P owns them. R2 hasn’t reviewed it. |
+| [#23](https://github.com/asifff113/The-Boss/pull/23) | `11140bcdeda2a18485c05773546f81265bfcde3e` | [Passed](TB-37B-review-handoff.md), 39 of 39 tests. Still a draft. C marks it ready. #51 and #18 are merged, so it only needs that and a fresh run. |
 | [#35](https://github.com/asifff113/The-Boss/pull/35) | `f3db2529` | [Full list fixed](TB-06-review-handoff.md). Ready for review since this check. Hosted Windows passed, and macOS and Ubuntu fail only main’s four tests. Merge after #51 with new runs. Check how it replaces #17 and #8. |
 | [#38](https://github.com/asifff113/The-Boss/pull/38) | `ea9ced10ee1ae25fe112927d4b582c06447cd560` | R1 needs [two changes](r1-verification-2027-01-02.md) and R2 [two](TB-37C-review-handoff.md), one of them the same. A prompt can still be cut, a table row with a missing cell disappears, and an edit after the first approval can be refused. B owns them. |
 | [#27](https://github.com/asifff113/The-Boss/pull/27) | `b1e449682070ceb51c9c45d88d838259e507f794` | R1 needs [three changes](r1-verification-2027-01-02.md) on this corrected head. P owns them. R2 hasn’t checked it against [its own findings](TB-37D-review-handoff.md) yet. |
