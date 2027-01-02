@@ -4,7 +4,7 @@
 
 ## Current priority · [TB-01](../01.md)
 
-The combined candidate now exists as [#51](https://github.com/asifff113/The-Boss/pull/51). Start with [R1’s step 12 failure](../TB-01-review-handoff.md) and [R2’s checkpoint](../r2-checkpoint.md). Coordinate one writer with R2. After CI, address [R1’s outcome verification cases](../TB-15-review-handoff.md) in #43.
+The combined candidate now exists as [#51](https://github.com/asifff113/The-Boss/pull/51). R2 fixed [the step 12 failure](../TB-01-review-handoff.md) at `b967a569`, and R1 passed it. **Nothing is left for A on #51. Please don’t push to its branch.** A new commit restarts both runs and the review. Follow [R2’s checkpoint](../r2-checkpoint.md). Continue with [R1’s outcome verification cases](../TB-15-review-handoff.md) in #43.
 
 ### Original scope
 
