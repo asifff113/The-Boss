@@ -233,6 +233,12 @@ function validateSmallCrop(
  * Captures the local identity fingerprint of a control for later re-resolution.
  * Never sent to a model.
  */
+function normalizeGroup(value) {
+  return typeof value === "string" && value.trim().length > 0
+    ? cleanName(value)
+    : "";
+}
+
 function targetIdentity(item) {
   const control = item.target.control;
   return {
@@ -240,6 +246,7 @@ function targetIdentity(item) {
     id: control.id,
     role: control.role,
     name: item.name,
+    group: normalizeGroup(control.group),
     x: control.x,
     y: control.y,
     width: control.width,
@@ -255,8 +262,10 @@ function emptyControlList(window = "") {
     controls: [],
     refs: new Map(),
     ambiguousLabels: [],
+    ambiguousRegions: [],
     groupedLabelCollisions: [],
     unlabeledRegions: [],
+    unresolvedRegions: [],
     redactedBoxes: [],
     redactedCount: 0,
     prompt: "",
@@ -354,6 +363,8 @@ function buildControlList(snapshot, bounds, options = {}) {
 
   const ambiguousSeen = new Set();
   const ambiguousLabels = [];
+  const ambiguousRegions = [];
+  let ambiguousSeq = 0;
   const groupedSeen = new Set();
   const groupedLabelCollisions = [];
   const refs = new Map();
@@ -368,6 +379,20 @@ function buildControlList(snapshot, bounds, options = {}) {
         const entry = { role: item.role, label: item.name, count: fullCount };
         if (group) entry.group = group;
         ambiguousLabels.push(entry);
+      }
+      const nbox = toNormalizedBox(item.target.control, bounds);
+      if (nbox) {
+        const crop = padToValidCrop(nbox);
+        if (!redactedBoxes.some((rb) => boxesOverlap(crop, rb))) {
+          ambiguousSeq++;
+          ambiguousRegions.push({
+            regionId: "a" + ambiguousSeq,
+            role: item.role,
+            label: item.name,
+            ...(group ? { group } : {}),
+            crop,
+          });
+        }
       }
       continue;
     }
@@ -410,14 +435,18 @@ function buildControlList(snapshot, bounds, options = {}) {
     controls.push(entry);
   }
 
+  const unresolvedRegions = [...safeUnlabeled, ...ambiguousRegions];
+
   return {
     approved: true,
     window: windowId,
     controls,
     refs,
     ambiguousLabels,
+    ambiguousRegions,
     groupedLabelCollisions,
     unlabeledRegions: safeUnlabeled,
+    unresolvedRegions,
     redactedBoxes,
     redactedCount,
     prompt:
@@ -469,6 +498,7 @@ async function reResolveControl(
 
   let liveWindow = identity.window;
   let liveControl;
+  let liveControls = null;
   let hasLiveInspect = false;
 
   if (typeof access.inspect === "function") {
@@ -476,7 +506,14 @@ async function reResolveControl(
     const inspected = await access.inspect(record.item.target);
     if (signal?.aborted) return { ok: false, reason: REASONS.ABORTED };
     if (!inspected) return { ok: false, reason: REASONS.TARGET_CHANGED };
+    if (inspected.ambiguous === true) {
+      return { ok: false, reason: REASONS.TARGET_CHANGED };
+    }
+    if (Array.isArray(inspected.matches) && inspected.matches.length !== 1) {
+      return { ok: false, reason: REASONS.TARGET_CHANGED };
+    }
     if (typeof inspected.window === "string") liveWindow = inspected.window;
+    if (Array.isArray(inspected.controls)) liveControls = inspected.controls;
     liveControl = inspected.control ?? inspected;
   } else if (access.verifyFromSnapshot === true) {
     hasLiveInspect = true;
@@ -486,9 +523,18 @@ async function reResolveControl(
       return { ok: false, reason: REASONS.TARGET_CHANGED };
     }
     liveWindow = snap.window;
+    liveControls = Array.isArray(snap.controls) ? snap.controls : null;
     liveControl = Array.isArray(snap.controls)
       ? snap.controls.find((c) => c?.id === identity.id)
       : undefined;
+  }
+
+  // Recheck foreground window AFTER async matches/inspect/snapshot so a focus
+  // switch during inspection cannot authorize input on the new foreground app.
+  const postWin = await readActiveWindow(access);
+  if (signal?.aborted) return { ok: false, reason: REASONS.ABORTED };
+  if (postWin !== undefined && postWin !== identity.window) {
+    return { ok: false, reason: REASONS.WINDOW_CHANGED };
   }
 
   if (hasLiveInspect) {
@@ -502,6 +548,39 @@ async function reResolveControl(
       cleanName(liveControl.name) !== identity.name
     ) {
       return { ok: false, reason: REASONS.TARGET_CHANGED };
+    }
+    const expectedGroup = normalizeGroup(identity.group);
+    const liveGroup = normalizeGroup(liveControl.group);
+    if (liveGroup !== expectedGroup) {
+      return { ok: false, reason: REASONS.TARGET_CHANGED };
+    }
+    if (liveControls) {
+      const idMatches = liveControls.filter((c) => c?.id === identity.id);
+      if (idMatches.length !== 1) {
+        return { ok: false, reason: REASONS.TARGET_CHANGED };
+      }
+      const identityNameLower = identity.name.toLowerCase();
+      const fullMatches = liveControls.filter(
+        (c) =>
+          c &&
+          c.role === identity.role &&
+          cleanName(c.name).toLowerCase() === identityNameLower &&
+          normalizeGroup(c.group).toLowerCase() === expectedGroup.toLowerCase(),
+      );
+      if (fullMatches.length !== 1) {
+        return { ok: false, reason: REASONS.TARGET_CHANGED };
+      }
+      if (!expectedGroup) {
+        const bareMatches = liveControls.filter(
+          (c) =>
+            c &&
+            c.role === identity.role &&
+            cleanName(c.name).toLowerCase() === identityNameLower,
+        );
+        if (bareMatches.length !== 1) {
+          return { ok: false, reason: REASONS.TARGET_CHANGED };
+        }
+      }
     }
     if (
       !isValidControlRect(liveControl) ||
@@ -518,6 +597,59 @@ async function reResolveControl(
   }
 
   return { ok: true };
+}
+
+function validateCropTarget(plan, obs) {
+  const candidates = Array.isArray(obs?.unresolvedRegions)
+    ? obs.unresolvedRegions
+    : Array.isArray(obs?.unlabeledRegions)
+      ? obs.unlabeledRegions
+      : [];
+  if (candidates.length === 0) {
+    return {
+      ok: false,
+      reason: REASONS.INVALID_CROP,
+      detail: "No unresolved or unlabeled regions exist for a vision crop.",
+    };
+  }
+  const box = plan.box;
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const matchesBox = (region) => {
+    const r = region?.crop;
+    if (!r) return false;
+    return (
+      boxesOverlap(box, r) &&
+      cx >= r.x &&
+      cx <= r.x + r.w &&
+      cy >= r.y &&
+      cy <= r.y + r.h &&
+      box.x >= Math.max(0, r.x - 40) &&
+      box.y >= Math.max(0, r.y - 40) &&
+      box.x + box.w <= Math.min(1000, r.x + r.w + 40) &&
+      box.y + box.h <= Math.min(1000, r.y + r.h + 40)
+    );
+  };
+  if (plan.regionId !== undefined) {
+    const targeted = candidates.find((c) => c.regionId === plan.regionId);
+    if (!targeted || !matchesBox(targeted)) {
+      return {
+        ok: false,
+        reason: REASONS.INVALID_CROP,
+        detail: "Crop region does not match the specified unresolved region.",
+      };
+    }
+    return { ok: true, region: targeted };
+  }
+  const matched = candidates.find(matchesBox);
+  if (!matched) {
+    return {
+      ok: false,
+      reason: REASONS.INVALID_CROP,
+      detail: "Crop region is not bound to any unresolved region.",
+    };
+  }
+  return { ok: true, region: matched };
 }
 
 class TextDesktopPlanner {
@@ -828,10 +960,29 @@ class TextDesktopPlanner {
         }
       }
 
+      const finalWin = await readActiveWindow(this.access);
+      if (signal?.aborted) {
+        return finish({
+          ok: false,
+          route: "text_planner",
+          reason: REASONS.ABORTED,
+          costKind,
+        });
+      }
+      if (finalWin !== undefined && finalWin !== record.identity.window) {
+        return finish({
+          ok: false,
+          route: "text_planner",
+          reason: REASONS.WINDOW_CHANGED,
+          costKind,
+        });
+      }
+
       await this.dispatch({
         route: "text_planner",
         step,
         target: record.item.target,
+        window: record.identity.window,
         ref: plan.ref,
       });
       dispatches++;
@@ -861,9 +1012,7 @@ class TextDesktopPlanner {
         this.visionRouteApproved !== true ||
         typeof this.visionCropPlanner !== "function" ||
         typeof this.captureCrop !== "function" ||
-        (this.capabilities &&
-          this.capabilities.imageInput !== undefined &&
-          this.capabilities.imageInput !== "tested")
+        this.capabilities?.imageInput !== "tested"
       ) {
         return finish({
           ok: false,
@@ -890,6 +1039,16 @@ class TextDesktopPlanner {
           route: "vision_crop",
           reason: cropCheck.reason,
           detail: cropCheck.detail,
+        });
+      }
+
+      const targetCheck = validateCropTarget(plan, obs);
+      if (!targetCheck.ok) {
+        return finish({
+          ok: false,
+          route: "vision_crop",
+          reason: targetCheck.reason,
+          detail: targetCheck.detail,
         });
       }
 
@@ -1056,9 +1215,28 @@ class TextDesktopPlanner {
         }
       }
 
+      const finalCropWin = await readActiveWindow(this.access);
+      if (signal?.aborted) {
+        return finish({
+          ok: false,
+          route: "vision_crop",
+          reason: REASONS.ABORTED,
+          costKind,
+        });
+      }
+      if (finalCropWin !== undefined && finalCropWin !== obs.window) {
+        return finish({
+          ok: false,
+          route: "vision_crop",
+          reason: REASONS.WINDOW_CHANGED,
+          costKind,
+        });
+      }
+
       await this.dispatch({
         route: "vision_crop",
         step: translatedStep,
+        window: obs.window,
         box: plan.box,
       });
       dispatches++;

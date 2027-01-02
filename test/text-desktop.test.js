@@ -638,6 +638,11 @@ test("unlabeled icon crop respects vision approval, capability, size, window che
     platform: "win32",
     shareControlNames: true,
     visionRouteApproved: true,
+    capabilities: {
+      text: "tested",
+      structuredActions: "tested",
+      imageInput: "tested",
+    },
     captureCrop: async () => ({ window: "win-editor", image: "data:..." }),
     visionCropPlanner: async () => ({
       action: "click",
@@ -709,6 +714,11 @@ test("unlabeled icon crop respects vision approval, capability, size, window che
     platform: "win32",
     shareControlNames: true,
     visionRouteApproved: true,
+    capabilities: {
+      text: "tested",
+      structuredActions: "tested",
+      imageInput: "tested",
+    },
     approve: async () => {
       swapAccess.setWindow("win-other");
       return true;
@@ -797,4 +807,256 @@ test("balanced 16-case benchmark passes all actionable and refusal cases with lo
     report.cases.candidate.every((c) => c.passed),
     true,
   );
+});
+
+test("TB-13 regressions: async foreground switch, group swap, post-approval ambiguity, and crop gating", async () => {
+  // 1. Foreground window changes DURING the second async inspect call after approval.
+  let activeWin = "win-a";
+  let inspectCalls = 0;
+  let dispatches = 0;
+  const saveControl = {
+    id: "btn-save",
+    role: "button",
+    name: "Save",
+    group: "Alpha",
+    x: 100,
+    y: 100,
+    width: 80,
+    height: 36,
+  };
+  const asyncSwapAccess = {
+    activeWindow: async () => activeWin,
+    run: async (method) => {
+      if (method === "snapshot") {
+        return { window: "win-a", controls: [saveControl] };
+      }
+      if (method === "matches") return true;
+      throw Error("unexpected method: " + method);
+    },
+    inspect: async () => {
+      inspectCalls++;
+      if (inspectCalls === 2) {
+        // Switch foreground to B DURING the async inspect while still returning A's valid control.
+        activeWin = "win-b";
+      }
+      return { window: "win-a", control: saveControl };
+    },
+  };
+  const asyncSwapPlanner = new TextDesktopPlanner({
+    access: asyncSwapAccess,
+    bounds: () => BOUNDS,
+    platform: "win32",
+    shareControlNames: true,
+    reviewMode: () => "all",
+    approve: async () => true,
+    textPlanner: async ({ controls }) => ({
+      kind: "click_control",
+      ref: controls[0].ref,
+      effect: "none",
+    }),
+    dispatch: async () => {
+      dispatches++;
+    },
+  });
+  const asyncSwapRes = await asyncSwapPlanner.execute("Click Save in Alpha");
+  assert.equal(asyncSwapRes.ok, false);
+  assert.equal(asyncSwapRes.reason, REASONS.WINDOW_CHANGED);
+  assert.equal(dispatches, 0);
+
+  // 2. Changed control group identity (same id, role, label, geometry) -> ZERO dispatches.
+  const alphaSave = {
+    id: "btn-shared",
+    role: "button",
+    name: "Save",
+    group: "Alpha",
+    x: 100,
+    y: 100,
+    width: 80,
+    height: 36,
+  };
+  const betaSave = {
+    id: "btn-shared",
+    role: "button",
+    name: "Save",
+    group: "Beta",
+    x: 100,
+    y: 100,
+    width: 80,
+    height: 36,
+  };
+  let groupInspectCount = 0;
+  let groupDispatches = 0;
+  const groupSwapPlanner = new TextDesktopPlanner({
+    access: {
+      activeWindow: async () => "win-a",
+      run: async (method) => {
+        if (method === "snapshot") {
+          return {
+            window: "win-a",
+            controls: [
+              alphaSave,
+              { ...betaSave, id: "btn-beta-other", y: 200 },
+            ],
+          };
+        }
+        if (method === "matches") return true;
+        throw Error("unexpected method: " + method);
+      },
+      inspect: async () => {
+        groupInspectCount++;
+        return {
+          window: "win-a",
+          control: groupInspectCount === 1 ? alphaSave : betaSave,
+        };
+      },
+    },
+    bounds: () => BOUNDS,
+    platform: "win32",
+    shareControlNames: true,
+    reviewMode: () => "all",
+    approve: async () => true,
+    textPlanner: async ({ controls }) => ({
+      kind: "click_control",
+      ref: controls.find((c) => c.group === "Alpha").ref,
+      effect: "none",
+    }),
+    dispatch: async () => {
+      groupDispatches++;
+    },
+  });
+  const groupSwapRes = await groupSwapPlanner.execute("Click Save in Alpha");
+  assert.equal(groupSwapRes.ok, false);
+  assert.equal(groupSwapRes.reason, REASONS.TARGET_CHANGED);
+  assert.equal(groupDispatches, 0);
+
+  // 3. Duplicate controls becoming ambiguous after approval -> ZERO dispatches.
+  let dupPhase = 0;
+  let dupDispatches = 0;
+  const dupPlanner = new TextDesktopPlanner({
+    access: {
+      activeWindow: async () => "win-a",
+      run: async (method) => {
+        if (method === "snapshot") {
+          if (dupPhase === 0) return { window: "win-a", controls: [alphaSave] };
+          return {
+            window: "win-a",
+            controls: [alphaSave, { ...alphaSave, id: "btn-dup-2", x: 220 }],
+          };
+        }
+        if (method === "matches") return true;
+        throw Error("unexpected method: " + method);
+      },
+      inspect: async () => ({
+        window: "win-a",
+        control: alphaSave,
+        controls:
+          dupPhase === 0
+            ? [alphaSave]
+            : [alphaSave, { ...alphaSave, id: "btn-dup-2", x: 220 }],
+      }),
+    },
+    bounds: () => BOUNDS,
+    platform: "win32",
+    shareControlNames: true,
+    reviewMode: () => "all",
+    approve: async () => {
+      dupPhase = 1;
+      return true;
+    },
+    textPlanner: async ({ controls }) => ({
+      kind: "click_control",
+      ref: controls[0].ref,
+      effect: "none",
+    }),
+    dispatch: async () => {
+      dupDispatches++;
+    },
+  });
+  const dupRes = await dupPlanner.execute("Click Save in Alpha");
+  assert.equal(dupRes.ok, false);
+  assert.equal(dupRes.reason, REASONS.TARGET_CHANGED);
+  assert.equal(dupDispatches, 0);
+
+  // 4. Unrelated crop requests and omitted/untested image capabilities -> ZERO captures, ZERO vision calls.
+  const labeledOnly = {
+    window: "win-a",
+    controls: [alphaSave, { ...betaSave, id: "btn-beta", y: 220 }],
+  };
+  const unrelatedBox = { x: 600, y: 600, w: 100, h: 100 };
+
+  for (const capabilities of [
+    null,
+    {},
+    { text: "tested", structuredActions: "tested", imageInput: "untested" },
+    { text: "tested", structuredActions: "tested", imageInput: "tested" },
+  ]) {
+    let captures = 0;
+    let visionCalls = 0;
+    const cropPlanner = new TextDesktopPlanner({
+      access: makeAccess(labeledOnly),
+      bounds: () => BOUNDS,
+      platform: "win32",
+      shareControlNames: true,
+      visionRouteApproved: true,
+      capabilities,
+      captureCrop: async () => {
+        captures++;
+        return { window: "win-a", image: "crop" };
+      },
+      visionCropPlanner: async () => {
+        visionCalls++;
+        return { action: "click", x: 500, y: 500, effect: "none" };
+      },
+      textPlanner: async () => ({
+        kind: "request_crop",
+        box: unrelatedBox,
+      }),
+      dispatch: async () => assert.fail("must not dispatch"),
+    });
+    const res = await cropPlanner.execute("Inspect unrelated region");
+    assert.equal(res.ok, false);
+    assert.equal(
+      res.reason,
+      capabilities?.imageInput === "tested"
+        ? REASONS.INVALID_CROP
+        : REASONS.VISION_ROUTE_REQUIRED,
+    );
+    assert.equal(captures, 0);
+    assert.equal(visionCalls, 0);
+  }
+
+  // Positive control: unchanged Alpha control dispatches once with bound window identity.
+  let boundDispatch = null;
+  const okPlanner = new TextDesktopPlanner({
+    access: {
+      activeWindow: async () => "win-a",
+      run: async (method) => {
+        if (method === "snapshot")
+          return { window: "win-a", controls: [alphaSave] };
+        if (method === "matches") return true;
+        throw Error("unexpected method: " + method);
+      },
+      inspect: async () => ({
+        window: "win-a",
+        control: alphaSave,
+        controls: [alphaSave],
+      }),
+    },
+    bounds: () => BOUNDS,
+    platform: "win32",
+    shareControlNames: true,
+    reviewMode: () => "all",
+    approve: async () => true,
+    textPlanner: async ({ controls }) => ({
+      kind: "click_control",
+      ref: controls[0].ref,
+      effect: "none",
+    }),
+    dispatch: async (action) => {
+      boundDispatch = action;
+    },
+  });
+  const okRes = await okPlanner.execute("Click Save in Alpha");
+  assert.equal(okRes.ok, true);
+  assert.equal(boundDispatch?.window, "win-a");
 });
