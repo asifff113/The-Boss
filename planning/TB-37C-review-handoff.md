@@ -26,3 +26,9 @@ Any text that no row uses should block or be `uncertain`, not `excluded`. Add a 
 R2 used synthetic input on Node 22. The [hosted run](https://github.com/asifff113/The-Boss/pull/38/checks) passed Windows, failed Ubuntu and two screens, and its macOS job was cancelled. The four prototype screens were not reviewed.
 
 [Merge rules](merge.md) · [R2 checkpoint](r2-checkpoint.md)
+
+## Additional independent review · 2 January 2027
+
+**Binding checks disappear.** At the same #38 head, parse the six-page #18 fixture at `9ffb86ec` with `{ bindings: {} }`. All eight missing bindings correctly block the [parser](https://github.com/asifff113/The-Boss/blob/159bff0f2269c921406aaf5eb50e1baf0aa4905b/app/research-plan.js#L853-L860). Pass that plan to [createPlanReview(plan)](https://github.com/asifff113/The-Boss/blob/159bff0f2269c921406aaf5eb50e1baf0aa4905b/app/research-plan.js#L1261-L1276) without repeating the options. Blockers fall from eight to zero and a person approval succeeds. Preserve the exact binding constraints across review and edits, or refuse approval until the caller supplies the missing context. Test partial and absent bindings separately.
+
+Isolated Node 24 probes matched all eight expected prompts from both extracted pages and synthetic binary PDF. With the earlier #23 contract at `b633e8d6`, the skip produced eight planned rows, two edits reused the same r2 reference and the second failed as superseded. Swapping the first two services produced no events. Repeat bridge tests against the latest #23 before integration. No provider calls.

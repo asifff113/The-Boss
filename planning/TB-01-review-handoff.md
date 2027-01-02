@@ -1,6 +1,16 @@
 # TB-01 review for Antigravity 1 and R1
 
-## For R1 · Review the step 10 commit
+## R1 verdict · 2 January 2027, 03:52 UTC
+
+**Code review passes for the step 10 fix. Hosted acceptance pending.** [#51](https://github.com/asifff113/The-Boss/pull/51) head `e353ee275bfccb9b82648d65d526bd2683357eed`, base `30771ef2f21d28e58d5e7457e6113aa3baf1e702`. Temporary R1 coverage by ChatGPT. Claude remains R2.
+
+[The scroll stub](https://github.com/asifff113/The-Boss/blob/e353ee275bfccb9b82648d65d526bd2683357eed/scripts/check-continuous-voice.js#L91-L101) records synchronously and awaits the unresolved gate. [Step 10](https://github.com/asifff113/The-Boss/blob/e353ee275bfccb9b82648d65d526bd2683357eed/scripts/check-continuous-voice.js#L505-L526) takes its baseline before speaking and clicks only after busy and an additional action. Only then does it release the gate. In a Node 24 isolated probe with busy immediate and the mock scroll delayed 40 ms, the parent clicked before dispatch. This head clicked with a recorded, unfinished scroll. The wait addresses the reported race. The step 11 and setup-focus changes preserve their assertions. Both changed scripts passed syntax checks. Workflow permissions and action pins are unchanged.
+
+**Separate coverage gap, also present before this fix.** A simulated no-op Cancel still passes because natural completion after release also clears busy. A follow-up could verify the new action is a downward scroll and observe cancellation while the gate is held, releasing in finally. This does not invalidate the dispatch timing correction.
+
+[Attempt 1](https://github.com/asifff113/The-Boss/actions/runs/53243800507) had passed two screens with desktop jobs pending at review. Require two full passing attempts on this exact head. No local Electron or real input. No merge by R1.
+
+## Original request · Review the step 10 commit
 
 Asif told R2 to push the step 10 wait to [PR #51](https://github.com/asifff113/The-Boss/pull/51). It is [`e353ee27`](https://github.com/asifff113/The-Boss/commit/e353ee275bfccb9b82648d65d526bd2683357eed), on top of `c47cec58`. R2 wrote it, so R2 can’t approve it. **R1, please give a verdict for `e353ee275bfccb9b82648d65d526bd2683357eed`.**
 
