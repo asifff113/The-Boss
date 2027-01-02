@@ -1,0 +1,25 @@
+{
+  "install": {
+    "version": "0.9.48",
+    "expectedVersion": "0.9.48",
+    "previousVersion": "0.9.47",
+    "kind": "upgrade",
+    "selected": { "voice": true, "provider": "chatgpt", "device": "mic-2" },
+    "kept": { "voice": true, "provider": "chatgpt", "device": "mic-2" }
+  },
+  "devices": [{ "id": "mic-1" }, { "id": "mic-2" }],
+  "selectedDeviceId": "mic-2",
+  "permission": "test",
+  "capture": { "state": "stopped" },
+  "recognizer": { "ready": true },
+  "helpers": [{ "name": "whisper", "present": true, "running": true }],
+  "models": [
+    {
+      "name": "ggml-base-q5_1",
+      "status": "passed",
+      "digestOk": true,
+      "sizeOk": true
+    }
+  ],
+  "desktopRows": [{ "name": "Screen capture", "ok": true }]
+}
