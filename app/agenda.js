@@ -22,6 +22,11 @@ class Task {
       ? options.pending.map((item) => ({ ...item }))
       : [];
     this.unverified = Math.max(this.pending.length, options.unverified ?? 0);
+    // Sensitive actions that visibly changed the app. That counts as progress
+    // here, but it doesn't prove that a message arrived or an order went through.
+    this.sent = Array.isArray(options.sent)
+      ? options.sent.map((item) => ({ ...item }))
+      : [];
     this.completed = options.completed ?? 0;
     this.segments = options.segments ?? 0;
     this.savedElapsedMs = Math.max(
@@ -31,6 +36,39 @@ class Task {
     this.sessionStarted = undefined;
     this.offered = options.offered === true;
     this.recovered = options.recovered === true;
+    // After a restart nobody here saw what became of them.
+    this.unsettled = this.recovered && this.sent.length > 0;
+    // Whether the person was shown a read-only check of them since.
+    this.inspected = false;
+  }
+  // Saved for its turn, but nothing of it reached an AI or an app.
+  get unstarted() {
+    return (
+      !this.segments &&
+      !this.completed &&
+      !this.steps.length &&
+      !this.target &&
+      !this.unverified &&
+      !this.needsCheck
+    );
+  }
+  // Whether TB may only look until the person has settled an earlier action.
+  get needsCheck() {
+    return (
+      this.recovered &&
+      (this.unsettled || this.unverified > 0 || this.pending.length > 0)
+    );
+  }
+  // Only for the person's own “carry on” after they saw the check. A model's
+  // answer, a timer or a visible change must never call this.
+  settle() {
+    if (!this.needsCheck || !this.inspected) return false;
+    for (const step of this.steps) if (step.effect) step.checked = true;
+    this.pending = [];
+    this.sent = [];
+    this.unverified = 0;
+    this.unsettled = this.inspected = false;
+    return true;
   }
   begin(now = performance.now()) {
     this.started ??= now;
@@ -73,6 +111,7 @@ class Task {
       observed: false,
       at: nowMs,
     };
+    this.inspected = false;
     this.noteStep(step);
     if (this.pending.length < recent) this.pending.push(step);
     this.unverified++;
@@ -97,9 +136,29 @@ class Task {
       );
       if (pendingIndex >= 0) this.pending.splice(pendingIndex, 1);
       if (this.unverified > this.pending.length) this.unverified--;
+      this.sent = [...this.sent, dispatch].slice(-recent);
     } else this.noteStep({ action, observed: true });
     this.completed++;
     this.lastVerified = now;
+  }
+  snapshot() {
+    return {
+      steps: this.steps.map((step) => ({ ...step })),
+      pending: this.pending.map((item) => ({ ...item })),
+      sent: this.sent.map((item) => ({ ...item })),
+      unverified: this.unverified,
+      completed: this.completed,
+      lastVerified: this.lastVerified,
+    };
+  }
+  restore(snap) {
+    if (!snap) return;
+    this.steps = snap.steps.map((step) => ({ ...step }));
+    this.pending = snap.pending.map((item) => ({ ...item }));
+    this.sent = snap.sent.map((item) => ({ ...item }));
+    this.unverified = snap.unverified;
+    this.completed = snap.completed;
+    this.lastVerified = snap.lastVerified;
   }
   toJSON(now = performance.now()) {
     return {
@@ -108,11 +167,14 @@ class Task {
       connection: this.connection ?? "",
       target: this.target ?? null,
       since: this.since.slice(-10),
-      steps: this.steps.slice(-recent).map(({ action, effect, observed }) => ({
-        action,
-        ...(effect ? { effect } : {}),
-        observed: observed === true,
-      })),
+      steps: this.steps
+        .slice(-recent)
+        .map(({ action, effect, observed, checked }) => ({
+          action,
+          ...(effect ? { effect } : {}),
+          observed: observed === true,
+          ...(checked ? { checked: true } : {}),
+        })),
       pending: this.pending
         .slice(-recent)
         .map(({ id, action, effect, at }) => ({
@@ -122,6 +184,13 @@ class Task {
           observed: false,
           at: at ?? 0,
         })),
+      sent: this.sent.map(({ id, action, effect, at }) => ({
+        id,
+        action,
+        ...(effect ? { effect } : {}),
+        observed: true,
+        at: at ?? 0,
+      })),
       unverified: Math.max(this.pending.length, this.unverified),
       completed: this.completed,
       segments: this.segments,
@@ -136,6 +205,7 @@ class Task {
       since: data.since,
       steps: data.steps,
       pending: data.pending,
+      sent: data.sent,
       unverified: data.unverified,
       completed: data.completed,
       segments: data.segments,
@@ -154,10 +224,11 @@ class Agenda {
     this.paused = [];
     this.next = [];
   }
-  get full() {
-    return this.paused.length >= most;
+  // Whether there's a place for this one without dropping another.
+  fits(task) {
+    return this.paused.includes(task) || this.paused.length < most;
   }
-  // Nothing is dropped to make room. Whoever adds a task checks `full` first.
+  // Nothing is dropped to make room. Whoever adds a task checks `fits` first.
   pause(task) {
     this.paused = this.paused.filter((other) => other !== task);
     task.offered = false;
@@ -261,8 +332,16 @@ const corrects = (text) => {
 // Only the AI can tell from the words and the screen whether a later request
 // changed the earlier one, as “now bend it” does, or was something else.
 const over = "Nothing left";
-const stepText = ({ action, effect, observed }) =>
-  [action, effect, observed ? "visible change" : "result unconfirmed"]
+const stepText = ({ action, effect, observed, checked }) =>
+  [
+    action,
+    effect,
+    checked
+      ? "checked by the person"
+      : observed
+        ? "visible change"
+        : "result unconfirmed",
+  ]
     .filter(Boolean)
     .join(" / ");
 const pendingOutsideSteps = (steps, pending) => {
@@ -286,6 +365,9 @@ const goBackTo = (
     (steps.length
       ? `. Recent steps reported by TB in order: ${steps.map(stepText).join("; ")}. A visible change after a sensitive action doesn’t prove its final result. Check the current screen and continue from the first unfinished step. Never resend or repeat a sensitive step if you can’t establish that it did not happen; ask the person what happened`
       : "") +
+    (steps.some((step) => step.checked)
+      ? ". The person looked at the steps marked as checked after a restart and chose to carry on. Treat them as done and never repeat them. If the screen shows otherwise, ask the person"
+      : "") +
     (unresolved.length
       ? `. Unconfirmed sensitive actions: ${unresolved.map(stepText).join("; ")}`
       : "") +
@@ -296,10 +378,14 @@ const goBackTo = (
     text
   );
 };
-const inspectUncertain = (text, { steps = [], pending = [] } = {}) => {
-  const unresolved = pending.length
-    ? pending
-    : steps.filter((step) => !step.observed);
+const inspectUncertain = (
+  text,
+  { steps = [], pending = [], sent = [] } = {},
+) => {
+  const known = [...sent, ...pending];
+  const unresolved = known.length
+    ? known
+    : steps.filter((step) => !step.observed && !step.checked);
   const summary = unresolved.length
     ? ` Unconfirmed actions: ${unresolved.map(stepText).join("; ")}.`
     : "";

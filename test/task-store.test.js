@@ -128,6 +128,36 @@ test("saves and loads an encrypted, bounded checkpoint without leaking plaintext
   assert.deepEqual(store.load(), { status: "empty", state: null });
 });
 
+test("keeps visibly changed sensitive actions, including from older checkpoints", (t) => {
+  const store = new TaskStore({
+    file: path.join(makeTempDir(t), "tasks.json"),
+    storage: fakeStorage(),
+  });
+  const send = { action: "click", effect: "send", observed: true };
+  const load = (overrides) => {
+    assert.equal(store.save({ active: sampleTask(overrides) }).ok, true);
+    return store.load().state.active;
+  };
+  const many = Array.from({ length: 15 }, (_, i) => ({
+    ...send,
+    id: "sent-" + i,
+    at: i,
+    text: "PRIVATE",
+  }));
+  const kept = load({ sent: many }).sent;
+  assert.equal(kept.length, 12);
+  assert.deepEqual(kept.at(-1), { ...send, id: "sent-14", at: 14 });
+
+  // Before 0.9.49, only the recent steps told that something was sent.
+  const older = load({ steps: [send, { action: "scroll", observed: true }] });
+  assert.equal(older.sent.length, 1);
+  assert.equal(older.sent[0].effect, "send");
+  assert.equal(
+    load({ steps: [{ ...send, checked: true }], sent: [] }).sent.length,
+    0,
+  );
+});
+
 test("rejects unavailable or basic_text encryption and preserves prior valid checkpoint", (t) => {
   const dir = makeTempDir(t);
   const file = path.join(dir, "tasks.json");
@@ -324,4 +354,29 @@ test("window matching rejects handle-only, title-only, process-only, and duplica
     matchTaskWindow({ ...saved, started: "" }, [exact]).status,
     "ambiguous",
   );
+});
+
+test("records lastError consistently on every unreadable load path", (t) => {
+  const dir = makeTempDir(t);
+  const file = path.join(dir, "tasks.json");
+  const storage = fakeStorage();
+  const store = new TaskStore({ file, storage });
+
+  fs.writeFileSync(file, "");
+  assert.equal(store.load().reason, "empty_or_invalid");
+  assert.equal(store.lastError, "empty_or_invalid");
+
+  fs.writeFileSync(file, "{not json");
+  assert.equal(store.load().reason, "corrupt_json");
+  assert.equal(store.lastError, "corrupt_json");
+
+  fs.writeFileSync(file, "x".repeat(LIMITS.fileBytes + 1));
+  assert.equal(store.load().reason, "oversized");
+  assert.equal(store.lastError, "oversized");
+
+  assert.equal(store.save({ active: sampleTask() }).ok, true);
+  assert.equal(store.lastError, null);
+  const otherKeyStore = new TaskStore({ file, storage: fakeStorage() });
+  assert.equal(otherKeyStore.load().reason, "decrypt_failed");
+  assert.equal(otherKeyStore.lastError, "decrypt_failed");
 });
