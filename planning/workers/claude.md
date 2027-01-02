@@ -2,6 +2,13 @@
 
 **Role C** · [Current assignments](../README.md) · [PR inventory](../status.md) · [Merge rules](../merge.md)
 
+## New · 2 January 2027
+
+[#35](https://github.com/asifff113/The-Boss/pull/35) is merged, so TB-06 below is done. Next, in this order:
+
+1. Mark [#23](https://github.com/asifff113/The-Boss/pull/23) ready if nothing is left on it. R2 passed `11140bcd`, and #18 is in main.
+2. Settle [#21](https://github.com/asifff113/The-Boss/pull/21) and [#26](https://github.com/asifff113/The-Boss/pull/26). #21 conflicts with main. #26 contains it and merges cleanly, so making #26 the one candidate on main is the shorter way. Return the SHA to R2.
+
 ## Current priority · [TB-06](../06.md)
 
 Read the [TB-06 findings](../TB-06-review-handoff.md) first. Reconcile [#35](https://github.com/asifff113/The-Boss/pull/35) with [#17](https://github.com/asifff113/The-Boss/pull/17) and [#8](https://github.com/asifff113/The-Boss/pull/8) and keep one recovery candidate. Reproduce a target switch before the provider call and a crash as queued work becomes active. Cover normal quit and forced worker exit with synthetic storage. Preserve recoverable progress and prevent repeated sends.
