@@ -2,14 +2,17 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 01:00 UTC
+- Updated — 2027-01-02 01:16 UTC
 - Merge in progress — none. No R2 merges made.
 - Last observed [main](https://github.com/asifff113/The-Boss/tree/30771ef2f21d28e58d5e7457e6113aa3baf1e702) — `30771ef2f21d28e58d5e7457e6113aa3baf1e702`
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
 
 ## Resume here
 
-**Next is the combined CI fix, [#51](https://github.com/asifff113/The-Boss/pull/51)** at `c3c7c7f45ce447d5cf42f6c30810035d217b4f68`, based on current main. R2’s code review passed. [Its first hosted run](https://github.com/asifff113/The-Boss/actions/runs/53225674514) has passed two screens. Its three desktop jobs were still going. It needs two green desktop runs on that revision, so rerun it once after the first pass. Check whether R1 has posted a verdict. Then merge it with the head SHA guard, wait for main to pass and close nothing that isn’t covered.
+**Next is the combined CI fix, [#51](https://github.com/asifff113/The-Boss/pull/51)**, now at `49e7350f5a442426a10b208df082c5ac8e38370b` on main `30771ef2`. R1 and R2 both passed the code at the earlier head `c3c7c7f4`. The one new commit changes only `scripts/check-continuous-voice.js`, and R2 passed it. R1 hasn’t reviewed it yet.
+
+- [First run at `c3c7c7f4`](https://github.com/asifff113/The-Boss/actions/runs/53225674514) doesn’t count. Ubuntu and two screens passed. Windows was cancelled by the new push. macOS passed all unit tests, then the voice check timed out at “confirmed command executes”. The script slept 1.4 seconds, and TB waits for 1.2 seconds of quiet audio before a sentence ends. On a slow runner the next sentence joined the last one. That pause is intended, so this was a fault in the test. It now waits for the delivery.
+- [The run at `49e7350f`](https://github.com/asifff113/The-Boss/actions/runs/53228099260) is going. It must pass on all four jobs. Then rerun it once for the second pass, merge with the head SHA guard and wait for main to pass.
 
 R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They fail only in the four tests that #51 is meant to fix. Their two-screen jobs fail or are skipped. After #51 lands, they need new runs on the new main. Then continue with [#15](https://github.com/asifff113/The-Boss/pull/15) (`d1ec7734`, includes #14) and [#20](https://github.com/asifff113/The-Boss/pull/20) (`d747deeb`). Both changed today. R1 covers them first. #15 needs changes. Asif decided that “Hey TB” keeps working in Keep listening when its setting is off. B owns [that and two smaller notes](TB-03-review-handoff.md). #20 hasn’t been reviewed by R2.
 
@@ -17,7 +20,7 @@ R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They f
 
 | PR | Reviewed head | Decision and next step |
 |---|---|---|
-| [#51](https://github.com/asifff113/The-Boss/pull/51) | `c3c7c7f45ce447d5cf42f6c30810035d217b4f68` | Code passed, 342 of 342 affected tests. Workflow permissions and pinned actions are unchanged. Waiting for hosted runs. |
+| [#51](https://github.com/asifff113/The-Boss/pull/51) | `49e7350f5a442426a10b208df082c5ac8e38370b` | Code passed. 342 of 342 affected tests passed at `c3c7c7f4`, before the script-only commit. Workflow permissions and pinned actions are unchanged. Waiting for hosted runs. |
 | [#18](https://github.com/asifff113/The-Boss/pull/18) | `4cdde232cfae34f5ab022aef837384e26c2569f1` | Passed, 29 of 29 tests. The validator caught all 20 changes R2 made to valid data. Merge after #51 with new runs. |
 | [#23](https://github.com/asifff113/The-Boss/pull/23) | `475a5a2feb6bf493adefa8801218015894efcb57` | [Both findings fixed](TB-37B-review-handoff.md). Still a draft. C marks it ready. Merge after #51 and #18. |
 | [#35](https://github.com/asifff113/The-Boss/pull/35) | `f3db2529` | [Full list fixed](TB-06-review-handoff.md). Still a draft. C finishes it. Check all hosted jobs and how it replaces #17 and #8. |
