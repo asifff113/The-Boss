@@ -466,6 +466,91 @@ function buildHeldOutCorpus() {
     entry("heldout-positive", "Now open its settings", "accept", active),
     entry("heldout-positive", "No, scroll up instead", "accept", active),
     entry("heldout-positive", "TB, stop", "accept", active),
+    // R2 wake-window polite requests (must accept) and interpersonal/household talk (reject/confirm)
+    entry(
+      "heldout-wake-window-polite",
+      "Can you email Priya the report",
+      "accept",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-polite",
+      "Could you schedule a meeting for Friday",
+      "accept",
+      idleWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-polite",
+      "Can you compare these two files",
+      "accept",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-polite",
+      "Would you dim the screen",
+      "accept",
+      idleWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-polite",
+      "Can you calculate 15 percent of 80",
+      "accept",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-polite",
+      "Could you highlight the first row",
+      "accept",
+      idleWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-polite",
+      "Can you reopen that tab",
+      "accept",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-other",
+      "Did you read that book mom gave you",
+      "reject",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-other",
+      "Can you bring me the charger",
+      "confirm",
+      idleWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-other",
+      "Could you take the dog out",
+      "confirm",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-other",
+      "Can you turn the oven off",
+      "confirm",
+      idleWin,
+      { recognition: null, acoustic: null },
+    ),
+    entry(
+      "heldout-wake-window-other",
+      "Can you pick up the kids",
+      "confirm",
+      activeWin,
+      { recognition: null, acoustic: null },
+    ),
   ];
 }
 
@@ -519,6 +604,14 @@ function formatTable(report) {
       fmt("baseline", report.heldOut.baseline.overall),
       fmt("candidate", report.heldOut.candidate.overall),
     );
+    if (report.heldOut.wakeWindow) {
+      lines.push(
+        "",
+        `Held-out wake window only (${report.heldOut.wakeWindow.totalCases} cases):`,
+        fmt("baseline", report.heldOut.wakeWindow.baseline),
+        fmt("candidate", report.heldOut.wakeWindow.candidate),
+      );
+    }
   }
   return lines.join("\n");
 }

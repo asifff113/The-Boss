@@ -40,8 +40,11 @@ const tvCommandStart =
 const noiseToken = /^(?:(?:\[[^\]]+\]|\([^)]+\)|♪[\s♪]*)[\s.,!?…]*)+$/;
 const noiseOrFiller =
   /^(?:(?:u+[hm]+|a+h+|o+h+|e+h+|e+r+m?|h+m+|m+(?:-?h+m+)?|\[[^\]]+\]|\([^)]+\)|♪[\s♪]*)[\s.,!?…]*)+$/i;
-const wakeWindowCommandVerb =
-  /\b(?:open|close|click|press|select|scroll|type|copy|paste|move|drag|search|show|point|read|write|draft|reply|send|save|delete|run|play|pause|resume|stop|start|launch|switch|find|go|make|change|turn|set|put|use|fill|choose|pick|bring|navigate|zoom|minimize|maximize|undo|redo|refresh|reload|print|download|upload|install|remove|add|create|rename|sort|filter|take|clear|hide|mute|unmute|cancel|list|check|preview|summarize|explain|translate|remind)\b/i;
+const interpersonalQuestion = /^(?:did|have|are|do|were)\s+you\b/i;
+const householdErrandAction =
+  /\b(?:bring|pass|hand|fetch|toss|grab)\s+me\b|\b(?:dog|cat|kids?|children|baby|oven|stove|fridge|microwave|dishwasher|laundry|trash|garbage|dishes|door|thermostat|car|keys|groceries|charger)\b/i;
+const digitalContext =
+  /\b(?:file|files|tab|tabs|screen|email|report|calendar|meeting|window|windows|app|apps|doc|docs|document|message|link|page|browser|computer|laptop|desktop|settings|row|column|folder)\b/i;
 
 function isPunctuationSeparated(token, separator) {
   if (/[,!?;:—:-]/.test(separator)) return true;
@@ -392,7 +395,9 @@ function classifyDirectedSpeech({
 
   // 3. Open 8-second wake window.
   // Enforce strong negative audio evidence and reject clear side-talk aimed at
-  // other people in the room even while the wake window is open.
+  // other people in the room. Because the user just addressed TB, polite
+  // requests are accepted by default rather than filtered by a fixed verb list,
+  // while ambiguous household/physical-errand requests ask for confirmation.
   if (state.wakeEnabled) {
     if (mentionsWake.test(said) || thirdPerson.test(lower))
       return { accept: false, reason: "not-addressed", signals };
@@ -401,15 +406,31 @@ function classifyDirectedSpeech({
         return { accept: false, reason: "low-confidence", signals };
       if (ac.backgroundMedia)
         return { accept: false, reason: "background-media", signals };
-      const hasCommandVerb = wakeWindowCommandVerb.test(lower);
       if (
         vocative ||
         socialAddress.test(lower) ||
-        (modalAsk.test(lower) && !hasCommandVerb) ||
-        (smallTalk.test(lower) && roomLeak && !hasCommandVerb) ||
-        (roomLeak && !hasCommandVerb)
+        interpersonalQuestion.test(lower) ||
+        (roomLeak && correctionLead.test(lower)) ||
+        (roomLeak &&
+          !modalAsk.test(lower) &&
+          !imperative.test(lower) &&
+          !digitalContext.test(lower))
       ) {
         return { accept: false, reason: "side-talk", signals };
+      }
+      if (
+        modalAsk.test(lower) &&
+        householdErrandAction.test(lower) &&
+        !digitalContext.test(lower)
+      ) {
+        return {
+          accept: false,
+          confirm: true,
+          text: said,
+          reason: "ambiguous-wake-window",
+          prompt: confirmPrompt(said),
+          signals,
+        };
       }
       signals.transcript.kind = "wake-window";
       return {
@@ -757,6 +778,9 @@ function evaluateCorpus(cases, { simulatedHours = 2 } = {}) {
   });
   const baseline = makeTracker();
   const candidate = makeTracker();
+  const wakeWindowBaseline = emptyBucket(simulatedHours);
+  const wakeWindowCandidate = emptyBucket(simulatedHours);
+  let wakeWindowCases = 0;
   const disagreements = [];
 
   for (const item of cases) {
@@ -775,6 +799,11 @@ function evaluateCorpus(cases, { simulatedHours = 2 } = {}) {
     scoreVerdict(baseline.groups[group], item.expected, observed.live);
     scoreVerdict(candidate.overall, item.expected, observed.candidate);
     scoreVerdict(candidate.groups[group], item.expected, observed.candidate);
+    if (item.state && item.state.wakeUntil > (item.state.now ?? 0)) {
+      wakeWindowCases++;
+      scoreVerdict(wakeWindowBaseline, item.expected, observed.live);
+      scoreVerdict(wakeWindowCandidate, item.expected, observed.candidate);
+    }
 
     if (!observed.agreement) {
       disagreements.push({
@@ -794,6 +823,8 @@ function evaluateCorpus(cases, { simulatedHours = 2 } = {}) {
     for (const key of Object.keys(tracker.groups))
       finalizeBucket(tracker.groups[key]);
   }
+  finalizeBucket(wakeWindowBaseline);
+  finalizeBucket(wakeWindowCandidate);
 
   return {
     simulatedHours,
@@ -802,6 +833,11 @@ function evaluateCorpus(cases, { simulatedHours = 2 } = {}) {
     totalCases: cases.length,
     baseline,
     candidate,
+    wakeWindow: {
+      totalCases: wakeWindowCases,
+      baseline: wakeWindowBaseline,
+      candidate: wakeWindowCandidate,
+    },
     disagreements,
   };
 }

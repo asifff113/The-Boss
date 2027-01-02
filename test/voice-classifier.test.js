@@ -445,6 +445,13 @@ test("TB-09 regressions: strong negative audio and wake-window side talk rejecte
       "Can you open Calculator",
       "Write an email about lunch tomorrow",
       "Stop",
+      "Can you email Priya the report",
+      "Could you schedule a meeting for Friday",
+      "Can you compare these two files",
+      "Would you dim the screen",
+      "Can you calculate 15 percent of 80",
+      "Could you highlight the first row",
+      "Can you reopen that tab",
     ]) {
       const res = classifyDirectedSpeech({
         text: winGood,
@@ -454,6 +461,38 @@ test("TB-09 regressions: strong negative audio and wake-window side talk rejecte
         acoustic: null,
       });
       assert.equal(res.accept, true, `${name} window positive: ${winGood}`);
+      assert.equal(res.method, "wake", `${name} window method: ${winGood}`);
+    }
+    // R2 follow-up: interpersonal/household talk in the wake window must never auto-execute.
+    assert.equal(
+      classifyDirectedSpeech({
+        text: "Did you read that book mom gave you",
+        state: windowState,
+        hooks,
+        recognition: null,
+        acoustic: null,
+      }).accept,
+      false,
+      `${name}: Did you read that book mom gave you`,
+    );
+    for (const household of [
+      "Can you bring me the charger",
+      "Could you take the dog out",
+      "Can you turn the oven off",
+      "Can you pick up the kids",
+    ]) {
+      const res = classifyDirectedSpeech({
+        text: household,
+        state: windowState,
+        hooks,
+        recognition: null,
+        acoustic: null,
+      });
+      assert.equal(
+        res.accept,
+        false,
+        `${name} household must not run: ${household}`,
+      );
     }
     const clicked = classifyDirectedSpeech({
       text: "Open Calculator",
@@ -490,12 +529,16 @@ test("TB-09 regressions: strong negative audio and wake-window side talk rejecte
   assert.equal(clarifReport.candidate.overall.missedClarifications, 1);
   assert.equal(clarifReport.candidate.overall.missedClarificationRate, 1);
 
-  // Held-out corpus evaluates independently and honestly with zero false actions.
+  // Held-out corpus evaluates independently and honestly with zero false actions,
+  // including separate wake-window missed-command and false-action reporting.
   const heldOut = buildHeldOutCorpus();
   assert.ok(heldOut.length >= 20);
   const heldOutReport = evaluateCorpus(heldOut, { simulatedHours: 1 });
   assert.equal(heldOutReport.candidate.overall.falseActions, 0);
   assert.equal(heldOutReport.candidate.overall.missedCommands, 0);
+  assert.ok(heldOutReport.wakeWindow.totalCases > 0);
+  assert.equal(heldOutReport.wakeWindow.candidate.falseActions, 0);
+  assert.equal(heldOutReport.wakeWindow.candidate.missedCommands, 0);
   assert.equal(heldOutReport.assumedHoursDenominator, 1);
   assert.equal(heldOutReport.elapsedAudioHours, null);
 });
