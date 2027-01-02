@@ -2,7 +2,7 @@
 
 - Holder — Claude Opus 5.6, R2 session `claude-r2-20270102-g2`, selected directly by Asif. Generation 1 (ChatGPT 2) has stopped
 - Generation — 2
-- Updated — 2027-01-02 06:14 UTC
+- Updated — 2027-01-02 06:34 UTC
 - Merge in progress — none. R2 has made one merge, [#51](https://github.com/asifff113/The-Boss/pull/51) as [`3c1b77dd`](https://github.com/asifff113/The-Boss/commit/3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba), on 2027-01-02 05:42 UTC.
 - Last observed [main](https://github.com/asifff113/The-Boss/tree/3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba) — `3c1b77dd66e9a5ff08fd7cd93c6068a0d58f2dba`. [All four jobs passed](https://github.com/asifff113/The-Boss/actions/runs/53255676870).
 - [Takeover instructions](r2-handoff.md) · [Merge rules](merge.md) · [R2 queue](workers/chatgpt-2.md)
@@ -15,7 +15,7 @@ The combined CI fix, [#51](https://github.com/asifff113/The-Boss/pull/51), is me
 
 **Next is [#18](https://github.com/asifff113/The-Boss/pull/18)**, then [#35](https://github.com/asifff113/The-Boss/pull/35). Both passed R2’s review, and their tests pass locally on top of the new main. Merge #18 if [its current run](https://github.com/asifff113/The-Boss/actions/runs/53258355892) is green. Then start a fresh run of #35 on the main that includes #18.
 
-**#18’s Windows job failed once, in a test #18 doesn’t touch.** [Attempt 1](https://github.com/asifff113/The-Boss/actions/runs/53258355892/job/164931475787) tested the right main and failed three tests in `test/windows-rights.test.js`. The test makes up process IDs 501 to 504. If its own process gets ID 502 or 504, the check for administrator apps does nothing and exactly these three tests fail. R2 reproduced that with both IDs, and 500 and 508 pass. The log doesn’t show the real ID, so this cause is very likely but not proven. The app’s check itself works. R2 reruns only that job after the other three finish. This can fail on any PR. R2 has a small test fix ready and is asking Asif before opening a PR for it.
+**#18’s Windows job failed once, in a test #18 doesn’t touch.** [Attempt 1](https://github.com/asifff113/The-Boss/actions/runs/53258355892/job/164931475787) tested the right main and failed three tests in `test/windows-rights.test.js`. The test makes up process IDs 501 to 504. If its own process gets ID 502 or 504, the check for administrator apps does nothing and exactly these three tests fail. R2 reproduced that with both IDs, and 500 and 508 pass. The log doesn’t show the real ID, so this cause is very likely but not proven. The app’s check itself works. The other three jobs passed, and attempt 2 is rerunning the Windows job. This can fail on any PR. The fix is [#52](https://github.com/asifff113/The-Boss/pull/52), one test file, opened by R2 with Asif’s approval. **R1 must review it**, because R2 wrote it. R2 can’t pass its own change.
 
 **Ignore the earlier runs of 06:06 UTC**, [#18](https://github.com/asifff113/The-Boss/actions/runs/53257947334) and [#35](https://github.com/asifff113/The-Boss/actions/runs/53257948067). R2 reopened both PRs too early, so they tested the old main `30771ef2` and failed the four tests that #51 fixes. R2 cancelled the ones for #35. To start a fresh run safely:
 
@@ -33,6 +33,7 @@ R2 read the finished macOS and Ubuntu logs of #15, #18, #20, #23 and #35. They f
 |---|---|---|
 | [#51](https://github.com/asifff113/The-Boss/pull/51) | `b967a5695d89d7d8a831a84134539dfe03b10985` | **Merged** as `3c1b77dd`. Main passed. |
 | [#18](https://github.com/asifff113/The-Boss/pull/18) | `4cdde232cfae34f5ab022aef837384e26c2569f1` | Passed, 29 of 29 tests. The validator caught all 20 changes R2 made to valid data. Merge after #51 with new runs. |
+| [#52](https://github.com/asifff113/The-Boss/pull/52) | `3d552fa1bd7f7967cad3ba21065eac4896a76787` | Written by R2, so R2 gives no verdict. Needs R1’s review and green hosted jobs. Changes only `test/windows-rights.test.js`. |
 | [#23](https://github.com/asifff113/The-Boss/pull/23) | `11140bcdeda2a18485c05773546f81265bfcde3e` | [Passed](TB-37B-review-handoff.md), 39 of 39 tests. Still a draft. C marks it ready. Merge after #51 and #18. |
 | [#35](https://github.com/asifff113/The-Boss/pull/35) | `f3db2529` | [Full list fixed](TB-06-review-handoff.md). Ready for review since this check. Hosted Windows passed, and macOS and Ubuntu fail only main’s four tests. Merge after #51 with new runs. Check how it replaces #17 and #8. |
 | [#38](https://github.com/asifff113/The-Boss/pull/38) | `ea9ced10ee1ae25fe112927d4b582c06447cd560` | R1 needs [two changes](r1-verification-2027-01-02.md) and R2 [two](TB-37C-review-handoff.md), one of them the same. A prompt can still be cut, a table row with a missing cell disappears, and an edit after the first approval can be refused. B owns them. |

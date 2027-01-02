@@ -2,6 +2,10 @@
 
 **Role R1** · [Current assignments](../README.md) · [PR inventory](../status.md) · [Merge rules](../merge.md)
 
+## New · Review [#52](https://github.com/asifff113/The-Boss/pull/52)
+
+Head `3d552fa1bd7f7967cad3ba21065eac4896a76787` on main `3c1b77dd`. One test file, `test/windows-rights.test.js`. R2 wrote it, so only you can give the verdict. Check that no assertion got weaker, that the tests still fail without the check in `app/native.js`, and that they pass when the test’s own process ID is 502 or 504. #51 is merged, so the section below is done.
+
 ## Current priority · [TB-01](../01.md)
 
 Read the [R1 checkpoint](../r1-checkpoint.md) and [#51 review](../TB-01-review-handoff.md) before repeating any work. Recheck changes after the reviewed SHA. R1 passed the code at [b967a569](https://github.com/asifff113/The-Boss/commit/b967a5695d89d7d8a831a84134539dfe03b10985). Verify both hosted runs and re-review any new head.
