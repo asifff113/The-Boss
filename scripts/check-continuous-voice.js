@@ -275,6 +275,17 @@ async function verify() {
       stops: globalThis.__micStops,
     }))()`);
 
+  // `ended` counts when main sends the result. The bar shows it a moment later,
+  // so wait for the bar itself before checking or clicking anything there.
+  async function doneInBar(label) {
+    const result = await until(() => ended[0], label);
+    assert.equal(result.kind, "done", label);
+    await until(async () => {
+      const { mode, busy } = await controlState();
+      return mode === "done" && !busy;
+    }, label + " in the bar");
+  }
+
   // Push one real spoken utterance burst (tone -> silence) through AudioWorklet.
   async function speak(transcript, { waitForTranscribe = true } = {}) {
     const before = transcribeCalls;
@@ -327,7 +338,7 @@ async function verify() {
   // 3. Command 1: initial command -> TB reaches Done -> square stays visible.
   ended.length = 0;
   await speak("Scroll down");
-  await until(() => ended.length >= 1, "command 1 Done");
+  await doneInBar("command 1 Done");
   assert.equal(routedActions.at(-1).kind, "scroll");
   assert.equal(routedActions.at(-1).dy, 600);
   state = await controlState();
@@ -420,6 +431,7 @@ async function verify() {
   assert.equal(state.stopHidden, false, "Task-cancel visible while Working");
   assert.equal(state.stopTitle, "Cancel task", "Task-cancel clearly distinct");
 
+  const acceptedBefore = accepted.length;
   for (const rejected of [
     "Can you pass me the charger",
     "Could you open the other tab?",
@@ -432,6 +444,13 @@ async function verify() {
   ]) {
     await speak(rejected);
   }
+  // Accepting a sentence is recorded before its delivery ends, so this also
+  // covers the last one. Its action would only come later.
+  assert.equal(
+    accepted.length,
+    acceptedBefore,
+    "Rejected speech must never be accepted as a command",
+  );
   assert.equal(
     routedActions.length,
     actionsBeforeBusy + 1,
@@ -586,7 +605,7 @@ async function verify() {
   );
   ended.length = 0;
   await speak("Scroll down");
-  await until(() => ended.length >= 1, "reach Done");
+  await doneInBar("reach Done");
   assert.equal((await controlState()).mode, "done");
   await run('$("go").click()');
   await until(
